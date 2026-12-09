@@ -46,31 +46,43 @@ CUDA の初期化分の解放と、CUDA が壊れたときの回復は「[学習
 
 ### どこで呼ぶか
 
-`TrainingJobManager`(adapters)は torch の具体的な関数を知らないままにし、学習の実行(`JobRunner`)を組み立てる `GrpcApp.cpp` で、**`runTrainingJob` の呼び出しを RAII のガードで包む**。
+`TrainingJobManager`(adapters)は torch の具体的な関数を知らないままにし、学習の実行(`JobRunner`)を組み立てる `GrpcApp.cpp` で、**`runTrainingJob` の呼び出しの後(正常終了)と `catch`(例外)で `releaseCudaCache()` を呼ぶ**。
 
 ```cpp
 // GrpcApp.cpp の JobRunner
 [trainingRuntimeConfig](const StartTrainingCommand &command, ...)
 {
-    // 学習が終わったら(例外で抜けたときも)キャッシュを返す。
-    // ガードの破棄は runTrainingJob の後なので、学習のテンソルはすでに破棄されている
-    const CudaCacheReleaseGuard releaseCache(command.device);
+    // CUDA で学習したときだけ、学習が終わった後にキャッシュを返す
+    const auto releaseCache = [&command]
+    {
+        if (isCuda(command.device)) // 判定は command.device の型に合わせる
+            releaseCudaCache();
+    };
+
     SeedApplier seedApplier;
-    return runTrainingJob(trainingRuntimeConfig, command, progressObserver, seedApplier, stopToken);
+    try
+    {
+        auto result = runTrainingJob(trainingRuntimeConfig, command, progressObserver, seedApplier, stopToken);
+        releaseCache(); // 完了・停止
+        return result;
+    }
+    catch (...)
+    {
+        releaseCache(); // 失敗(OOM など)
+        throw;
+    }
 }
 ```
 
-- 例外(OOM など)で抜けるときも、`runTrainingJob` の中のテンソルが先に破棄され、その後にガードの破棄で `emptyCache()` が呼ばれる。順序が保証されるので、`TrainingJobManager` の `catch` に書くより確実
+- `runTrainingJob` の中のテンソルは、関数を抜けるとき(例外のときも)に先に破棄されるので、`releaseCache()` の時点で返せるキャッシュが最大になる
+- 呼び出し箇所は JobRunner の1か所だけなので、RAII のガードクラスは作らない。呼び出しが増える、または途中に `return` を足すなどして呼び忘れが心配になったら、そのときにガードへ置き換える
 - CLI(`ai_engine_app` を引数なしで動かす学習)は、学習が終わればプロセスが終わるので対象外
 
 ### 新しく作るもの(infrastructure)
 
 | ファイル | 内容 |
 |---|---|
-| `src/training/infrastructure/torchFunc/CudaCacheRelease.{hpp,cpp}` | `releaseCudaCache()`: `c10::cuda::CUDACachingAllocator::emptyCache()` を呼ぶ。`CudaCacheReleaseGuard`: 作るときに device を覚え、破棄のときに CUDA なら `releaseCudaCache()` を呼ぶ |
-
-- ガードのデストラクタは例外を投げない(`emptyCache()` の例外は捕まえてログに出すだけにする。解放に失敗しても学習の結果は変えない)
-- テストのために、解放する関数を差し替えられるようにする(コンストラクタで `std::function<void()>` を受け取る。既定は `releaseCudaCache`)
+| `src/training/infrastructure/torchFunc/memory/CudaCacheRelease.{hpp,cpp}` | `releaseCudaCache()`: `c10::cuda::CUDACachingAllocator::emptyCache()` を呼ぶ。例外は外に出さない(`emptyCache()` の例外は捕まえてログに出すだけにする。`catch` ブロックの中で呼ぶので、漏れると元の学習の例外が失われる。解放に失敗しても学習の結果は変えない) |
 
 ### ビルド
 
@@ -79,12 +91,9 @@ CUDA の初期化分の解放と、CUDA が壊れたときの回復は「[学習
 
 ## テスト
 
-- `cuda_cache_release_test`(新規。GPU は要らない。解放する関数を偽物に差し替える)
-    - device が CUDA なら、ガードを抜けたときに 1 回呼ばれる
-    - device が CPU なら呼ばれない
-    - ガードの中で例外が投げられても、抜けるときに呼ばれる
-    - 解放する関数が例外を投げても、ガードの外には漏れない
+- 自動テストは新しく書かない。`releaseCudaCache()` は libtorch の関数を1つ呼ぶだけで、GPU のない環境では確かめられる内容がない
 - GPU のある環境での手動の確認(下の完了条件)
+- 既存のテストは、`GrpcApp.cpp` の JobRunner が CPU の学習では何も呼ばないので、そのまま通る
 
 ## 完了条件
 

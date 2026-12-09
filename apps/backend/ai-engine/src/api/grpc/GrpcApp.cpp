@@ -8,6 +8,7 @@
 #include "training/infrastructure/torchFunc/CudaCapabilityProvider.hpp"
 #include "training/infrastructure/torchFunc/SeedApplier.hpp"
 #include "training/infrastructure/serve/TrainingRuntimeConfig.hpp"
+#include "training/infrastructure/torchFunc/memory/CudaCacheRelease.hpp"
 
 #include <iostream>
 
@@ -29,6 +30,12 @@ namespace
 
         return config;
     }
+
+    bool isCuda(const ComputeDeviceType &device)
+    {
+        return device == ComputeDeviceType::Cuda;
+    }
+    namespace cudaProcess = training::infrastructure::torchFunc::cudaProcess;
 }
 
 void runGrpcServer()
@@ -38,12 +45,29 @@ void runGrpcServer()
 
     const TrainingRuntimeConfig trainingRuntimeConfig = loadServerEnv();
     TrainingJobManager jobManager(
-        [trainingRuntimeConfig](const StartTrainingCommand &command,
-                                const std::shared_ptr<ITrainingProgressObserver> &progressObserver,
-                                const TrainingStopToken *stopToken)
+        [trainingRuntimeConfig](const StartTrainingCommand &command, const std::shared_ptr<ITrainingProgressObserver> &progressObserver, const TrainingStopToken *stopToken)
         {
+            const auto releaseCache = [&command]
+            {
+                if (isCuda(command.device.type))
+                {
+                    cudaProcess::releaseCudaCache();
+                }
+            };
+
             SeedApplier seedApplier;
-            return runTrainingJob(trainingRuntimeConfig, command, progressObserver, seedApplier, stopToken);
+
+            try
+            {
+                auto result = runTrainingJob(trainingRuntimeConfig, command, progressObserver, seedApplier, stopToken);
+                releaseCache(); // 成功
+                return result;
+            }
+            catch (...)
+            {
+                releaseCache(); // 失敗
+                throw;
+            }
         },
         // 再開できない依頼は、学習スレッドを起動する前に弾いて StartTraining の応答で返す。
         [trainingRuntimeConfig](const StartTrainingCommand &command)
