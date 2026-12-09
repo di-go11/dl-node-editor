@@ -1,0 +1,16 @@
+syntax = "proto3";
+package checkpoint.v1;
+
+message PytorchCheckpointConfig {String FilePath = 1}
+
+message CheckpointDeleteRequest {
+    oneof config{
+        PytorchCheckpointConfig = 1;
+    }
+}
+
+message CheckpointDeleteResult {}
+
+service CheckpointService {
+    rpc DeleteCheckpoint(CheckpointDeleteRequest) returns (CheckpointDeleteResult);
+}
