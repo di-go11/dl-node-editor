@@ -8,6 +8,9 @@
 class IModel;
 class IOptimizer;
 
+namespace checkpoint::infrastructure::libtorch
+{
+
 // checkpoint 1ファイル分のレイアウトを 1 か所に集約する。
 //
 //   model                    : モデル重み(IModel::writeTo / readFrom)
@@ -19,7 +22,7 @@ class IOptimizer;
 //   model_graph              : ModelGraph 本体(構造の再構築用)
 //   rng_state_cpu            : CPU 乱数生成器の状態(学習再開の再現性用)
 //
-// これを TorchCheckpointStore(注入済み model/optimizer への in-place 復元)と
+// これを CheckpointStore(注入済み model/optimizer への in-place 復元)と
 // CheckpointModelLoader(checkpoint からの再構築)の両方が使う。
 // フォーマットを変えるときはこのファイルだけを直せばよい。
 
@@ -46,7 +49,7 @@ ModelGraph readModelGraphFromCheckpoint(torch::serialize::InputArchive &archive)
 // checkpoint に記録された CPU 乱数生成器の状態を、プロセスのグローバル生成器へ復元する。
 // 「保存時と同じ乱数列で学習を続ける」ための処理なので、学習再開
 // (CheckpointModelLoader)からのみ呼ぶ。推論目的で重みだけ読む経路
-// (TorchCheckpointStore::loadFrom)ではグローバル状態を触らない。
+// (CheckpointStore::loadFrom)ではグローバル状態を触らない。
 //
 // 現状の学習ループには乱数を使う箇所(シャッフル / dropout / データ拡張)が無いため
 // 実効的な差はまだ出ないが、それらが入ったときに再開が非再現になるのを防ぐため
@@ -55,3 +58,4 @@ ModelGraph readModelGraphFromCheckpoint(torch::serialize::InputArchive &archive)
 // 戻り値: 復元できたら true。rng_state_cpu を持たない旧 checkpoint では
 // 警告を出して false を返す(呼び出し側は続行してよい)。
 bool restoreCpuRngStateIfPresent(torch::serialize::InputArchive &archive);
+} // namespace checkpoint::infrastructure::libtorch

@@ -4,7 +4,10 @@
 #include "training/adapters/interfaces/IModelFactory.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
 #include "training/adapters/interfaces/IOptimizerFactory.hpp"
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
+using checkpoint::infrastructure::libtorch::readCheckpointArchive;
+using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
+using checkpoint::infrastructure::libtorch::restoreCpuRngStateIfPresent;
 
 #include <filesystem>
 #include <stdexcept>

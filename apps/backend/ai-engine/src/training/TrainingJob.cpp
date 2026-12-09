@@ -18,9 +18,12 @@
 #include "training/infrastructure/torchFunc/TorchLossFactory.hpp"
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/entities/CheckpointLocation.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
+using checkpoint::infrastructure::libtorch::readCheckpointMeta;
+using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
 #include "training/infrastructure/dataset/DatasetRepositoryFactory.hpp"
 #include "training/infrastructure/dataset/PreFetchDatasetRepository.hpp"
 #include "training/infrastructure/image/OpenCvImageDecoder.hpp"
@@ -102,7 +105,7 @@ namespace
     // resume = true のときの再開元(<modelId>_last.pt)。ファイルがなければ TrainingPreconditionError。
     std::string requireResumeCheckpointPath(const TrainingRuntimeConfig &runtime, const StartTrainingCommand &command)
     {
-        const std::string path = TorchCheckpointStore::lastCheckpointPath(runtime.checkpointOutputDirPath, command.modelId);
+        const std::string path = checkpointFilePath(runtime.checkpointOutputDirPath, command.modelId, CheckpointKind::Last);
         if (!std::filesystem::exists(path))
         {
             throw TrainingPreconditionError("resume が指定されましたが、再開用の checkpoint がありません: " + path);
@@ -346,7 +349,7 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
 
     auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer, lrScheduler);
     auto evaluator = std::make_shared<TorchModelEvaluator>(*model, *loss, numClasses, imageSpec->taskSpecs);
-    auto checkpointStore = std::make_shared<TorchCheckpointStore>(model, optimizer, runtime.checkpointOutputDirPath, command.modelId, graph);
+    auto checkpointStore = std::make_shared<checkpoint::infrastructure::libtorch::CheckpointStore>(model, optimizer, runtime.checkpointOutputDirPath, command.modelId, graph);
 
     TrainModelUsecase usecase(param, command.saveLastEvery, trainer, evaluator, checkpointStore, progressObserver);
 

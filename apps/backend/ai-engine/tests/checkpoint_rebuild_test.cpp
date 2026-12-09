@@ -37,10 +37,13 @@
 #include "training/infrastructure/torchFunc/CrossEntropy.hpp"
 #include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
 #include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/ModelGraphArchive.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
+using checkpoint::infrastructure::libtorch::writeModelGraph;
+using checkpoint::infrastructure::libtorch::restoreCpuRngStateIfPresent;
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+using checkpoint::infrastructure::libtorch::CheckpointStore;
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
 
@@ -166,7 +169,7 @@ int main()
 
     const std::filesystem::path ptPath = dir / "rebuild_best.pt";
     {
-        TorchCheckpointStore store(srcModel, srcOptimizer, dir.string(), "rebuild", graph);
+        CheckpointStore store(srcModel, srcOptimizer, dir.string(), "rebuild", graph);
         store.saveBest(CheckpointMeta{savedEpoch, savedBestMetric});
     }
     check(std::filesystem::exists(ptPath), "saveBest が .pt を生成する");
@@ -275,7 +278,7 @@ int main()
             std::shared_ptr<IModel> m = modelFactory->create(ValidatedModelGraph::create(graph), kTestDevice);
             std::vector<at::Tensor> p = m->parameters();
             std::shared_ptr<IOptimizer> o = optimizerFactory->create(p, optimizerConfig);
-            TorchCheckpointStore store(m, o, dir.string(), "rng", graph);
+            CheckpointStore store(m, o, dir.string(), "rng", graph);
             store.saveBest(CheckpointMeta{1, 0.0});
         }
 

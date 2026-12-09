@@ -1,10 +1,10 @@
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
 #include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
 #include "training/entities/domain-objects/OptimizerTypeName.hpp"
-#include "training/infrastructure/torchModel/ModelGraphArchive.hpp"
+#include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
 #include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
 
 #include <ATen/CPUGeneratorImpl.h>
@@ -14,6 +14,9 @@
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
+
+namespace checkpoint::infrastructure::libtorch
+{
 
 namespace
 {
@@ -158,3 +161,4 @@ ModelGraph readModelGraphFromCheckpoint(torch::serialize::InputArchive &archive)
     }
     return readModelGraph(graphArchive);
 }
+} // namespace checkpoint::infrastructure::libtorch

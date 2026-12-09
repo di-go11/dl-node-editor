@@ -4,6 +4,9 @@
 
 #include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
 
+namespace checkpoint::infrastructure::libtorch
+{
+
 // ModelGraph(モデル構造の内部表現)を libtorch の archive に書き出す / 読み戻す。
 //
 // JSON 等の外部フォーマットは使わず、チェックポイント(.pt)と同じ torch archive に
@@ -21,3 +24,4 @@ inline constexpr int64_t kModelGraphArchiveVersion = 3;
 void writeModelGraph(torch::serialize::OutputArchive &archive, const ModelGraph &graph);
 
 ModelGraph readModelGraph(torch::serialize::InputArchive &archive);
+} // namespace checkpoint::infrastructure::libtorch

@@ -57,7 +57,8 @@ add_library(SystemProtobuf::libprotobuf ALIAS PkgConfig::PROTOBUF)
 # 共有契約となる proto のパスを PROTO_DIR に設定する（2 サービス共通のため ai-engine/ の外）。
 cmake_path(SET PROTO_DIR NORMALIZE "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 
-file(GLOB_RECURSE ALL_SRCS "src/training/*.cpp")
+# training と、学習・削除・推論で共有する checkpoint(置き場の規則など)をまとめてビルドする
+file(GLOB_RECURSE ALL_SRCS "src/training/*.cpp" "src/checkpoint/*.cpp")
 
 # training_smoke_test を走らせる device。CI/ローカルで -DSMOKE_DEVICE=cuda:0 と
 # 指定すると GPU で実行する。既定は cpu(GPU ランナー不要)。
@@ -273,7 +274,7 @@ target_link_libraries(best_checkpoint_test PRIVATE ai_engine_lib "${TORCH_LIBRAR
 target_link_options(best_checkpoint_test PRIVATE "-Wl,--allow-shlib-undefined")
 set_property(TARGET best_checkpoint_test PROPERTY CXX_STANDARD 17)
 
-# 10. TorchCheckpointStore の save→load ラウンドトリップ(実 TorchModel + AdamOptimizer)テスト
+# 10. CheckpointStore の save→load ラウンドトリップ(実 TorchModel + AdamOptimizer)テスト
 add_executable(checkpoint_roundtrip_test tests/checkpoint_roundtrip_test.cpp)
 target_include_directories(checkpoint_roundtrip_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src

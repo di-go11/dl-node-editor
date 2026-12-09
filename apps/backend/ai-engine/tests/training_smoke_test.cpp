@@ -50,7 +50,8 @@
 #include "training/infrastructure/torchFunc/CrossEntropy.hpp"
 #include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+using checkpoint::infrastructure::libtorch::CheckpointStore;
 #include "training/infrastructure/torchModel/TorchModelEvaluator.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
 #include "training/adapters/impl/timer/NullTimeRecorder.hpp"
@@ -334,7 +335,7 @@ int main()
     const fs::path ckptDir = dst / "ckpt";
     {
         auto p2 = std::make_shared<TrainParam>(/*epoch=*/2u, /*batch=*/1u);
-        auto store = std::make_shared<TorchCheckpointStore>(model, optimizer, ckptDir.string(), "smoke", graph);
+        auto store = std::make_shared<CheckpointStore>(model, optimizer, ckptDir.string(), "smoke", graph);
         TrainModelUsecase usecase(p2, /*saveLastEvery=*/0u, trainer, evaluator, store, std::make_shared<ConsoleProgressObserver>());
 
         TrainingDatasets datasets;

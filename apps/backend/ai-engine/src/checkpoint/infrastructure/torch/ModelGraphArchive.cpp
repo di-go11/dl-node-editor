@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchModel/ModelGraphArchive.hpp"
+#include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
 #include "training/entities/domain-objects/ModelGraph/NodeSpecFields.hpp"
 
 #include <torch/torch.h>
@@ -9,6 +9,9 @@
 #include <type_traits>
 #include <variant>
 
+namespace checkpoint::infrastructure::libtorch
+{
+
 namespace
 {
     // NodeSpec の alternative が増減したらここで気付けるようにする。
@@ -18,7 +21,7 @@ namespace
                   "NodeSpec の要素数が変わりました。ModelGraphArchive の対応を更新してください。");
 
     // archive への読み書きヘルパ。スカラーは 1 要素テンソルとして保存する
-    // (既存の TorchCheckpointStore / TorchModel と同じ表現)。
+    // (既存の CheckpointStore / TorchModel と同じ表現)。
     struct Writer
     {
         torch::serialize::OutputArchive &out;
@@ -270,3 +273,4 @@ ModelGraph readModelGraph(torch::serialize::InputArchive &archive)
     }
     return graph;
 }
+} // namespace checkpoint::infrastructure::libtorch
