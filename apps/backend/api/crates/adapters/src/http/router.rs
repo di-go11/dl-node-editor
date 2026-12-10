@@ -1,14 +1,14 @@
 use super::handler::{
     get_capabilities, get_model_config, get_model_history, get_model_lists, get_training_process,
-    get_training_status, read_summary_datasets, resume_training, start_training, stop_training,
-    stream_training_process, upload_dataset, validate_training,
+    get_training_status, read_summary_datasets, remove_model, resume_training, start_training,
+    stop_training, stream_training_process, upload_dataset, validate_training,
 };
 
 use super::config::HttpConfig;
 use super::state::AppState;
 use axum::{
     extract::DefaultBodyLimit,
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use usecases::{
@@ -19,7 +19,10 @@ use usecases::{
             DatasetFinder, DatasetLayoutChecker, DatasetReader, DatasetRegister, DatasetSaver,
         },
     },
-    model::ports::{ModelHistoryProvider, ModelSummaryProvider, ModelTrainingConfigProvider},
+    model::ports::{
+        ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelSummaryProvider,
+        ModelTrainingConfigProvider, WeightFileRemover,
+    },
     training::{
         ModelGraphValidator, ModelIdGenerator, ProgressRecordingScheduler,
         TrainingProgressProvider, TrainingProgressRecorder, TrainingRecordReader, TrainingResumer,
@@ -27,8 +30,8 @@ use usecases::{
     },
 };
 
-pub fn router<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>(
-    state: AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+pub fn router<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>(
+    state: AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     config: HttpConfig,
 ) -> Router
 where
@@ -49,7 +52,14 @@ where
         + Sync
         + 'static,
     // 一覧と学習の記録(履歴)の読み出し
-    MSummary: ModelSummaryProvider + ModelHistoryProvider + Send + Sync + 'static,
+    // 削除のときのモデルの検索(ModelFinder)と DB の行の削除(ModelRecordRemover)にも使う
+    MSummary: ModelSummaryProvider
+        + ModelHistoryProvider
+        + ModelFinder
+        + ModelRecordRemover
+        + Send
+        + Sync
+        + 'static,
     MConfig: ModelTrainingConfigProvider + Send + Sync + 'static,
     // データセットのアップロード(UploadDataset)用
     DG: DatasetIdGenerator + Send + Sync + 'static,
@@ -57,6 +67,8 @@ where
     DR: DatasetRegister + Send + Sync + 'static,
     // データセット一覧(ReadDatasetsSummary)と、学習開始時のデータセットの検索(StartTraining)で共有する
     DRD: DatasetReader + DatasetFinder + Send + Sync + 'static,
+    // モデルの削除で、重みファイルの削除を C++ に頼む(RemoveModel)
+    WR: WeightFileRemover + Send + Sync + 'static,
 {
     Router::new().nest(
         "/api/v1",
@@ -88,6 +100,8 @@ where
                 "/models/{model_id}/history",
                 get(get_model_history::<MSummary>),
             )
+            // モデルの削除(重みファイルと、DB の学習履歴・model の行)
+            .route("/models/{model_id}", delete(remove_model::<MSummary, WR>))
             // データセット呼び出しAPI
             .route("/datasets", get(read_summary_datasets::<DRD>))
             // データセット登録用API

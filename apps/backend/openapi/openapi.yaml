@@ -259,6 +259,30 @@ paths:
         "500":
           description: DB の読み取りに失敗した
 
+  /models/{model_id}:
+    delete:
+      tags: [models]
+      operationId: removeModel
+      summary: モデルを削除する
+      description: |
+        モデルの重みファイル(checkpoint)と、全 run の学習の記録・モデルの行をまとめて消す。
+        - 学習中のモデルかはサーバーで判定しない。学習中のモデルは、GUI が削除ボタンを押せないようにする。
+        - 重みファイルを先に消し、そのあと DB の行を消す。途中で失敗しても、もう一度送れば最後まで消える。
+        - 消した後にもう一度送ると 404 になる。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "204":
+          description: 削除した
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の操作、または学習エンジンでの重みファイルの削除に失敗した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+
   /models/{model_id}/config:
     get:
       tags: [models]

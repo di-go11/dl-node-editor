@@ -2,6 +2,7 @@ use adapters::GrpcCapabilityProvider;
 use adapters::GrpcTrainingProgressProvider;
 use adapters::GrpcTrainingStarter;
 use adapters::GrpcTrainingStopper;
+use adapters::GrpcWeightFileRemover;
 use adapters::connect_database;
 use adapters::http::AppState;
 use adapters::http::HttpConfig;
@@ -17,7 +18,7 @@ use tonic::transport::Channel;
 use usecases::capabilities::GetCapabilities;
 use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
 use usecases::dataset::upload_dataset::UploadDataset;
-use usecases::model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig};
+use usecases::model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel};
 use usecases::training::{
     GetTrainingProcess, RecordTrainingProgress, ResumeProgressRecordings, ResumeTraining,
     StartTraining, StopTraining, ValidateTrainingConfig,
@@ -139,6 +140,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_dataset_summary: Arc::new(ReadDatasetsSummary::new(SqliteDatasetRepository::new(
             pool.clone(),
         ))),
+        // モデルの削除。重みファイルを C++ に消してもらってから、DB の行を消す
+        remove_model: Arc::new(RemoveModel::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightFileRemover::new(channel.clone()),
+            SqliteTrainingRepository::new(pool.clone()),
+        )),
     };
 
     // http通信の際の設定

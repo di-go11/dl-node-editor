@@ -1,6 +1,4 @@
 use entities::model::ModelId;
-use usecases::model::error::RemoveModelError;
-use usecases::model::ports::WeightFileRemover;
 
 use crate::pb::checkpoint::v1::{self as checkpoint_pb};
 

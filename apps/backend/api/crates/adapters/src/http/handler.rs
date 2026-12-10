@@ -27,9 +27,12 @@ use usecases::{
         upload_dataset::UploadDataset,
     },
     model::{
-        error::{FetchModelError, ModelRepositoryError},
-        ports::{ModelHistoryProvider, ModelSummaryProvider, ModelTrainingConfigProvider},
-        GetModelHistory, GetModelSummary, GetModelTrainingConfig,
+        error::{FetchModelError, ModelRepositoryError, RemoveModelError},
+        ports::{
+            ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelSummaryProvider,
+            ModelTrainingConfigProvider, WeightFileRemover,
+        },
+        GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel,
     },
     training::{
         GetTrainingProcess, ModelGraphValidator, ModelGraphValidatorError, ModelIdGenerator,
@@ -382,6 +385,43 @@ fn status_code_from_model_error(error: ModelRepositoryError) -> StatusCode {
         ModelRepositoryError::Fetch(
             FetchModelError::InvalidQuery(_) | FetchModelError::InvalidData(_),
         ) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+// モデルの削除DELETEリクエストハンドラ(重みファイルと、DB の学習履歴・model の行を消す)。
+// 学習中のモデルかは判定しない(GUI が削除ボタンを押せないようにする。docs/issues/2026-12-09/重みファイルとデータセットの削除.md)
+pub async fn remove_model<M, W>(
+    State(usecase): State<Arc<RemoveModel<M, W, M>>>,
+    Path(model_id): Path<String>,
+) -> StatusCode
+where
+    M: ModelFinder + ModelRecordRemover + Send + Sync + 'static,
+    W: WeightFileRemover + Send + Sync + 'static,
+{
+    let Ok(model_id) = ModelId::new(model_id) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    match usecase.execute(&model_id).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(error) => status_code_from_remove_model_error(error),
+    }
+}
+
+fn status_code_from_remove_model_error(error: RemoveModelError) -> StatusCode {
+    match error {
+        RemoveModelError::NotFound(_) => StatusCode::NOT_FOUND,
+        // 学習エンジン(C++)に届かない
+        RemoveModelError::EngineUnavailable(message) => {
+            eprintln!("remove model: training engine is unavailable: {message}");
+            StatusCode::BAD_GATEWAY
+        }
+        // DB、または C++ での重みの削除に失敗した。原因はログに残す
+        error @ (RemoveModelError::ReadFailed(_)
+        | RemoveModelError::WeightRemoveFailed(_)
+        | RemoveModelError::RecordRemoveFailed(_)) => {
+            eprintln!("remove model failed: {error}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     }
 }
 

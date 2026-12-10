@@ -1,7 +1,7 @@
 use usecases::{
     capabilities::{CapabilityProvider, GetCapabilities},
     dataset::{read_datasets_summary::ReadDatasetsSummary, upload_dataset::UploadDataset},
-    model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig},
+    model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel},
     training::{
         GetTrainingProcess, RecordTrainingProgress, ResumeTraining, StartTraining, StopTraining,
         TrainingProgressProvider, TrainingRecordReader, TrainingStopper, ValidateTrainingConfig,
@@ -19,7 +19,7 @@ use std::sync::Arc;
 // TODO: 上記4つのユースケースも境界を impl 側へ移せば、このファイルの where 句はすべて削除できる。
 // TODO(設計改善): 型パラメータの数そのものは、入力ポート導入(docs/issues/backend-db-remaining.md 作業12)で減らす。
 // TODO: ジェネリクスの名称を変える(DatasetReaderとDatasetRegisterでイニシャルが両方ともDRになってしまうため、DatasetReaderをDRDにしている)
-pub struct AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
+pub struct AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
 where
     C: CapabilityProvider,
     V: TrainingRecordReader,
@@ -51,13 +51,16 @@ where
     pub upload_dataset: Arc<UploadDataset<DG, DS, DR>>,
     // データセットのメタデータ一覧取得
     pub read_dataset_summary: Arc<ReadDatasetsSummary<DRD>>,
+    // モデルの削除(重みファイルと DB の行)。モデルの検索と DB の行の削除は MSummary(SqliteTrainingRepository)を使い回し、
+    // 重みファイルの削除(gRPC で C++ に頼む)だけ WR にする
+    pub remove_model: Arc<RemoveModel<MSummary, WR, MSummary>>,
 }
 
 // axum はリクエストごとに State を clone するため Clone が必要。
 // #[derive(Clone)] だと全型パラメータに Clone 境界が付いてしまうので手書きしている
 // (中身は Arc の参照カウントを +1 するだけで、ユースケース本体はコピーされない)。
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD> Clone
-    for AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR> Clone
+    for AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
 where
     C: CapabilityProvider,
     V: TrainingRecordReader,
@@ -78,13 +81,14 @@ where
             resume_training: Arc::clone(&self.resume_training),
             upload_dataset: Arc::clone(&self.upload_dataset),
             read_dataset_summary: Arc::clone(&self.read_dataset_summary),
+            remove_model: Arc::clone(&self.remove_model),
         }
     }
 }
 
 // FromRef: ハンドラの State<Arc<ユースケース>> に、AppState から該当フィールドだけを取り出して渡すための実装。
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<GetCapabilities<C>>
 where
     C: CapabilityProvider,
@@ -93,14 +97,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.get_capabilities)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<StartTraining<S, R, G, K, DRD>>
 where
     C: CapabilityProvider,
@@ -109,14 +113,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.start_training)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<GetTrainingProcess<P>>
 where
     C: CapabilityProvider,
@@ -125,14 +129,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.get_process)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<StopTraining<T>>
 where
     C: CapabilityProvider,
@@ -141,14 +145,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.stop_training)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<ValidateTrainingConfig<V, S, DRD>>
 where
     C: CapabilityProvider,
@@ -157,14 +161,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.validate_training)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<RecordTrainingProgress<P, D>>
 where
     C: CapabilityProvider,
@@ -173,14 +177,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.record_training)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<GetModelSummary<MSummary>>
 where
     C: CapabilityProvider,
@@ -189,14 +193,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.get_model_summary)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<GetModelTrainingConfig<MConfig>>
 where
     C: CapabilityProvider,
@@ -205,14 +209,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.get_model_config)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<ResumeTraining<MConfig, S, R, K>>
 where
     C: CapabilityProvider,
@@ -221,14 +225,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.resume_training)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<UploadDataset<DG, DS, DR>>
 where
     C: CapabilityProvider,
@@ -237,14 +241,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.upload_dataset)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<ReadDatasetsSummary<DRD>>
 where
     C: CapabilityProvider,
@@ -253,14 +257,14 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.read_dataset_summary)
     }
 }
 
-impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>
-    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>>
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
     for Arc<GetModelHistory<MSummary>>
 where
     C: CapabilityProvider,
@@ -269,8 +273,24 @@ where
     T: TrainingStopper,
 {
     fn from_ref(
-        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD>,
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.get_model_history)
+    }
+}
+
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
+    for Arc<RemoveModel<MSummary, WR, MSummary>>
+where
+    C: CapabilityProvider,
+    V: TrainingRecordReader,
+    P: TrainingProgressProvider,
+    T: TrainingStopper,
+{
+    fn from_ref(
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
+    ) -> Self {
+        Arc::clone(&app_state.remove_model)
     }
 }
