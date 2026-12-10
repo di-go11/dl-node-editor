@@ -20,3 +20,23 @@ pub enum FetchModelError {
     #[error("model graph is not saved: {0}")]
     GraphNotSaved(String),
 }
+
+// モデルの削除(RemoveModel)のエラー
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RemoveModelError {
+    // 指定のモデルが DB にない(404)
+    #[error("model not found: {0}")]
+    NotFound(String),
+    // DB の読み出しに失敗した(500)
+    #[error("failed to read model: {0}")]
+    ReadFailed(String),
+    // C++ が重みファイルを消せなかった(RemoveCheckpointResponse.success = false。500)
+    #[error("failed to remove weight files: {0}")]
+    WeightRemoveFailed(String),
+    // 学習エンジン(C++)に届かない(502)
+    #[error("training engine is unavailable: {0}")]
+    EngineUnavailable(String),
+    // DB の行の削除に失敗した(500)
+    #[error("failed to remove model records: {0}")]
+    RecordRemoveFailed(String),
+}

@@ -15,7 +15,7 @@ use crate::pb::training::v1::{self as training_pb};
 use training_pb::training_service_client::TrainingServiceClient;
 
 pub struct GrpcTrainingStarter {
-    client: TrainingServiceClient<Channel>, // gRPC通信をするためのフィールド. Channel型を指定することで、
+    client: TrainingServiceClient<Channel>, // gRPC通信をするためのフィールド.
 }
 
 impl GrpcTrainingStarter {

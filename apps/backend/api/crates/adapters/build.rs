@@ -10,6 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // 明示しておくと、model_graph.proto だけを変えたときも再ビルドされる。
                 format!("{proto_dir}/model_graph.proto"),
                 format!("{proto_dir}/training.proto"),
+                format!("{proto_dir}/checkpoint.proto"),
             ],
             &[proto_dir.to_string()],
         )?;

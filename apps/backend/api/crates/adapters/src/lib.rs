@@ -33,4 +33,9 @@ pub mod pb {
             tonic::include_proto!("training.v1");
         }
     }
+    pub mod checkpoint {
+        pub mod v1 {
+            tonic::include_proto!("checkpoint.v1");
+        }
+    }
 }
