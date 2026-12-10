@@ -13,7 +13,7 @@ import type { Dependencies } from '../app/dependencies'
  *
  * 既定の振る舞いは「何事もなく成功する」:カタログは MVP のもの、GPU なし、
  * 保存は成功・読込はキャンセル、整合性チェックのサーバー側は OK、学習開始は job-1、
- * 進捗は何も届かない、停止の要求は成功。学習済みモデルは 0 件、再開は job-1。
+ * 進捗は何も届かない、停止の要求は成功。学習済みモデルは 0 件、再開は job-1、削除は成功。
  * データセットは FAKE_DATASETS の 1 件で、アップロードは成功する。
  */
 /** 偽物のデータセット一覧(既定で 1 件) */
@@ -50,6 +50,7 @@ export function fakeDependencies(overrides: Partial<Dependencies> = {}): Depende
       getConfig: () => Promise.resolve(apiOk(defaultTrainingSettings())),
       getHistory: (modelId) => Promise.resolve(apiOk({ modelId, modelName: 'model', runs: [], epochs: [] })),
       resume: () => Promise.resolve(apiOk({ jobId: 'job-1', status: 'running' })),
+      remove: () => Promise.resolve(apiOk(null)),
     },
     datasetApi: {
       list: () => Promise.resolve(apiOk(FAKE_DATASETS)),

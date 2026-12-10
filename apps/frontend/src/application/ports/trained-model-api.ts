@@ -19,4 +19,9 @@ export type TrainedModelApi = {
   resume(modelId: string, settings: TrainingSettings): Promise<ApiResult<StartedTraining>>
   /** 学習の記録(全 run のエポックごとの loss・学習率・メトリクス)。グラフと CSV に使う */
   getHistory(modelId: string): Promise<ApiResult<TrainingHistory>>
+  /**
+   * モデルを消す(重みファイル・全 run の学習の記録・一覧の行をまとめて)。
+   * 学習中かはサーバーが判定しないので、呼ぶ側(画面)が学習中のモデルでは呼ばないようにする
+   */
+  remove(modelId: string): Promise<ApiResult<null>>
 }

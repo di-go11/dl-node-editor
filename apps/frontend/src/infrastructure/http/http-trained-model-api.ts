@@ -6,7 +6,7 @@ import type { TrainingHistory } from '../../entity/trained-model/history'
 import type { TrainedModelSummary } from '../../entity/trained-model/trained-model'
 
 import type { ApiClient, HttpErrorMessages } from './api-client'
-import { callApi } from './api-client'
+import { callApi, callApiByStatus } from './api-client'
 import { trainingRejectionDetails } from './server-error-code'
 import {
   metricsFromJson,
@@ -20,7 +20,8 @@ import {
 } from './rust-training-request'
 
 /**
- * TrainedModelApi の HTTP 実装(GET /models、GET /models/{model_id}/config、POST /models/{model_id}/resume)。
+ * TrainedModelApi の HTTP 実装(GET /models、GET /models/{model_id}/config、POST /models/{model_id}/resume、
+ * DELETE /models/{model_id})。
  */
 
 const modelSummaryJsonSchema = z.object({
@@ -131,6 +132,14 @@ const RESUME_MESSAGES: HttpErrorMessages = {
   502: '学習サーバーに接続できません。',
 }
 
+const REMOVE_MESSAGES: HttpErrorMessages = {
+  400: 'モデルの ID の形が正しくありません。',
+  404: '指定されたモデルが見つかりません。すでに削除されている可能性があります。',
+  // 重みを先に消し、DB はその後に消す。どこで失敗しても、もう一度送れば最後まで消える
+  500: 'モデルを削除できませんでした。もう一度削除すると、残りを消せます。',
+  502: '学習サーバーに接続できません。',
+}
+
 export function createHttpTrainedModelApi(client: ApiClient): TrainedModelApi {
   return {
     list: () =>
@@ -179,6 +188,13 @@ export function createHttpTrainedModelApi(client: ApiClient): TrainedModelApi {
         modelHistoryJsonSchema,
         historyFromJson,
         HISTORY_MESSAGES,
+      ),
+
+    remove: (modelId) =>
+      callApiByStatus(
+        () => client.DELETE('/models/{model_id}', { params: { path: { model_id: modelId } } }),
+        { 204: null },
+        REMOVE_MESSAGES,
       ),
   }
 }

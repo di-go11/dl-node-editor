@@ -131,3 +131,59 @@
 .summary dd {
   margin: 0;
 }
+
+/* 一覧の削除 */
+
+/* 操作の列で、リンクと並べても目立ちすぎないボタン */
+.linkButton {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-error);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.linkButton:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.confirm {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.confirmTitle {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+}
+
+.confirmButtons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.confirmButtons button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  cursor: pointer;
+}
+
+.confirmButtons button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.confirmButtons .danger {
+  border-color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-surface);
+}

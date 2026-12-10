@@ -176,6 +176,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * モデルを削除する
+         * @description モデルの重みファイル(checkpoint)と、全 run の学習の記録・モデルの行をまとめて消す。
+         *     - 学習中のモデルかはサーバーで判定しない。学習中のモデルは、GUI が削除ボタンを押せないようにする。
+         *     - 重みファイルを先に消し、そのあと DB の行を消す。途中で失敗しても、もう一度送れば最後まで消える。
+         *     - 消した後にもう一度送ると 404 になる。
+         */
+        delete: operations["removeModel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/config": {
         parameters: {
             query?: never;
@@ -1233,6 +1256,37 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    removeModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の操作、または学習エンジンでの重みファイルの削除に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
         };
     };
     getModelConfig: {

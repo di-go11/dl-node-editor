@@ -424,6 +424,15 @@ export function createHandlers(options: MockOptions = {}) {
       return HttpResponse.json(response)
     }),
 
+    // 本物と同じく、学習中かは判定しない(GUI が削除ボタンを押せないようにする)。消した名前はまた使える
+    http.delete<{ modelId: string }>(`${base}/models/:modelId`, ({ params }) => {
+      const model = models.get(params.modelId)
+      if (model === undefined) return new HttpResponse(null, { status: 404 })
+      models.delete(params.modelId)
+      usedModelNames.delete(model.config.model_name)
+      return new HttpResponse(null, { status: 204 })
+    }),
+
     http.get<{ modelId: string }>(`${base}/models/:modelId/config`, ({ params }) => {
       const model = models.get(params.modelId)
       if (model === undefined) return new HttpResponse(null, { status: 404 })

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
-import { apiOk } from '../../application/ports/api-result'
+import { apiError, apiOk } from '../../application/ports/api-result'
 import type { TrainedModelApi } from '../../application/ports/trained-model-api'
 import type { TrainedModelSummary } from '../../entity/trained-model/trained-model'
 import type { TrainingSettings } from '../../entity/training/training-settings'
@@ -55,8 +55,10 @@ function renderAt(path: string, api: Partial<TrainedModelApi> = {}) {
   const trainedModelApi: TrainedModelApi = {
     list: () => Promise.resolve(apiOk([summary])),
     getConfig: () => Promise.resolve(apiOk(savedSettings)),
-    getHistory: (modelId) => Promise.resolve(apiOk({ modelId, modelName: 'model', runs: [], epochs: [] })),
+    getHistory: (modelId) =>
+      Promise.resolve(apiOk({ modelId, modelName: 'model', runs: [], epochs: [] })),
     resume,
+    remove: () => Promise.resolve(apiOk(null)),
     ...api,
   }
   render(
@@ -127,5 +129,76 @@ describe('学習再開の設定', () => {
 
     expect(await screen.findByRole('heading', { name: '進捗 job-3' })).toBeInTheDocument()
     expect(resume).toHaveBeenCalledWith('model-1', savedSettings)
+  })
+})
+
+describe('学習済みモデルの削除', () => {
+  /** 一覧に summary 1 件を出し、remove で消えたら空を返す偽物 */
+  function removableApi(
+    removeResult: ReturnType<TrainedModelApi['remove']> = Promise.resolve(apiOk(null)),
+  ) {
+    let models: readonly TrainedModelSummary[] = [summary]
+    const remove = vi.fn<TrainedModelApi['remove']>(async () => {
+      const result = await removeResult
+      if (result.ok) models = []
+      return result
+    })
+    const list = vi.fn<TrainedModelApi['list']>(() => Promise.resolve(apiOk(models)))
+    return { list, remove }
+  }
+
+  it('確認で消えるもの(重みと学習の記録)を示し、削除したら一覧を読み直す', async () => {
+    const api = removableApi()
+    renderAt('/models', api)
+    await userEvent.click(await screen.findByRole('button', { name: 'segnet を削除' }))
+
+    const dialog = screen.getByRole('alertdialog', { name: 'モデル「segnet」を削除しますか?' })
+    expect(dialog).toHaveTextContent('重みファイル')
+    expect(dialog).toHaveTextContent('学習の記録')
+    expect(api.remove).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+    expect(api.remove).toHaveBeenCalledWith('model-1')
+    expect(await screen.findByText(/学習済みのモデルはまだありません/)).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(api.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('キャンセルすると消さない', async () => {
+    const api = removableApi()
+    renderAt('/models', api)
+    await userEvent.click(await screen.findByRole('button', { name: 'segnet を削除' }))
+    await userEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(api.remove).not.toHaveBeenCalled()
+  })
+
+  it('失敗したら理由を出し、確認を開いたままにする(もう一度押せる)', async () => {
+    const api = removableApi(
+      Promise.resolve(
+        apiError({ kind: 'http', status: 500, message: 'もう一度削除すると、残りを消せます。' }),
+      ),
+    )
+    renderAt('/models', api)
+    await userEvent.click(await screen.findByRole('button', { name: 'segnet を削除' }))
+    await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('もう一度削除すると')
+    expect(screen.getByRole('button', { name: '削除する' })).toBeEnabled()
+  })
+
+  it('学習中のモデルは削除ボタンを押せず、理由を出す', async () => {
+    renderAt('/models', {
+      list: () =>
+        Promise.resolve(
+          apiOk([
+            { ...summary, lastRun: { ...summary.lastRun, status: 'running', finishedAt: null } },
+          ]),
+        ),
+    })
+    const button = await screen.findByRole('button', { name: 'segnet を削除' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('学習中のため削除できません')
   })
 })

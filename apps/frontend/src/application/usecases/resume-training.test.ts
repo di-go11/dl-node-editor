@@ -15,6 +15,7 @@ function fakeTrainedModelApi(result: ReturnType<TrainedModelApi['resume']>) {
     getConfig: () => Promise.resolve(apiOk(defaultTrainingSettings())),
     getHistory: (modelId) => Promise.resolve(apiOk({ modelId, modelName: 'model', runs: [], epochs: [] })),
     resume,
+    remove: () => Promise.resolve(apiOk(null)),
   }
   return { api, resume }
 }

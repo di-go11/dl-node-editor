@@ -229,3 +229,37 @@ describe('toRustResumeTrainingRequest', () => {
     expect(result.value.optimizer).toMatchObject({ type: 'adam' })
   })
 })
+
+describe('createHttpTrainedModelApi の削除', () => {
+  it('消したモデルは一覧から消え、同じ名前でまた学習できる', async () => {
+    const modelId = await trainModel(settingsNamed('remove_model'))
+    const api = createHttpTrainedModelApi(client())
+
+    expect(await api.remove(modelId)).toEqual({ ok: true, value: null })
+
+    const list = await api.list()
+    if (!list.ok) throw new Error(list.error.message)
+    expect(list.value.map((summary) => summary.modelId)).not.toContain(modelId)
+    await trainModel(settingsNamed('remove_model'))
+  })
+
+  it('ないモデルの削除(もう一度の削除を含む)は 404 で、すでに削除されている可能性を伝える', async () => {
+    const result = await createHttpTrainedModelApi(client()).remove('no-such-model')
+    expect(result).toMatchObject({ ok: false, error: { kind: 'http', status: 404 } })
+    if (result.ok) return
+    expect(result.error.message).toContain('すでに削除されている')
+  })
+
+  it('500 は、もう一度削除すれば残りを消せると伝える', async () => {
+    server.use(
+      http.delete(
+        `${TEST_BASE_URL}/models/:modelId`,
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    )
+    const result = await createHttpTrainedModelApi(client()).remove('model-1')
+    expect(result).toMatchObject({ ok: false, error: { kind: 'http', status: 500 } })
+    if (result.ok) return
+    expect(result.error.message).toContain('もう一度削除')
+  })
+})
