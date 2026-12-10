@@ -10,6 +10,8 @@ services:
       - ~/.claude:/root/.claude:cached # ホスト側のClaude設定(CLAUDE.md等)を共有
       - ccache-data:/ccache # ccache のキャッシュをコンテナ再作成後も永続化
       - datasets:/datasets:ro # api-dev が解凍したデータセットを学習で読むため(本番と同じく読み取り専用)
+    environment:
+      - AI_ENGINE_CHECKPOINT_DIR=/workspaces/apps/backend/ai-engine/models # checkpoint(重みファイル)の保存先。起動したディレクトリに左右されないよう絶対パスで指定する
     # VS Code が DevContainer として認識し続けるための設定
     command: /bin/bash -c "while sleep 1000; do :; done"
 

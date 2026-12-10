@@ -1,16 +1,15 @@
 syntax = "proto3";
 package checkpoint.v1;
 
-message PytorchCheckpointConfig {String FilePath = 1}
-
-message CheckpointDeleteRequest {
-    oneof config{
-        PytorchCheckpointConfig = 1;
-    }
+message RemoveCheckpointRequest {
+    string model_id = 1;
 }
 
-message CheckpointDeleteResult {}
+message RemoveCheckpointResponse {
+    bool success = 1;
+    string message = 2;
+}
 
 service CheckpointService {
-    rpc DeleteCheckpoint(CheckpointDeleteRequest) returns (CheckpointDeleteResult);
+    rpc RemoveCheckpoint(RemoveCheckpointRequest) returns (RemoveCheckpointResponse);
 }

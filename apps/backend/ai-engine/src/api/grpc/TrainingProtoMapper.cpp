@@ -1,5 +1,6 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
+#include "checkpoint/entities/ModelId.hpp"
 #include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
 #include "training/entities/utils/Overloaded.hpp"
 
@@ -45,19 +46,16 @@ namespace
 
     // model_id は checkpoint のファイル名(<model_id>_last.pt)に使われる。
     // 空だと全学習が同じファイルを共有し、別モデルの重みから黙って再開してしまうため拒否する。
-    // また、保存先の外に書き込めないよう、英数字・'-'・'_' だけを許す(UUID はこの範囲に収まる)。
+    // 形の規則(英数字・'-'・'_' のみ)は checkpoint/entities/ModelId.hpp にまとめてある(削除と共通)。
     void validateModelId(const std::string &modelId)
     {
         if (modelId.empty())
         {
             invalid("model_id が空です");
         }
-        for (const char c : modelId)
+        if (!isValidModelId(modelId))
         {
-            if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'))
-            {
-                invalid("model_id に使えない文字が含まれています(英数字・'-'・'_' のみ): " + modelId);
-            }
+            invalid("model_id に使えない文字が含まれています(英数字・'-'・'_' のみ): " + modelId);
         }
     }
 

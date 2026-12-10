@@ -95,7 +95,8 @@ file(MAKE_DIRECTORY ${PROTO_GEN_DIR})
 add_library(ai_engine_proto STATIC
 		${PROTO_DIR}/capabilities.proto
 		${PROTO_DIR}/training.proto
-		${PROTO_DIR}/model_graph.proto)
+		${PROTO_DIR}/model_graph.proto
+		${PROTO_DIR}/checkpoint.proto)
 target_link_libraries(ai_engine_proto PUBLIC gRPC::grpc++ SystemProtobuf::libprotobuf)
 target_include_directories(ai_engine_proto PUBLIC ${PROTO_GEN_DIR})
 set_property(TARGET ai_engine_proto PROPERTY CXX_STANDARD 17)
@@ -149,6 +150,7 @@ add_library(ai_engine_grpc STATIC
 	src/api/grpc/CapabilitiesServiceImpl.cpp
 	src/api/grpc/TrainingServiceImpl.cpp
 	src/api/grpc/TrainingProtoMapper.cpp
+	src/api/grpc/CheckpointServiceImpl.cpp 
 	src/api/grpc/GrpcApp.cpp)
 target_include_directories(ai_engine_grpc PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src)

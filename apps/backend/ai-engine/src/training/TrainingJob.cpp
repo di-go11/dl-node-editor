@@ -18,7 +18,7 @@
 #include "training/infrastructure/torchFunc/TorchLossFactory.hpp"
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
-#include "checkpoint/entities/CheckpointLocation.hpp"
+#include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"

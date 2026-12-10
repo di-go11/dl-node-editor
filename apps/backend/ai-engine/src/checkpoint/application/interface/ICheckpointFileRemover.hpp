@@ -1,5 +1,7 @@
 #pragma once
 
+#include "checkpoint/application/interface/RemoveResult.hpp"
+
 #include <string>
 
 class ICheckpointFileRemover
@@ -7,5 +9,5 @@ class ICheckpointFileRemover
 public:
     virtual ~ICheckpointFileRemover() = default;
 
-    virtual bool removeCheckpointFiles(const std::string &checkpointFilePath) const = 0;
+    virtual RemoveResult removeCheckpointFiles(const std::string &checkpointFilePath) const = 0;
 };

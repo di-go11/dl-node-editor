@@ -3,6 +3,7 @@
 #include "api/grpc/CapabilitiesServiceImpl.hpp"
 #include "api/grpc/GrpcServer.hpp"
 #include "api/grpc/TrainingServiceImpl.hpp"
+#include "api/grpc/CheckpointServiceImpl.hpp"
 #include "training/TrainingJob.hpp"
 #include "training/adapters/impl/TrainingJobManager.hpp"
 #include "training/infrastructure/torchFunc/CudaCapabilityProvider.hpp"
@@ -27,6 +28,17 @@ namespace
                           << "\". Using default (" << config.imageLoadThreadCount << ")" << std::endl;
             }
         }
+
+        // checkpoint(重みファイル)の保存先。学習の保存・再開と、checkpoint の削除が同じ値を使う。
+        // 未設定・空なら既定値("models"。起動したディレクトリからの相対パス)のまま。
+        if (const char *raw = std::getenv("AI_ENGINE_CHECKPOINT_DIR"))
+        {
+            if (*raw != '\0')
+            {
+                config.checkpointOutputDirPath = raw;
+            }
+        }
+        std::cerr << "checkpoint dir: " << config.checkpointOutputDirPath << std::endl;
 
         return config;
     }
@@ -76,6 +88,7 @@ void runGrpcServer()
         });
     TrainingServiceImpl trainingService(jobManager);
 
-    GrpcServer server("0.0.0.0:50051", {&capabilitiesService, &trainingService});
+    CheckpointServiceImpl checkpointService(trainingRuntimeConfig.checkpointOutputDirPath);
+    GrpcServer server("0.0.0.0:50051", {&capabilitiesService, &trainingService, &checkpointService});
     server.run();
 }

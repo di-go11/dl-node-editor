@@ -10,6 +10,7 @@ services:
       - ./data/datasets:/datasets:ro #読み取り専用(:ro)
     environment:
       - AI_ENGINE_LOAD_IMAGE_THREADS=${AI_ENGINE_IMAGE_LOAD_THREADS:-4} #AI_ENGINE_CPUSの半分(お好みで)
+      - AI_ENGINE_CHECKPOINT_DIR=/app/models #.pt保存先(上の volumes の /app/models と合わせる)
     deploy:
       resources:
         limits:

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "checkpoint/entities/CheckpointLocation.hpp"
+#include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 #include "training/application/interfaces/ICheckpointStore.hpp"
 #include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
 
@@ -18,7 +18,7 @@ namespace checkpoint::infrastructure::libtorch
     {
     public:
         // modelId はファイル名(<modelId>_best.pt / _last.pt)に使う。空なら std::invalid_argument。
-        // ファイルの置き場の規則は checkpoint/entities/CheckpointLocation に従う。
+        // ファイルの置き場の規則は checkpoint/infrastructure/fs/CheckpointLocation に従う。
         CheckpointStore(std::shared_ptr<IModel> model, std::shared_ptr<IOptimizer> optimizer, std::string outputDir, std::string modelId, ModelGraph modelGraph);
 
         void saveBest(const CheckpointMeta &meta) override;
