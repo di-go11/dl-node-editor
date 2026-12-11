@@ -1,6 +1,7 @@
 use entities::model::{EpochRecord, ModelHistory, RunRecord};
 use serde::Serialize;
 
+use super::training_config::FloatPrecisionDto;
 use super::training_process::MetricsDto;
 use super::training_stop::TrainingJobStatusDto;
 
@@ -23,6 +24,7 @@ pub struct RunRecordDto {
     pub status: TrainingJobStatusDto,
     pub started_at: String,
     pub finished_at: Option<String>,
+    pub float_precision: FloatPrecisionDto,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,6 +48,7 @@ impl From<RunRecord> for RunRecordDto {
             status: value.status.into(),
             started_at: value.started_at,
             finished_at: value.finished_at,
+            float_precision: value.float_precision.into(),
         }
     }
 }
@@ -92,6 +95,7 @@ mod tests {
                 status: TrainingJobStatus::Completed,
                 started_at: "2026-11-26T00:00:00Z".to_string(),
                 finished_at: Some("2026-11-26T01:00:00Z".to_string()),
+                float_precision: entities::training::config::FloatPrecision::Bf16,
             }],
             epochs: vec![EpochRecord {
                 job_id: JobId::new("job-1").unwrap(),
@@ -122,7 +126,8 @@ mod tests {
                     "job_id": "job-1",
                     "status": "completed",
                     "started_at": "2026-11-26T00:00:00Z",
-                    "finished_at": "2026-11-26T01:00:00Z"
+                    "finished_at": "2026-11-26T01:00:00Z",
+                    "float_precision": "bf16"
                 }],
                 "epochs": [{
                     "job_id": "job-1",

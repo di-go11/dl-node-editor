@@ -20,6 +20,9 @@ pub struct TrainingConfig {
     pub data_spec: DataSpec,
     pub save_last_every: u32,
     pub lr_scheduler: LearningRateScheduler,
+    // 順伝播の計算精度。デバイスとの組み合わせ(bf16 は対応 GPU のみ)は C++ が学習開始前に確かめる。
+    // GPU の世代は Rust からは分からず、判定を C++ の一か所にまとめるため、ここでは確かめない。
+    pub float_precision: FloatPrecision,
 }
 
 impl TrainingConfig {
@@ -234,6 +237,17 @@ pub enum LearningRateUpdateInterval {
     PerBatch,
     PerEpoch,
 }
+
+// 順伝播の計算精度。training.proto の FloatPrecision(C++ の FloatPrecision)と対応させる。
+// 重みと optimizer の状態はどちらでも fp32 のままなので、再開で変えても checkpoint はそのまま読める。
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub enum FloatPrecision {
+    // すべて fp32(bf16 を足す前と同じ動作)
+    #[default]
+    Fp32,
+    // 順伝播を bf16 の混合精度(autocast)で行う。中間出力のメモリがおよそ半分になる
+    Bf16,
+}
 // Loss
 // 並び順は training.proto の LossConfig(C++ の LossType)と対応させる。
 #[derive(Debug, PartialEq, Clone)]
@@ -285,6 +299,7 @@ mod tests {
 
     fn valid_config() -> TrainingConfig {
         TrainingConfig {
+            float_precision: FloatPrecision::Fp32,
             model_name: "model".to_string(),
             model_graph: ModelGraph {
                 nodes: vec![Node {

@@ -1,4 +1,4 @@
-use entities::training::config::{Loss, Optimizer, TrainingConfig};
+use entities::training::config::{FloatPrecision, Loss, Optimizer, TrainingConfig};
 
 // 学習再開で変えてよい項目だけを持つ入力(issue doc の「学習再開の設計方針」の表)。
 // 固定項目(model_name / model_graph / data_spec / seed / データセット)は持たせず、ResumeTraining が DB の前回設定の値を使う。
@@ -12,6 +12,8 @@ pub struct ResumeTrainingConfig {
     pub optimizer: Optimizer, // 種類は前回と同じであること(execute で確認)
     pub loss: Loss,
     pub save_last_every: u32,
+    // 再開で変えてよい。重みと optimizer の状態は fp32 で保存されるので、精度を変えても checkpoint はそのまま読める
+    pub float_precision: FloatPrecision,
 }
 
 impl ResumeTrainingConfig {
@@ -24,6 +26,7 @@ impl ResumeTrainingConfig {
             optimizer: self.optimizer.clone(),
             loss: self.loss.clone(),
             save_last_every: self.save_last_every,
+            float_precision: self.float_precision,
             ..saved
         }
     }

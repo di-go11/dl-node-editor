@@ -5,9 +5,9 @@ use entities::model::{
     EpochRecord, LastRunSummary, ModelHistory, ModelId, ModelSummary, ModelTaskType, RunRecord,
 };
 use entities::training::config::{
-    DataSpec, ImageAnnotationConfig, ImageSpec, ImageTaskSpec, LearningRateScheduler,
-    LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss, Optimizer, PascalVocConfig,
-    RgbColor, SegmentationSpec, TrainingConfig,
+    DataSpec, FloatPrecision, ImageAnnotationConfig, ImageSpec, ImageTaskSpec,
+    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss, Optimizer,
+    PascalVocConfig, RgbColor, SegmentationSpec, TrainingConfig,
 };
 use entities::training::TrainingJobStatus;
 use entities::training::{ClassificationMetrics, JobId, Metrics, SegmentationMetrics};
@@ -112,7 +112,7 @@ impl ModelTrainingConfigProvider for SqliteTrainingRepository {
                     c.annotation_type, c.include_difficult, \
                     c.ignore_color_r, c.ignore_color_g, c.ignore_color_b, \
                     c.lr_scheduler_type, c.lr_power, c.lr_min_lr, c.lr_step_size, c.lr_gamma, \
-                    c.lr_update_interval, c.lr_warmup_epochs \
+                    c.lr_update_interval, c.lr_warmup_epochs, c.float_precision \
              FROM model m \
              JOIN training_runs r ON r.model_id = m.model_id \
              JOIN training_config c ON c.job_id = r.job_id \
@@ -134,6 +134,8 @@ impl ModelTrainingConfigProvider for SqliteTrainingRepository {
         Ok(TrainingConfig {
             // 0005 より前の行は、列の既定値で none(warmup なし)として読める
             lr_scheduler: read_lr_scheduler(&row)?,
+            // 0007 より前の行は、列の既定値で fp32 として読める
+            float_precision: read_float_precision(&row)?,
             model_name: get(&row, "model_name")?,
             model_graph,
             epoch: get(&row, "epochs")?,
@@ -161,9 +163,14 @@ impl ModelHistoryProvider for SqliteTrainingRepository {
             .and_then(|row| get(&row, "model_name"))?;
 
         // run は学習を始めた順。started_at が同じなら insert した順(ModelTrainingConfigProvider と同じ並べ方)
+        // 精度は run ごとの training_config にある。insert_training_run が両方を同じトランザクションで入れるので
+        // 対応する行は必ずあるが、無くても run は返せるよう LEFT JOIN にして、無ければ fp32 として読む
         let run_rows = sqlx::query(
-            "SELECT job_id, status, failure_reason, started_at, finished_at \
-             FROM training_runs WHERE model_id = ? ORDER BY started_at, rowid",
+            "SELECT r.job_id, r.status, r.failure_reason, r.started_at, r.finished_at, \
+                    COALESCE(c.float_precision, 'fp32') AS float_precision \
+             FROM training_runs r \
+             LEFT JOIN training_config c ON c.job_id = r.job_id \
+             WHERE r.model_id = ? ORDER BY r.started_at, r.rowid",
         )
         .bind(model_id.as_str())
         .fetch_all(&self.pool)
@@ -177,6 +184,7 @@ impl ModelHistoryProvider for SqliteTrainingRepository {
                     status: read_status(row)?,
                     started_at: get(row, "started_at")?,
                     finished_at: get(row, "finished_at")?,
+                    float_precision: read_float_precision(row)?,
                 })
             })
             .collect::<Result<Vec<_>, FetchModelError>>()?;
@@ -335,6 +343,17 @@ fn read_lr_scheduler(row: &SqliteRow) -> Result<LearningRateScheduler, FetchMode
         update_interval,
         warmup_epochs: get(row, "lr_warmup_epochs")?,
     })
+}
+
+fn read_float_precision(row: &SqliteRow) -> Result<FloatPrecision, FetchModelError> {
+    let name: String = get(row, "float_precision")?;
+    match name.as_str() {
+        "fp32" => Ok(FloatPrecision::Fp32),
+        "bf16" => Ok(FloatPrecision::Bf16),
+        other => Err(FetchModelError::InvalidData(format!(
+            "unknown float_precision: {other}"
+        ))),
+    }
 }
 
 fn read_optimizer(row: &SqliteRow) -> Result<Optimizer, FetchModelError> {
@@ -540,6 +559,7 @@ mod tests {
 
     fn gen_config() -> TrainingConfig {
         TrainingConfig {
+            float_precision: FloatPrecision::Bf16,
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: "test_model".to_string(),
             model_graph: gen_graph(),
@@ -718,6 +738,8 @@ mod tests {
             epoch: 10,
             loss: Loss::CrossEntropy,
             seed: None,
+            // 精度は run ごとに残る(再開で変えてよい)
+            float_precision: FloatPrecision::Fp32,
             ..gen_config()
         };
         repo.insert_model(&model_id(), &first.model_name, &first.model_graph)
@@ -735,6 +757,27 @@ mod tests {
             .unwrap();
 
         assert_eq!(fetched, second);
+    }
+
+    // fp32 / bf16 以外の値が入っていたら、読み違えずに InvalidData にする
+    #[tokio::test]
+    async fn unknown_float_precision_is_invalid_data() {
+        let repo = gen_repository().await;
+        let config = gen_config();
+        repo.insert_model(&model_id(), &config.model_name, &config.model_graph)
+            .await
+            .unwrap();
+        repo.insert_training_run(&JobId::new("job-1").unwrap(), &config, &model_id())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE training_config SET float_precision = 'fp16'")
+            .execute(&repo.pool)
+            .await
+            .unwrap();
+
+        let result = ModelTrainingConfigProvider::fetch(&repo, &model_id()).await;
+
+        assert!(matches!(result, Err(FetchModelError::InvalidData(_))));
     }
 
     #[tokio::test]
@@ -962,7 +1005,12 @@ mod tests {
         repo.insert_epoch(&first, 2, &epoch_process(2, None))
             .await
             .unwrap();
-        repo.insert_training_run(&second, &config, &model_id())
+        // 再開で精度を変えた run(1 つめは gen_config の bf16)
+        let resumed = TrainingConfig {
+            float_precision: FloatPrecision::Fp32,
+            ..config.clone()
+        };
+        repo.insert_training_run(&second, &resumed, &model_id())
             .await
             .unwrap();
         repo.insert_epoch(&second, 3, &epoch_process(3, Some(5e-4)))
@@ -976,9 +1024,12 @@ mod tests {
             history
                 .runs
                 .iter()
-                .map(|r| r.job_id.as_str())
+                .map(|r| (r.job_id.as_str(), r.float_precision))
                 .collect::<Vec<_>>(),
-            vec!["job-1", "job-2"]
+            vec![
+                ("job-1", FloatPrecision::Bf16),
+                ("job-2", FloatPrecision::Fp32)
+            ]
         );
         assert_eq!(
             history

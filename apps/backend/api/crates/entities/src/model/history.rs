@@ -1,4 +1,5 @@
 use super::ModelId;
+use crate::training::config::FloatPrecision;
 use crate::training::{JobId, Metrics, TrainingJobStatus};
 
 /// モデルの学習の記録(全 run の、エポックごとの結果)。
@@ -23,6 +24,8 @@ pub struct RunRecord {
     pub started_at: String,
     /// 終了を記録できていなければ None(学習中、または記録前に Rust が止まった)
     pub finished_at: Option<String>,
+    /// この run の順伝播の計算精度。再開で変えられるので run ごとに持つ
+    pub float_precision: FloatPrecision,
 }
 
 /// 1 エポックの結果(training_epochs と、メトリクスのテーブル)
