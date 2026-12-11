@@ -36,8 +36,8 @@ struct RestoredCheckpoint
 // checkpoint(.pt)1 つだけを入力に、モデル構造の再構築から重み・optimizer 状態の
 // 復元までを行う。
 //
-// TorchCheckpointStore との違い:
-//   - TorchCheckpointStore : 構築済みの model / optimizer を注入され、in-place に復元する。
+// CheckpointStore との違い:
+//   - CheckpointStore : 構築済みの model / optimizer を注入され、in-place に復元する。
 //                            保存(saveBest / saveLast)も担当。
 //   - CheckpointModelLoader: model / optimizer を「持たない」状態から作り出す。
 //                            呼び出し側が保存時と同じ ModelGraph を用意する必要がない。

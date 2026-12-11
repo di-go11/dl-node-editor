@@ -100,10 +100,13 @@ describe('進捗の受信', () => {
         fwIou: 0.95,
         meanClassAccuracy: 0.36,
         perClassIou: [0.97, 0.001, 0.08],
+        confusionMatrix: null,
       },
       epochElapsedMs: 6806,
       totalElapsedMs: 20378,
       errorMessage: null,
+      // 学習率を送らない古いサーバーの JSON(キーなし)は null
+      learningRate: null,
     })
     expect(source.closed).toBe(false)
   })
@@ -124,6 +127,59 @@ describe('進捗の受信', () => {
       metrics: { kind: 'classification', macroF1: 0.7 },
     })
     expect(listener.onProgress.mock.calls[1]?.[0].metrics).toBeNull()
+  })
+
+  it('メトリクスの NaN(JSON では null)を読める。検証データに現れないクラスの IoU は NaN になる', () => {
+    const { source, listener } = subscribe()
+    source.emit(
+      'progress',
+      JSON.stringify({
+        ...RUNNING_JSON,
+        metrics: {
+          type: 'segmentation',
+          pixel_accuracy: 0.9,
+          miou: null,
+          fw_iou: 0.8,
+          mean_class_accuracy: 0.7,
+          per_class_iou: [0.9, null, 0.1],
+        },
+      }),
+    )
+    expect(listener.onProgress.mock.calls[0]?.[0].metrics).toMatchObject({
+      kind: 'segmentation',
+      miou: null,
+      perClassIou: [0.9, null, 0.1],
+      // 混同行列のキーがない(混同行列を送る前の古いサーバー)ときは null
+      confusionMatrix: null,
+    })
+  })
+
+  it.each([
+    [
+      'C 行 C 列の行列',
+      [
+        [3, 1],
+        [0, 4],
+      ],
+      [
+        [3, 1],
+        [0, 4],
+      ],
+    ],
+    ['null(記録なし)', null, null],
+    ['正方でない行列(読めないので記録なしと同じ)', [[3, 1]], null],
+  ])('混同行列: %s', (_, confusionMatrix, expected) => {
+    const { source, listener } = subscribe()
+    const json = {
+      ...RUNNING_JSON,
+      metrics: { ...RUNNING_JSON.metrics, confusion_matrix: confusionMatrix },
+    }
+    source.emit('progress', JSON.stringify(json))
+    // 行列の形が悪くても、ほかのメトリクスは読める
+    expect(listener.onProgress.mock.calls[0]?.[0].metrics).toMatchObject({
+      kind: 'segmentation',
+      confusionMatrix: expected,
+    })
   })
 
   it.each(['completed', 'stopped'])('%s を受け取ったら閉じる', (status) => {
@@ -179,7 +235,11 @@ describe('進捗の受信', () => {
 
 describe('停止', () => {
   const api = () => createHttpTrainingApi(createApiClient(TEST_BASE_URL))
-  const settings = { ...defaultTrainingSettings(), datasetPath: '/data/voc', device: 'cpu' }
+  const settings = {
+    ...defaultTrainingSettings(),
+    datasetId: 'mock-dataset-voc2012',
+    device: 'cpu',
+  }
 
   it('応答の状態を返す(エポックの区切りまでは running)', async () => {
     const started = await api().start(validSegnetGraph(), settings)
@@ -225,7 +285,7 @@ describe('モックの進捗', () => {
     const settings = {
       ...defaultTrainingSettings(),
       modelName,
-      datasetPath: '/data/voc',
+      datasetId: 'mock-dataset-voc2012',
       device: 'cpu',
     }
     const started = await api().start(validSegnetGraph(), settings)

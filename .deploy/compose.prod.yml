@@ -7,12 +7,15 @@ services:
       target: runtime
     volumes:
       - ./data/weights:/app/models #.pt保存先
-      - ./data/datasets:/datasets:ro #読み取り専用
+      - ./data/datasets:/datasets:ro #読み取り専用(:ro)
+    environment:
+      - AI_ENGINE_LOAD_IMAGE_THREADS=${AI_ENGINE_IMAGE_LOAD_THREADS:-4} #AI_ENGINE_CPUSの半分(お好みで)
+      - AI_ENGINE_CHECKPOINT_DIR=/app/models #.pt保存先(上の volumes の /app/models と合わせる)
     deploy:
       resources:
         limits:
-          cpus: "8"
-          memory: 10g
+          cpus: "${AI_ENGINE_CPUS:-8}"
+          memory: "${AI_ENGINE_MEMORY_LIMIT:-10g}"
         reservations:
           devices:
             - driver: nvidia
@@ -27,9 +30,12 @@ services:
       target: runtime
     volumes:
       - ./data/api-data:/data
+      - ./data/datasets:/datasets
     environment:
       - DATABASE_URL=sqlite:/data/training.db?mode=rwc #data/training.dbがない場合読み書き可で作成
       - AI_ENGINE_ADDR=http://ai-engine:50051
+      - DATASET_UPLOAD_MAX_MIB=${DATASET_UPLOAD_MAX_MIB:?.deploy/.envに設定してください}
+      - DATASET_UNZIP_MAX_MIB=${DATASET_UNZIP_MAX_MIB:?.deploy/.envに設定してください}
     depends_on:
       - ai-engine
     restart: unless-stopped

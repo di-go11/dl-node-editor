@@ -13,14 +13,15 @@ function fakeTrainedModelApi(result: ReturnType<TrainedModelApi['resume']>) {
   const api: TrainedModelApi = {
     list: () => Promise.resolve(apiOk([])),
     getConfig: () => Promise.resolve(apiOk(defaultTrainingSettings())),
+    getHistory: (modelId) => Promise.resolve(apiOk({ modelId, modelName: 'model', runs: [], epochs: [] })),
     resume,
+    remove: () => Promise.resolve(apiOk(null)),
   }
   return { api, resume }
 }
 
 const settings: TrainingSettings = {
   ...defaultTrainingSettings(),
-  datasetPath: '/data/voc',
   device: 'cpu',
   epoch: 10,
 }

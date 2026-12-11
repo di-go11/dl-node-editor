@@ -1,9 +1,13 @@
 import { useNavigate, useParams } from 'react-router'
 
 import { finishRun } from '../../application/run-state/run-state'
+import { hasMetrics, metricsChartTitle } from '../../entity/training/metric-points'
 import type { ProgressMetrics } from '../../entity/training/progress'
-import { TRAINING_STATUS_LABELS } from '../../entity/training/progress'
+import { hasLearningRate, TRAINING_STATUS_LABELS } from '../../entity/training/progress'
+import { ConfusionMatrixTable } from '../components/metrics/ConfusionMatrixTable'
+import { LearningRateChart } from '../components/progress/LearningRateChart'
 import { LossChart } from '../components/progress/LossChart'
+import { MetricsChart } from '../components/progress/MetricsChart'
 import { useEditorStoreApi } from '../stores/editor-store-context'
 
 import styles from './ProgressPage.module.css'
@@ -31,7 +35,14 @@ function formatDuration(ms: number): string {
   return minutes === 0 ? `${seconds} 秒` : `${minutes} 分 ${seconds} 秒`
 }
 
-function MetricsView({ metrics }: { readonly metrics: ProgressMetrics }) {
+function MetricsView({
+  metrics,
+  epoch,
+}: {
+  readonly metrics: ProgressMetrics
+  /** このメトリクスを計算したエポック(混同行列の表の名前に出す) */
+  readonly epoch: number
+}) {
   const [rows, perClassLabel, perClass] =
     metrics.kind === 'segmentation'
       ? ([
@@ -73,6 +84,20 @@ function MetricsView({ metrics }: { readonly metrics: ProgressMetrics }) {
           </div>
         ))}
       </dl>
+      {/* 混同行列はセグメンテーションだけ(分類タスクは評価の作りが違う) */}
+      {metrics.kind === 'segmentation' && (
+        <>
+          <h3>混同行列</h3>
+          {metrics.confusionMatrix === null ? (
+            <p className={styles.muted}>学習エンジンから混同行列が届いていません。</p>
+          ) : (
+            <ConfusionMatrixTable
+              matrix={metrics.confusionMatrix}
+              caption={`検証データ・エポック ${epoch}`}
+            />
+          )}
+        </>
+      )}
     </section>
   )
 }
@@ -80,8 +105,18 @@ function MetricsView({ metrics }: { readonly metrics: ProgressMetrics }) {
 function TrainingProgressView({ jobId }: { readonly jobId: string }) {
   const navigate = useNavigate()
   const store = useEditorStoreApi()
-  const { latest, lossPoints, problem, ended, stopping, stopError, stop } =
-    useTrainingProgress(jobId)
+  const {
+    latest,
+    lossPoints,
+    learningRatePoints,
+    metricPoints,
+    problem,
+    ended,
+    stopping,
+    stopError,
+    stop,
+  } = useTrainingProgress(jobId)
+  const metricsTitle = metricsChartTitle(metricPoints)
 
   const statusLabel = stopping
     ? '停止中(エポックの区切りで止まります)'
@@ -170,7 +205,23 @@ function TrainingProgressView({ jobId }: { readonly jobId: string }) {
         )}
       </section>
 
-      {latest?.metrics != null && <MetricsView metrics={latest.metrics} />}
+      {/* メトリクスは検証のあとに届く。1 エポックも届いていなければグラフを出さない */}
+      {hasMetrics(metricPoints) && (
+        <section className={styles.section} aria-label={metricsTitle}>
+          <h2>{metricsTitle}</h2>
+          <MetricsChart points={metricPoints} />
+        </section>
+      )}
+
+      {/* 学習率を送らない古いサーバー・古い学習では、全エポックで分からないのでグラフを出さない */}
+      {hasLearningRate(learningRatePoints) && (
+        <section className={styles.section} aria-label="学習率の推移">
+          <h2>学習率の推移</h2>
+          <LearningRateChart points={learningRatePoints} />
+        </section>
+      )}
+
+      {latest?.metrics != null && <MetricsView metrics={latest.metrics} epoch={latest.epoch} />}
     </main>
   )
 }

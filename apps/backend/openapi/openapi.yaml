@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Model Editor Backend API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     ノードエディタ(React)と Rust の HTTP API の間の契約。**このファイルが契約の正本である。**
 
@@ -40,6 +40,8 @@ tags:
     description: 学習の開始・進捗・停止
   - name: models
     description: 学習済みモデルの一覧・学習設定の取得と、学習の再開
+  - name: datasets
+    description: データセットのアップロードと一覧の取得
 
 paths:
   /capabilities:
@@ -49,14 +51,14 @@ paths:
       summary: 使えるデバイスの一覧を取得する
       description: 学習設定画面の device の選択肢と、エディタ画面ヘッダのデバイス表示に使う。
       responses:
-        '200':
+        "200":
           description: 取得できた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CapabilitiesResponse'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+                $ref: "#/components/schemas/CapabilitiesResponse"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings:
     post:
@@ -67,25 +69,43 @@ paths:
         受理されると job_id が返り、進捗は /trainings/{job_id}/progress で購読する。
         新規学習専用。同じ model_name のモデルがすでにあるかは /trainings/validate で先に確かめる。
         学習の再開は /models/{model_id}/resume で行う。
+        データセットは /datasets の dataset_id で指定する。サーバー上のパスはサーバーが dataset_id から決める。
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StartTrainingRequest'
+              $ref: "#/components/schemas/StartTrainingRequest"
       responses:
-        '200':
+        "200":
           description: 受理した
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StartTrainingResponse'
-        '409':
+                $ref: "#/components/schemas/StartTrainingResponse"
+        "409":
           description: すでに学習が実行中
-        '422':
-          description: リクエストの形が合わない、または C++ が設定を拒否した
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+        "422":
+          description: |
+            リクエストの形が合わない(dataset_id が空を含む)、dataset_id のデータセットが登録されていない、
+            データセットの色表(labelmap.txt)が読めない、または設定に誤りがある。
+            設定の誤りのときは本文が InvalidConfig で、値の違反とモデルのグラフの違反(構造・形。学習エンジンが確かめる)を
+            すべて返す。このときモデルは登録されないので、直せば同じ model_name で送り直せる。
+            確認の後にデータセットが差し替えられ、学習を始める時点で学習エンジンがグラフの問題を見つけた場合も同じ本文
+            (field は model_graph の違反 1 件。message に問題のあるノードと内容)。
+            それ以外は本文が ErrorCode で、原因を区別する(dataset_not_found / dataset_unreadable / invalid_request)。
+            JSON として読めない・フィールドが足りないときは、サーバーのフレームワークが text/plain の説明を返す
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidConfig"
+                  - $ref: "#/components/schemas/ErrorCode"
+        "500":
+          description: |
+            DB の読み書きに失敗した。または学習エンジンが設定を拒否した(サーバーの検証漏れで、クライアントの誤りではない)
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings/validate:
     post:
@@ -93,23 +113,37 @@ paths:
       operationId: validateTraining
       summary: 学習開始前の整合性チェック
       description: |
-        学習開始と同じリクエストを受け取り、DB の状態と矛盾しないかを確認する(C++ には送らない)。
-        新規学習のチェック: 同じ model_name のモデルがすでにあれば 409 を返す。
+        学習開始と同じリクエストを受け取り、学習を始めずに /trainings と同じ確認を行う。学習中でも使える。
+        1. dataset_id のデータセットが登録されているか(なければ 422)
+        2. 設定の値(サーバー)と、モデルのグラフの構造・形(学習エンジン。クラス数との比較を含む)。
+           誤りがあれば 422 と違反の一覧を返す(/trainings と同じ規則・同じ本文)
+        3. 同じ model_name のモデルがすでにないか(あれば 409)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StartTrainingRequest'
+              $ref: "#/components/schemas/StartTrainingRequest"
       responses:
-        '204':
+        "204":
           description: 問題なし。学習を開始できる
-        '409':
+        "409":
           description: model_name がすでに使用されている
-        '422':
-          description: リクエストの形が合わない
-        '500':
-          description: DB の読み取りに失敗した
+        "422":
+          description: |
+            リクエストの形が合わない(dataset_id が空を含む)、dataset_id のデータセットが登録されていない、
+            データセットの色表(labelmap.txt)が読めない、または設定に誤りがある。
+            本文は /trainings と同じ(設定の誤りは InvalidConfig、それ以外は ErrorCode)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidConfig"
+                  - $ref: "#/components/schemas/ErrorCode"
+        "500":
+          description: DB の読み取りに失敗した。または学習エンジンが依頼を拒否した(サーバーの検証漏れ)
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings/{job_id}:
     get:
@@ -118,20 +152,20 @@ paths:
       summary: 学習プロセス全体の現在の状態を取得する
       description: SSE の progress イベントの data と同じ形を返す。
       parameters:
-        - $ref: '#/components/parameters/JobId'
+        - $ref: "#/components/parameters/JobId"
       responses:
-        '200':
+        "200":
           description: 取得できた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TrainingProcess'
-        '400':
-          $ref: '#/components/responses/InvalidJobId'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+                $ref: "#/components/schemas/TrainingProcess"
+        "400":
+          $ref: "#/components/responses/InvalidJobId"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings/{job_id}/status:
     get:
@@ -139,20 +173,20 @@ paths:
       operationId: getTrainingStatus
       summary: 学習の状態だけを取得する
       parameters:
-        - $ref: '#/components/parameters/JobId'
+        - $ref: "#/components/parameters/JobId"
       responses:
-        '200':
+        "200":
           description: 取得できた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TrainingStatusResponse'
-        '400':
-          $ref: '#/components/responses/InvalidJobId'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+                $ref: "#/components/schemas/TrainingStatusResponse"
+        "400":
+          $ref: "#/components/responses/InvalidJobId"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings/{job_id}/progress:
     get:
@@ -168,20 +202,20 @@ paths:
           クライアントは EventSource.close() を呼ぶ。
         - openapi-fetch は SSE を扱えないため、フロントは EventSource を使う。
       parameters:
-        - $ref: '#/components/parameters/JobId'
+        - $ref: "#/components/parameters/JobId"
       responses:
-        '200':
+        "200":
           description: ストリームを開始した
           content:
             text/event-stream:
               schema:
-                $ref: '#/components/schemas/TrainingProcess'
-        '400':
-          $ref: '#/components/responses/InvalidJobId'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+                $ref: "#/components/schemas/TrainingProcess"
+        "400":
+          $ref: "#/components/responses/InvalidJobId"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /trainings/{job_id}/stop:
     post:
@@ -192,20 +226,20 @@ paths:
         停止はエポックの区切りで行われるので、応答の status が running でも正常である。
         停止の完了は SSE の stopped で分かる。停止済みのジョブを停止しても 200 を返す。
       parameters:
-        - $ref: '#/components/parameters/JobId'
+        - $ref: "#/components/parameters/JobId"
       responses:
-        '200':
+        "200":
           description: 停止要求を受け付けた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TrainingStatusResponse'
-        '400':
-          $ref: '#/components/responses/InvalidJobId'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+                $ref: "#/components/schemas/TrainingStatusResponse"
+        "400":
+          $ref: "#/components/responses/InvalidJobId"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /models:
     get:
@@ -213,17 +247,41 @@ paths:
       operationId: listModels
       summary: 学習済みモデルの一覧を取得する
       description: |
-        学習再開画面(/resume)の一覧に使う。最近学習した(最新の run を始めた)モデルが先に並ぶ。
+        パラメータ一覧&学習再開(/models)の一覧に使う。最近学習した(最新の run を始めた)モデルが先に並ぶ。
         学習の記録(run)が 1 件もないモデルは含めない。0 件でも 200 で空の配列を返す。
       responses:
-        '200':
+        "200":
           description: 取得できた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ModelSummariesResponse'
-        '500':
+                $ref: "#/components/schemas/ModelSummariesResponse"
+        "500":
           description: DB の読み取りに失敗した
+
+  /models/{model_id}:
+    delete:
+      tags: [models]
+      operationId: removeModel
+      summary: モデルを削除する
+      description: |
+        モデルの重みファイル(checkpoint)と、全 run の学習の記録・モデルの行をまとめて消す。
+        - 学習中のモデルかはサーバーで判定しない。学習中のモデルは、GUI が削除ボタンを押せないようにする。
+        - 重みファイルを先に消し、そのあと DB の行を消す。途中で失敗しても、もう一度送れば最後まで消える。
+        - 消した後にもう一度送ると 404 になる。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "204":
+          description: 削除した
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の操作、または学習エンジンでの重みファイルの削除に失敗した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /models/{model_id}/config:
     get:
@@ -234,21 +292,46 @@ paths:
         再開フォームの初期値と、固定項目(model_name / data_spec / optimizer の type など)の表示に使う。
         /models/{model_id}/resume には、この応答のうち変えてよい項目(ResumeTrainingConfig)だけを送る。
       parameters:
-        - $ref: '#/components/parameters/ModelId'
+        - $ref: "#/components/parameters/ModelId"
       responses:
-        '200':
+        "200":
           description: 取得できた
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ModelTrainingConfig'
-        '400':
-          $ref: '#/components/responses/InvalidModelId'
-        '404':
-          $ref: '#/components/responses/ModelNotFound'
-        '409':
+                $ref: "#/components/schemas/ModelTrainingConfig"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "409":
           description: モデル構造が保存されていない古いモデルなので再開できない
-        '500':
+        "500":
+          description: DB の読み取りに失敗した
+
+  /models/{model_id}/history:
+    get:
+      tags: [models]
+      operationId: getModelHistory
+      summary: モデルの学習の記録を取得する
+      description: |
+        モデルの全 run(新規学習と再開)の、エポックごとの loss・学習率・メトリクスを返す。
+        フロントはこれから loss・学習率のグラフ(SVG で保存できる)とメトリクスの表(CSV で保存できる)を作る。
+        学習中のモデルでも、それまでに記録したエポックを返す。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelHistory"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
           description: DB の読み取りに失敗した
 
   /models/{model_id}/resume:
@@ -258,40 +341,121 @@ paths:
       summary: 学習を再開する
       description: |
         再開時に変えてよい項目だけを送る。初期値は /models/{model_id}/config の応答から取る。
-        - 固定項目(model_name / model_graph / data_spec / seed)は送らない。サーバーが前回の学習設定の値を使う。
+        - 固定項目(model_name / model_graph / data_spec / seed / データセット)は送らない。サーバーが前回の学習設定の値を使う。
         - optimizer はハイパーパラメータを変えてよいが、type は前回と同じにする(違うと 422)。
         - epoch は合計エポック数である。前回までに完了したエポック数より大きい値にする。
         - 再開するモデルはパスの model_id で決める。再開元の checkpoint は C++ が model_id から決める。
         受理されると job_id が返り、進捗は /trainings/{job_id}/progress で購読する。
       parameters:
-        - $ref: '#/components/parameters/ModelId'
+        - $ref: "#/components/parameters/ModelId"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ResumeTrainingConfig'
+              $ref: "#/components/schemas/ResumeTrainingConfig"
       responses:
-        '200':
+        "200":
           description: 受理した
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StartTrainingResponse'
-        '400':
-          $ref: '#/components/responses/InvalidModelId'
-        '404':
-          $ref: '#/components/responses/ModelNotFound'
-        '409':
+                $ref: "#/components/schemas/StartTrainingResponse"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "409":
           description: |
             再開できない。すでに学習が実行中、checkpoint がない、epoch が完了済みのエポック数以下、
-            モデル構造が保存されていない、C++ が設定を拒否した、のいずれか
-        '422':
-          description: リクエストの形が合わない、または optimizer の type が前回と違う
-        '500':
-          description: DB の読み書きに失敗した
-        '502':
-          $ref: '#/components/responses/UpstreamError'
+            モデル構造が保存されていない、のいずれか
+        "422":
+          description: |
+            リクエストの形が合わない、optimizer の type が前回と違う、設定の値に誤りがある、
+            保存したモデル構造がいまのデータセットでは学習できない(学習エンジンが確かめる。field は model_graph、
+            message に問題のあるノードと内容)、またはデータセットの色表(labelmap.txt)が読めない。
+            設定の値の誤りとモデル構造の問題は本文が InvalidConfig。前回の設定に送った値を上書きした結果を
+            検証するので、送っていない項目(model_graph など)の違反が入ることもある。
+            色表が読めないときは本文が ErrorCode(dataset_unreadable)。optimizer の type が前回と違うときは本文なし
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/InvalidConfig"
+                  - $ref: "#/components/schemas/ErrorCode"
+        "500":
+          description: |
+            DB の読み書きに失敗した。または学習エンジンが設定を拒否した(サーバーの検証漏れで、クライアントの誤りではない)
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+
+  /datasets:
+    get:
+      tags: [datasets]
+      operationId: listDatasets
+      summary: 登録済みデータセットの一覧を取得する
+      description: |
+        学習設定画面でデータセットを選ぶのに使う。選んだデータセットの dataset_id を /trainings に送る。
+        サーバー上のパスは返さない。0 件でも 200 で空の配列を返す。
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetSummariesResponse"
+        "500":
+          description: DB の読み取りに失敗した
+
+  /datasets/upload:
+    post:
+      tags: [datasets]
+      operationId: uploadDataset
+      summary: データセット(zip)をアップロードして登録する
+      description: |
+        zip をサーバーのデータセット置き場に解凍し、メタデータを登録する。
+        直下がディレクトリ 1 つだけの zip は、その中身をデータセットのルートとみなす。
+        受け付けるサイズと解凍後の合計サイズには上限がある(サーバーの設定 DATASET_UPLOAD_MAX_MIB / DATASET_UNZIP_MAX_MIB)。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, name, type]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: データセットの zip
+                name:
+                  type: string
+                  minLength: 1
+                  description: 一覧に表示する名前
+                type:
+                  type: string
+                  enum: [pascal_voc, original]
+                  description: |
+                    データセットの形式。解凍後、形式に必要なファイル構成になっているかを確かめる。
+                    pascal_voc: JPEGImages/、SegmentationClass/、ImageSets/Segmentation/train.txt・val.txt
+                    original: pascal_voc の構成に加えて labelmap.txt
+      responses:
+        "201":
+          description: 登録した(本文なし)
+        "400":
+          description: file / name / type のどれかが欠けている、空である、type が知らない形式である、または multipart の形が正しくない
+        "413":
+          description: アップロードの受信上限を超えた
+        "422":
+          description: 解凍した中身が、type の形式に必要なファイル構成になっていない(登録せず、解凍したものも消す)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetLayoutMismatch"
+        "500":
+          description: |
+            保存・登録に失敗した。壊れた zip、解凍後のサイズ上限の超過、安全でないパスを含む zip も今はここに含む
+            (クライアントの誤りとして区別するのは今後の課題)
 
 components:
   parameters:
@@ -347,7 +511,7 @@ components:
         devices:
           type: array
           items:
-            $ref: '#/components/schemas/DeviceInfo'
+            $ref: "#/components/schemas/DeviceInfo"
 
     # ------------------------------------------------------------
     # モデル構造
@@ -377,8 +541,8 @@ components:
         source:
           description: null はグラフ入力(画像)を意味する
           oneOf:
-            - $ref: '#/components/schemas/PortRef'
-            - type: 'null'
+            - $ref: "#/components/schemas/PortRef"
+            - type: "null"
 
     Node:
       type: object
@@ -387,17 +551,17 @@ components:
         id:
           type: string
           minLength: 1
-          pattern: '^[A-Za-z0-9_-]+$'
+          pattern: "^[A-Za-z0-9_-]+$"
           description: グラフ内で重複しない。英数字と - _ のみ
         spec:
-          $ref: '#/components/schemas/NodeSpec'
+          $ref: "#/components/schemas/NodeSpec"
         inputs:
           type: array
           description: |
             入力ポートへの接続。入力ポートには必要な本数だけつなぐ
             (通常 1 本。Add / Concat の x は 2 本以上で、並び順に意味がある)。
           items:
-            $ref: '#/components/schemas/NodeInput'
+            $ref: "#/components/schemas/NodeInput"
 
     ModelGraph:
       type: object
@@ -411,32 +575,41 @@ components:
             同じ構造でも並び順が違えば別のモデルとして扱われる。
             実行順は接続から決まるので、実行順に並べる必要はない。
           items:
-            $ref: '#/components/schemas/Node'
+            $ref: "#/components/schemas/Node"
         outputs:
           type: array
           minItems: 1
           maxItems: 1
           description: モデルの出力。当面 1 つだけ
           items:
-            $ref: '#/components/schemas/PortRef'
+            $ref: "#/components/schemas/PortRef"
 
     NodeSpec:
       description: 層の種類とパラメータ。Input / Output はエディタ専用のノードであり、ここには含まれない
       oneOf:
-        - $ref: '#/components/schemas/Conv2DSpec'
-        - $ref: '#/components/schemas/Pooling2DSpec'
-        - $ref: '#/components/schemas/BatchNormSpec'
-        - $ref: '#/components/schemas/LinearSpec'
-        - $ref: '#/components/schemas/ActivationSpec'
-        - $ref: '#/components/schemas/IndexedPoolingSpec'
-        - $ref: '#/components/schemas/UnpoolingSpec'
-        - $ref: '#/components/schemas/UpsampleSpec'
-        - $ref: '#/components/schemas/AddSpec'
-        - $ref: '#/components/schemas/ConcatSpec'
+        - $ref: "#/components/schemas/Conv2DSpec"
+        - $ref: "#/components/schemas/Pooling2DSpec"
+        - $ref: "#/components/schemas/BatchNormSpec"
+        - $ref: "#/components/schemas/LinearSpec"
+        - $ref: "#/components/schemas/ActivationSpec"
+        - $ref: "#/components/schemas/IndexedPoolingSpec"
+        - $ref: "#/components/schemas/UnpoolingSpec"
+        - $ref: "#/components/schemas/UpsampleSpec"
+        - $ref: "#/components/schemas/AddSpec"
+        - $ref: "#/components/schemas/ConcatSpec"
 
     Conv2DSpec:
       type: object
-      required: [type, in_channels, out_channels, kernel_size, stride, padding, dilation]
+      required:
+        [
+          type,
+          in_channels,
+          out_channels,
+          kernel_size,
+          stride,
+          padding,
+          dilation,
+        ]
       properties:
         type:
           type: string
@@ -478,7 +651,7 @@ components:
           type: string
           enum: [pooling2d]
         pooling_type:
-          $ref: '#/components/schemas/PoolingType'
+          $ref: "#/components/schemas/PoolingType"
         kernel_size:
           type: integer
           format: int64
@@ -546,7 +719,7 @@ components:
           type: string
           enum: [activation]
         activation_type:
-          $ref: '#/components/schemas/ActivationType'
+          $ref: "#/components/schemas/ActivationType"
         dim:
           type: integer
           format: int32
@@ -606,7 +779,7 @@ components:
           type: string
           enum: [upsample]
         upsample_mode:
-          $ref: '#/components/schemas/UpsampleMode'
+          $ref: "#/components/schemas/UpsampleMode"
         scale_factor:
           type: integer
           format: int64
@@ -717,9 +890,9 @@ components:
 
     OptimizerConfig:
       oneOf:
-        - $ref: '#/components/schemas/AdamConfig'
-        - $ref: '#/components/schemas/AdamWConfig'
-        - $ref: '#/components/schemas/SGDConfig'
+        - $ref: "#/components/schemas/AdamConfig"
+        - $ref: "#/components/schemas/AdamWConfig"
+        - $ref: "#/components/schemas/SGDConfig"
 
     # ------------------------------------------------------------
     # loss
@@ -793,12 +966,12 @@ components:
     LossConfig:
       description: num_classes と ignore_index はデータセット由来なのでここには持たない
       oneOf:
-        - $ref: '#/components/schemas/CrossEntropyConfig'
-        - $ref: '#/components/schemas/MseLossConfig'
-        - $ref: '#/components/schemas/DiceLossConfig'
-        - $ref: '#/components/schemas/FocalLossConfig'
-        - $ref: '#/components/schemas/ComboLossConfig'
-        - $ref: '#/components/schemas/BoundaryLossConfig'
+        - $ref: "#/components/schemas/CrossEntropyConfig"
+        - $ref: "#/components/schemas/MseLossConfig"
+        - $ref: "#/components/schemas/DiceLossConfig"
+        - $ref: "#/components/schemas/FocalLossConfig"
+        - $ref: "#/components/schemas/ComboLossConfig"
+        - $ref: "#/components/schemas/BoundaryLossConfig"
 
     # ------------------------------------------------------------
     # data
@@ -806,6 +979,7 @@ components:
 
     PascalVocConfig:
       type: object
+      description: 本家 PASCAL VOC。マスクの色は VOC のカラーマップ(21 クラス固定)で解釈し、labelmap.txt は読まない
       required: [type, include_difficult]
       properties:
         type:
@@ -815,14 +989,37 @@ components:
           type: boolean
           description: Pascal VOC の difficult 指定の例を学習に含めるか
 
+    OriginalConfig:
+      type: object
+      description: 独自形式(CVAT の Segmentation mask 書き出しなど)。色とクラスの対応はデータセットの labelmap.txt で決める
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [original]
+
     ImageAnnotationConfig:
-      description: 現在は pascal_voc のみ
+      description: |
+        データセットの形式。どちらも VOC と同じディレクトリ構成(JPEGImages / ImageSets/Segmentation / SegmentationClass)を読む
       oneOf:
-        - $ref: '#/components/schemas/PascalVocConfig'
+        - $ref: "#/components/schemas/PascalVocConfig"
+        - $ref: "#/components/schemas/OriginalConfig"
 
     SegmentationSpec:
       type: object
-      required: [type, ignore_index]
+      description: |
+        マスク画像の色のうち、色表(pascal_voc は VOC のカラーマップ、original は labelmap.txt)にない色の扱い:
+        ignore_color_enabled が true なら ignore_color_r/g/b の色だけを ignore_index に変換し、それ以外の未知の色はエラーにする。
+        false なら未知の色はすべてエラーにする(ignore_color_r/g/b は読まない)。
+      required:
+        [
+          type,
+          ignore_index,
+          ignore_color_enabled,
+          ignore_color_r,
+          ignore_color_g,
+          ignore_color_b,
+        ]
       properties:
         type:
           type: string
@@ -834,6 +1031,31 @@ components:
           maximum: 255
           default: 255
           description: 損失の計算から除外するラベル値。必ず設定する(既定値 255)
+        ignore_color_enabled:
+          type: boolean
+          default: true
+          description: マスク画像の特定の色を ignore_index に変換するか
+        ignore_color_r:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 255
+          default: 224
+          description: 無視する色の R(Pascal VOC の境界・difficult 領域は 224,224,192)
+        ignore_color_g:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 255
+          default: 224
+          description: 無視する色の G
+        ignore_color_b:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 255
+          default: 192
+          description: 無視する色の B
 
     ClassificationSpec:
       type: object
@@ -846,13 +1068,20 @@ components:
     ImageTaskSpec:
       description: object_detection は Rust の DTO にないので送れない
       oneOf:
-        - $ref: '#/components/schemas/SegmentationSpec'
-        - $ref: '#/components/schemas/ClassificationSpec'
+        - $ref: "#/components/schemas/SegmentationSpec"
+        - $ref: "#/components/schemas/ClassificationSpec"
 
     DataSpec:
       type: object
       description: 現在は image のみ
-      required: [type, input_width, input_height, image_task_spec, image_annotation_config]
+      required:
+        [
+          type,
+          input_width,
+          input_height,
+          image_task_spec,
+          image_annotation_config,
+        ]
       properties:
         type:
           type: string
@@ -868,15 +1097,18 @@ components:
           minimum: 1
           default: 256
         image_task_spec:
-          $ref: '#/components/schemas/ImageTaskSpec'
+          $ref: "#/components/schemas/ImageTaskSpec"
         image_annotation_config:
-          $ref: '#/components/schemas/ImageAnnotationConfig'
+          $ref: "#/components/schemas/ImageAnnotationConfig"
 
     # ------------------------------------------------------------
     # 学習の開始
     # ------------------------------------------------------------
 
-    StartTrainingRequest:
+    TrainingConfigBase:
+      description: |
+        StartTrainingRequest と ModelTrainingConfig に共通する学習設定。データセットの指定は含まない
+        (新規学習のリクエストだけが dataset_id を持ち、保存済みの設定の応答はデータセットを返さない)。
       type: object
       required:
         - model_name
@@ -885,7 +1117,6 @@ components:
         - loss
         - epoch
         - batch
-        - dataset_path
         - device
         - data_spec
         - save_last_every
@@ -894,11 +1125,11 @@ components:
           type: string
           minLength: 1
         model_graph:
-          $ref: '#/components/schemas/ModelGraph'
+          $ref: "#/components/schemas/ModelGraph"
         optimizer:
-          $ref: '#/components/schemas/OptimizerConfig'
+          $ref: "#/components/schemas/OptimizerConfig"
         loss:
-          $ref: '#/components/schemas/LossConfig'
+          $ref: "#/components/schemas/LossConfig"
         epoch:
           type: integer
           format: int32
@@ -907,26 +1138,127 @@ components:
           type: integer
           format: int32
           minimum: 1
-        dataset_path:
-          type: string
-          minLength: 1
-          description: 学習エンジンから見たサーバー上のパス
         device:
           type: string
           minLength: 1
           description: /capabilities の devices[].id から選ぶ
         data_spec:
-          $ref: '#/components/schemas/DataSpec'
+          $ref: "#/components/schemas/DataSpec"
         save_last_every:
           type: integer
           format: int32
           minimum: 0
           description: checkpoint を保存する間隔(エポック)。0 なら毎エポック
         seed:
-          type: [integer, 'null']
+          type: [integer, "null"]
           format: int64
           minimum: 0
           description: 乱数シード。0 も有効な値である。固定しない場合はキーごと省略する
+        lr_scheduler:
+          $ref: "#/components/schemas/LearningRateScheduler"
+
+    # ------------------------------------------------------------
+    # 学習率スケジューラ
+    # ------------------------------------------------------------
+
+    LearningRateScheduler:
+      description: |
+        学習率スケジューラ。基準の学習率(lr0)は optimizer の learning_rate で、ここには持たない。
+        学習開始のリクエストでは省略でき、省略すると none(学習率は optimizer の値のまま)。
+        保存済みの設定の応答(ModelTrainingConfig)では必ず返す。再開では変えられない(保存した設定で再開する)。
+        種類を type に入れ、パラメータを同じ階層に並べる(optimizer と同じ書き方)
+      oneOf:
+        - $ref: "#/components/schemas/NoneScheduler"
+        - $ref: "#/components/schemas/PolyScheduler"
+        - $ref: "#/components/schemas/CosineScheduler"
+        - $ref: "#/components/schemas/StepScheduler"
+
+    LearningRateSchedulerCommon:
+      type: object
+      required: [update_interval, warmup_epochs]
+      properties:
+        update_interval:
+          type: string
+          enum: [per_batch, per_epoch]
+          description: 学習率を変える単位(バッチごと / エポックごと)
+        warmup_epochs:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 最初のこのエポック数で学習率を 0 付近から lr0 まで上げる。0 なら warmup しない。none のときは 0、それ以外は epoch より小さくする
+
+    NoneScheduler:
+      allOf:
+        - $ref: "#/components/schemas/LearningRateSchedulerCommon"
+        - type: object
+          required: [type]
+          properties:
+            type:
+              type: string
+              enum: [none]
+
+    PolyScheduler:
+      description: lr = lr0 × (1 − t / T)^power
+      allOf:
+        - $ref: "#/components/schemas/LearningRateSchedulerCommon"
+        - type: object
+          required: [type, power]
+          properties:
+            type:
+              type: string
+              enum: [poly]
+            power:
+              type: number
+              exclusiveMinimum: 0
+
+    CosineScheduler:
+      description: lr0 から min_lr まで余弦曲線で下げる
+      allOf:
+        - $ref: "#/components/schemas/LearningRateSchedulerCommon"
+        - type: object
+          required: [type, min_lr]
+          properties:
+            type:
+              type: string
+              enum: [cosine]
+            min_lr:
+              type: number
+              minimum: 0
+              description: optimizer の learning_rate 以下
+
+    StepScheduler:
+      description: step_size エポックごとに学習率を gamma 倍する
+      allOf:
+        - $ref: "#/components/schemas/LearningRateSchedulerCommon"
+        - type: object
+          required: [type, step_size, gamma]
+          properties:
+            type:
+              type: string
+              enum: [step]
+            step_size:
+              type: integer
+              format: int32
+              minimum: 1
+              description: エポック数
+            gamma:
+              type: number
+              exclusiveMinimum: 0
+              maximum: 1
+
+    StartTrainingRequest:
+      description: POST /trainings と POST /trainings/validate の本体
+      allOf:
+        - $ref: "#/components/schemas/TrainingConfigBase"
+        - type: object
+          required: [dataset_id]
+          properties:
+            dataset_id:
+              type: string
+              minLength: 1
+              description: |
+                /datasets の dataset_id から選ぶ。サーバー上のパスはサーバーがこの ID から決める
+                (クライアントはパスを送らない・知らない)
 
     StartTrainingResponse:
       type: object
@@ -942,7 +1274,16 @@ components:
 
     ModelSummary:
       type: object
-      required: [model_id, model_name, created_at, task_type, last_run, completed_epochs, resumable]
+      required:
+        [
+          model_id,
+          model_name,
+          created_at,
+          task_type,
+          last_run,
+          completed_epochs,
+          resumable,
+        ]
       properties:
         model_id:
           type: string
@@ -957,7 +1298,7 @@ components:
           enum: [segmentation, classification]
           description: 最新の run の data_spec のタスク
         last_run:
-          $ref: '#/components/schemas/LastRunSummary'
+          $ref: "#/components/schemas/LastRunSummary"
         completed_epochs:
           type: integer
           format: int32
@@ -972,7 +1313,7 @@ components:
     LastRunSummary:
       description: モデルの最新の run。status と reason は TrainingStatusResponse と同じ
       allOf:
-        - $ref: '#/components/schemas/TrainingStatusResponse'
+        - $ref: "#/components/schemas/TrainingStatusResponse"
         - type: object
           required: [started_at, finished_at]
           properties:
@@ -980,8 +1321,87 @@ components:
               type: string
               description: 学習を始めた日時(UTC)
             finished_at:
-              type: [string, 'null']
+              type: [string, "null"]
               description: 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null
+
+    ModelHistory:
+      type: object
+      description: GET /models/{model_id}/history の応答。モデルの全 run の、エポックごとの結果
+      required: [model_id, model_name, runs, epochs]
+      properties:
+        model_id:
+          type: string
+          minLength: 1
+        model_name:
+          type: string
+        runs:
+          type: array
+          description: 学習を始めた順(新規学習 1 件と、再開ごとに 1 件)
+          items:
+            $ref: "#/components/schemas/RunRecord"
+        epochs:
+          type: array
+          description: |
+            run の順、run の中はエポックの順。エポック番号は再開をまたいで続く。
+            checkpoint を間引いて保存していると(save_last_every > 1)、再開した run が前の run と同じエポック番号を
+            持つことがある。どちらも返す(後の run が新しい値)
+          items:
+            $ref: "#/components/schemas/EpochRecord"
+
+    RunRecord:
+      description: 1 回の学習(新規学習または再開)。status と reason は TrainingStatusResponse と同じ
+      allOf:
+        - $ref: "#/components/schemas/TrainingStatusResponse"
+        - type: object
+          required: [job_id, started_at, finished_at]
+          properties:
+            job_id:
+              type: string
+              minLength: 1
+            started_at:
+              type: string
+              description: 学習を始めた日時(UTC)
+            finished_at:
+              type: [string, "null"]
+              description: 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null
+
+    EpochRecord:
+      type: object
+      description: 1 エポックの結果
+      required:
+        [job_id, epoch, train_loss, val_loss, learning_rate, epoch_elapsed_ms, metrics]
+      properties:
+        job_id:
+          type: string
+          minLength: 1
+          description: このエポックを学習した run
+        epoch:
+          type: integer
+          format: int32
+          minimum: 1
+          description: 終了したエポック数(再開をまたいで続く)
+        train_loss:
+          type: [number, "null"]
+          format: double
+          description: NaN や inf、記録なしは null
+        val_loss:
+          type: [number, "null"]
+          format: double
+          description: NaN や inf、記録なしは null
+        learning_rate:
+          type: [number, "null"]
+          format: double
+          description: このエポックの最後のバッチで使った学習率。学習率を記録する前の学習では null
+        epoch_elapsed_ms:
+          type: integer
+          format: int64
+          minimum: 0
+        metrics:
+          description: 進捗(TrainingProcess)の metrics と同じ形。記録していないエポックは null
+          oneOf:
+            - $ref: "#/components/schemas/SegmentationMetrics"
+            - $ref: "#/components/schemas/ClassificationMetrics"
+            - type: "null"
 
     ModelSummariesResponse:
       type: object
@@ -990,16 +1410,17 @@ components:
         models:
           type: array
           items:
-            $ref: '#/components/schemas/ModelSummary'
+            $ref: "#/components/schemas/ModelSummary"
 
     ModelTrainingConfig:
       description: |
-        GET /models/{model_id}/config の応答。StartTrainingRequest と同じ項目に model_id を足したもの(同じ階層に並ぶ)。
+        GET /models/{model_id}/config の応答。TrainingConfigBase の項目に model_id を足したもの(同じ階層に並ぶ)。
+        学習に使ったデータセットは返さない(サーバー上のパスをクライアントに見せないため)。
         seed を固定していない場合も、キーを省略せずに null を返す。
       allOf:
-        - $ref: '#/components/schemas/StartTrainingRequest'
+        - $ref: "#/components/schemas/TrainingConfigBase"
         - type: object
-          required: [model_id]
+          required: [model_id, lr_scheduler]
           properties:
             model_id:
               type: string
@@ -1008,23 +1429,22 @@ components:
     ResumeTrainingConfig:
       description: |
         POST /models/{model_id}/resume の本体。再開時に変えてよい項目だけを持つ。
-        固定項目(model_name / model_graph / data_spec / seed)はサーバーが前回の学習設定から使う。
-        送られてきても無視する。
+        固定項目(model_name / model_graph / data_spec / seed / データセット)はサーバーが前回の学習設定から使う。
+        送られてきても無視する(以前の形式の dataset_path も無視する)。
       type: object
       required:
         - optimizer
         - loss
         - epoch
         - batch
-        - dataset_path
         - device
         - save_last_every
       properties:
         optimizer:
-          $ref: '#/components/schemas/OptimizerConfig'
+          $ref: "#/components/schemas/OptimizerConfig"
           description: type は前回と同じにする(違うと 422)
         loss:
-          $ref: '#/components/schemas/LossConfig'
+          $ref: "#/components/schemas/LossConfig"
         epoch:
           type: integer
           format: int32
@@ -1034,10 +1454,6 @@ components:
           type: integer
           format: int32
           minimum: 1
-        dataset_path:
-          type: string
-          minLength: 1
-          description: 学習エンジンから見たサーバー上のパス
         device:
           type: string
           minLength: 1
@@ -1047,6 +1463,101 @@ components:
           format: int32
           minimum: 0
           description: checkpoint を保存する間隔(エポック)。0 なら毎エポック
+
+    # ------------------------------------------------------------
+    # データセット
+    # ------------------------------------------------------------
+
+    DatasetSummary:
+      type: object
+      required: [dataset_id, dataset_name, dataset_type, created_at]
+      properties:
+        dataset_id:
+          type: string
+          minLength: 1
+          description: /trainings の dataset_id に送る値
+        dataset_name:
+          type: string
+          description: アップロード時に付けた名前
+        dataset_type:
+          type: string
+          description: データセットの形式(pascal_voc / original。アップロード時に指定した値。以前に登録したものは他の値のこともある)
+        created_at:
+          type: string
+          description: 登録した日時(UTC, RFC 3339)
+
+    DatasetLayoutMismatch:
+      type: object
+      required: [format, missing]
+      properties:
+        format:
+          type: string
+          description: アップロード時に指定した形式
+        missing:
+          type: array
+          items:
+            type: string
+          description: 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /)
+
+    ErrorCode:
+      type: object
+      description: |
+        違反の一覧のない 422 の本文。同じ状態コードで原因が違うものを区別する(作業 9 のエラーコードと同じ書き方)
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [dataset_not_found, dataset_unreadable, invalid_request]
+          description: |
+            dataset_not_found … dataset_id のデータセットが登録されていない(削除された、など)
+            dataset_unreadable … データセットの色表(labelmap.txt)が読めず、クラス数が分からない
+            invalid_request … リクエストの中身が受け付けられない(空の dataset_id など)
+
+    InvalidConfig:
+      type: object
+      description: 学習設定の値に誤りがあったときの 422 の本文。違反は最初の 1 つで止めず、すべて入れる
+      required: [error, violations]
+      properties:
+        error:
+          type: string
+          enum: [invalid_config]
+        violations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ConfigViolation"
+
+    ConfigViolation:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: |
+            違反のある項目の位置。リクエストの JSON と同じ項目名をドットでつなぐ。配列は [添字] で示す。
+            モデルのグラフの違反(学習エンジンが確かめる構造・形)は、次のいずれか:
+            model_graph.nodes[i].inputs[j](入力の接続)/ model_graph.nodes[i](ノード。ポート単位の問題は
+            message の先頭に「ポート 'x': 」が付く)/ model_graph.outputs[k] / model_graph(グラフ全体。閉路など)
+          examples:
+            - optimizer.learning_rate
+            - lr_scheduler.warmup_epochs
+            - model_graph.nodes[3].spec.stride
+            - data_spec.image_task_spec.ignore_index
+            - model_graph.nodes[3].inputs[0]
+            - model_graph.nodes[7]
+            - model_graph
+        message:
+          type: string
+          description: 利用者に見せる説明(日本語)
+
+    DatasetSummariesResponse:
+      type: object
+      required: [datasets]
+      properties:
+        datasets:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatasetSummary"
 
     # ------------------------------------------------------------
     # 学習の状態と進捗
@@ -1061,14 +1572,15 @@ components:
       required: [status]
       properties:
         status:
-          $ref: '#/components/schemas/TrainingStatus'
+          $ref: "#/components/schemas/TrainingStatus"
         reason:
           type: string
           description: status が failed のときの原因
 
     SegmentationMetrics:
       type: object
-      required: [type, pixel_accuracy, miou, fw_iou, mean_class_accuracy, per_class_iou]
+      required:
+        [type, pixel_accuracy, miou, fw_iou, mean_class_accuracy, per_class_iou]
       properties:
         type:
           type: string
@@ -1090,6 +1602,19 @@ components:
           items:
             type: number
             format: double
+        confusion_matrix:
+          type: [array, "null"]
+          description: >-
+            検証データの混同行列(画素数)。行 = 正解のクラス、列 = 予測のクラスで、C 行 C 列
+            (C = per_class_iou の長さ)。ignore_index の画素は含めない。
+            ai-engine が送らなかった・混同行列を記録する前(0006 より前)の記録では null。
+            混同行列を送る前の古いサーバーではキーがない。
+          items:
+            type: array
+            items:
+              type: integer
+              format: int64
+              minimum: 0
 
     ClassificationMetrics:
       type: object
@@ -1113,7 +1638,16 @@ components:
     TrainingProcess:
       type: object
       description: 学習プロセス全体の状態。SSE の progress イベントの data に入る JSON 1 件
-      required: [epoch, train_loss, val_loss, status, metrics, epoch_elapsed_ms, total_elapsed_ms]
+      required:
+        [
+          epoch,
+          train_loss,
+          val_loss,
+          status,
+          metrics,
+          epoch_elapsed_ms,
+          total_elapsed_ms,
+        ]
       properties:
         epoch:
           type: integer
@@ -1121,24 +1655,24 @@ components:
           minimum: 0
           description: 終了したエポック数
         train_loss:
-          type: [number, 'null']
+          type: [number, "null"]
           format: double
           description: 値が NaN や inf だと null になる
         val_loss:
-          type: [number, 'null']
+          type: [number, "null"]
           format: double
           description: 値が NaN や inf だと null になる
         status:
-          $ref: '#/components/schemas/TrainingStatus'
+          $ref: "#/components/schemas/TrainingStatus"
         reason:
           type: string
           description: status が failed のときの原因
         metrics:
           description: メトリクスをまだ計算していないエポックでは null
           oneOf:
-            - $ref: '#/components/schemas/SegmentationMetrics'
-            - $ref: '#/components/schemas/ClassificationMetrics'
-            - type: 'null'
+            - $ref: "#/components/schemas/SegmentationMetrics"
+            - $ref: "#/components/schemas/ClassificationMetrics"
+            - type: "null"
         epoch_elapsed_ms:
           type: integer
           format: int64
@@ -1149,3 +1683,10 @@ components:
           format: int64
           minimum: 0
           description: 累計の処理時間(ミリ秒)。再開すると 0 から数え直す
+        learning_rate:
+          type: [number, "null"]
+          format: double
+          description: |
+            このエポックの最後のバッチで使った学習率(学習エンジンが optimizer から読んだ値。スケジューラなしなら
+            optimizer の設定値)。まだ 1 エポックも終わっていない・記録がないときは null。
+            学習率を送らない古いサーバーでは、キーがないこともある

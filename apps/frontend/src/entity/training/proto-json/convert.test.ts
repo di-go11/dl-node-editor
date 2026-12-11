@@ -25,6 +25,30 @@ function parseExample(): unknown {
   return JSON.parse(exampleRaw)
 }
 
+/** 学習率スケジューラのない設定ファイルを読んだときの既定値(なし)を書き戻した形 */
+const DEFAULT_LR_SCHEDULER_JSON = {
+  scheduler: { none: {} },
+  update_interval: 'LEARNING_RATE_UPDATE_INTERVAL_PER_BATCH',
+  warmup_epochs: 0,
+}
+
+/**
+ * 書き戻したときに期待する形。C++ の設定ファイルとの違いは次の 2 つで、ほかのキーの位置は同じ。
+ * - データセット: パス(dataset_path)を読み捨てて未選択の ID(dataset_id: '')になる
+ * - 学習率スケジューラ: ファイルにない(test_segnet_dag.json はスケジューラより前に作った)ので、
+ *   既定値(なし)を seed の前に書く
+ */
+function expectedRoundTrip(): unknown {
+  const example = parseExample() as Record<string, unknown>
+  return Object.fromEntries(
+    Object.entries(example).flatMap(([key, value]): [string, unknown][] => {
+      if (key === 'dataset_path') return [['dataset_id', '']]
+      if (key === 'seed') return [['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON], [key, value]]
+      return [[key, value]]
+    }),
+  )
+}
+
 describe('startTrainingRequestJsonSchema', () => {
   it('test_segnet_dag.json 全体を受け付ける', () => {
     const result = startTrainingRequestJsonSchema.safeParse(parseExample())
@@ -34,10 +58,10 @@ describe('startTrainingRequestJsonSchema', () => {
 })
 
 describe('学習開始リクエストの往復', () => {
-  it('test_segnet_dag.json を読み込んで書き戻すと同じ内容になる', () => {
+  it('test_segnet_dag.json を読み込んで書き戻すと、データセット以外は同じ内容になる', () => {
     const json = startTrainingRequestJsonSchema.parse(parseExample())
     const { graph, settings } = fromStartTrainingRequestJson(json)
-    expect(toStartTrainingRequestJson(graph, settings)).toEqual(parseExample())
+    expect(toStartTrainingRequestJson(graph, settings)).toEqual(expectedRoundTrip())
   })
 
   it('キーの並びまで元のファイルと一致する(目で比べやすい出力になっている)', () => {
@@ -45,7 +69,7 @@ describe('学習開始リクエストの往復', () => {
     const { graph, settings } = fromStartTrainingRequestJson(json)
     // toEqual はキーの順序を見ないので、文字列にして比べる
     expect(JSON.stringify(toStartTrainingRequestJson(graph, settings))).toBe(
-      JSON.stringify(parseExample()),
+      JSON.stringify(expectedRoundTrip()),
     )
   })
 
@@ -56,11 +80,21 @@ describe('学習開始リクエストの往復', () => {
       modelName: 'test_segnet',
       optimizer: { kind: 'adam', params: { learning_rate: 0.001, eps: 1e-8 } },
       loss: { kind: 'cross_entropy', params: {} },
-      datasetPath: '/workspaces/apps/backend/ai-engine/TrainingDataset/',
+      // C++ の設定ファイルのパスは読み捨て、データセットは未選択になる
+      datasetId: '',
       device: 'cuda:0',
       dataSpec: {
         kind: 'image',
-        task: { kind: 'segmentation', params: { ignore_index: 255 } },
+        task: {
+          kind: 'segmentation',
+          params: {
+            ignore_index: 255,
+            ignore_color_enabled: true,
+            ignore_color_r: 224,
+            ignore_color_g: 224,
+            ignore_color_b: 192,
+          },
+        },
       },
       // { "value": 0 } は「0 に固定する」であり、未指定(null)とは違う
       seed: 0,

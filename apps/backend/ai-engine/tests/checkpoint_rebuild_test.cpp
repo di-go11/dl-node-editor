@@ -37,10 +37,13 @@
 #include "training/infrastructure/torchFunc/CrossEntropy.hpp"
 #include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
 #include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/ModelGraphArchive.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
+using checkpoint::infrastructure::libtorch::writeModelGraph;
+using checkpoint::infrastructure::libtorch::restoreCpuRngStateIfPresent;
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+using checkpoint::infrastructure::libtorch::CheckpointStore;
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
 
@@ -140,9 +143,9 @@ int main()
     const int numClasses = 3;
     const ModelGraph graph = makeGraph(numClasses);
 
-    AdamOptimizerConfig adamConfig;
-    adamConfig.learningRate = 0.05;
-    const OptimizerConfig optimizerConfig = adamConfig;
+    OptimizerConfig optimizerConfig;
+    optimizerConfig.learningRate = 0.05;
+    optimizerConfig.kind = AdamOptimizerConfig{};
 
     at::Tensor input = torch::randn({1, 3, 4, 4});
     at::Tensor target = torch::randint(0, numClasses, {1, 4, 4},
@@ -166,7 +169,7 @@ int main()
 
     const std::filesystem::path ptPath = dir / "rebuild_best.pt";
     {
-        TorchCheckpointStore store(srcModel, srcOptimizer, dir.string(), "rebuild", graph);
+        CheckpointStore store(srcModel, srcOptimizer, dir.string(), "rebuild", graph);
         store.saveBest(CheckpointMeta{savedEpoch, savedBestMetric});
     }
     check(std::filesystem::exists(ptPath), "saveBest が .pt を生成する");
@@ -232,9 +235,9 @@ int main()
     // .pt は Adam で保存されている。SGD として読もうとすると、libtorch に
     // 状態を渡す前に optimizer_type の照合で弾かれる。
     {
-        SGDOptimizerConfig sgd;
-        sgd.learningRate = 0.01;
-        const OptimizerConfig sgdConfig = sgd;
+        OptimizerConfig sgdConfig;
+        sgdConfig.learningRate = 0.01;
+        sgdConfig.kind = SGDOptimizerConfig{};
 
         bool threw = false;
         try
@@ -250,9 +253,9 @@ int main()
 
     // ---- 正常系: 同じ種別なら別インスタンスの config でも読める ----
     {
-        AdamOptimizerConfig adam;
-        adam.learningRate = 0.001; // LR が違っても種別が同じなら読める
-        const OptimizerConfig sameKind = adam;
+        OptimizerConfig sameKind;
+        sameKind.learningRate = 0.001; // LR が違っても種別が同じなら読める
+        sameKind.kind = AdamOptimizerConfig{};
 
         RestoredCheckpoint again = loader.load(ptPath.string(), sameKind, kTestDevice);
         check(allClose(again.parameters, savedParams),
@@ -275,7 +278,7 @@ int main()
             std::shared_ptr<IModel> m = modelFactory->create(ValidatedModelGraph::create(graph), kTestDevice);
             std::vector<at::Tensor> p = m->parameters();
             std::shared_ptr<IOptimizer> o = optimizerFactory->create(p, optimizerConfig);
-            TorchCheckpointStore store(m, o, dir.string(), "rng", graph);
+            CheckpointStore store(m, o, dir.string(), "rng", graph);
             store.saveBest(CheckpointMeta{1, 0.0});
         }
 

@@ -1,9 +1,12 @@
 use crate::pb::training::v1::{self as training_pb};
 
 use entities::training::config::TrainingConfig;
-use entities::training::config::{Loss, Optimizer};
-use entities::{model::ModelId, training::JobId};
+use entities::training::config::{
+    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss, Optimizer,
+};
+use entities::training::JobId;
 
+use crate::pb::training::v1::learning_rate_scheduler_config::Config as SchedulerConfig;
 use crate::pb::training::v1::optimizer_config::Config as OptimizerConfig;
 
 use crate::pb::training::v1::loss_config::Config as LossConfig;
@@ -31,13 +34,48 @@ impl From<&TrainingConfig> for training_pb::StartTrainingRequest {
             device: value.device.clone(),
             data_spec: Some((&value.data_spec).into()),
             save_last_every: value.save_last_every,
-            // 新規学習では再開しないので空にする(proto 側は「空文字列なら再開しない」)。
-            // 学習再開は proto の resume フラグと <model_id>_last.pt で行う予定のため、resume_from は使わない
-            resume_from: String::new(),
             // proto 側は Seed で包んで「未指定」と 0 を区別するので、Some の中身だけ包む
             seed: value.seed.map(|v| training_pb::Seed { value: v }),
             model_id: String::new(),
             resume: false,
+            // 再開でも保存した設定をそのまま送る(送らないと再開後が none になり、学習率が optimizer の値に跳ね上がる)
+            lr_scheduler: Some((&value.lr_scheduler).into()),
+        }
+    }
+}
+
+// 学習率スケジューラのドメインを proto に変換する
+impl From<&LearningRateScheduler> for training_pb::LearningRateSchedulerConfig {
+    fn from(value: &LearningRateScheduler) -> Self {
+        let config = match &value.scheduler {
+            LearningRateSchedulerConfig::None => {
+                SchedulerConfig::None(training_pb::NoneSchedulerConfig {})
+            }
+            LearningRateSchedulerConfig::Poly { power } => {
+                SchedulerConfig::Poly(training_pb::PolySchedulerConfig { power: *power })
+            }
+            LearningRateSchedulerConfig::Cosine { min_lr } => {
+                SchedulerConfig::Cosine(training_pb::CosineSchedulerConfig { min_lr: *min_lr })
+            }
+            LearningRateSchedulerConfig::Step { step_size, gamma } => {
+                SchedulerConfig::Step(training_pb::StepSchedulerConfig {
+                    step_size: *step_size,
+                    gamma: *gamma,
+                })
+            }
+        };
+        let update_interval = match value.update_interval {
+            LearningRateUpdateInterval::PerBatch => {
+                training_pb::LearningRateUpdateInterval::PerBatch
+            }
+            LearningRateUpdateInterval::PerEpoch => {
+                training_pb::LearningRateUpdateInterval::PerEpoch
+            }
+        };
+        training_pb::LearningRateSchedulerConfig {
+            config: Some(config),
+            update_interval: update_interval as i32,
+            warmup_epochs: value.warmup_epochs,
         }
     }
 }
@@ -53,8 +91,9 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
                 beta2,
                 eps,
             } => training_pb::OptimizerConfig {
+                // 学習率は種類によらず OptimizerConfig の直下(学習率スケジューラの基準にも使う)
+                learning_rate: *learning_rate, // コピーするために*で参照外しをする。
                 config: Some(OptimizerConfig::Adam(training_pb::AdamConfig {
-                    learning_rate: *learning_rate, // コピーするために*で参照外しをする。
                     weight_decay: *weight_decay,
                     beta1: *beta1,
                     beta2: *beta2,
@@ -67,8 +106,8 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
                 beta1,
                 beta2,
             } => training_pb::OptimizerConfig {
+                learning_rate: *learning_rate,
                 config: Some(OptimizerConfig::AdamW(training_pb::AdamWConfig {
-                    learning_rate: *learning_rate,
                     weight_decay: *weight_decay,
                     beta1: *beta1,
                     beta2: *beta2,
@@ -80,8 +119,8 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
                 momentum,
                 nesterov,
             } => training_pb::OptimizerConfig {
+                learning_rate: *learning_rate,
                 config: Some(OptimizerConfig::Sgd(training_pb::SgdConfig {
-                    learning_rate: *learning_rate,
                     weight_decay: *weight_decay,
                     momentum: *momentum,
                     nesterov: *nesterov,
@@ -95,13 +134,13 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
 impl From<&Loss> for training_pb::LossConfig {
     fn from(value: &Loss) -> Self {
         match value {
-            Loss::CrossEntropy {} => training_pb::LossConfig {
+            Loss::CrossEntropy => training_pb::LossConfig {
                 config: Some(LossConfig::CrossEntropy(training_pb::CrossEntropyConfig {})),
             },
-            Loss::Mse {} => training_pb::LossConfig {
+            Loss::Mse => training_pb::LossConfig {
                 config: Some(LossConfig::Mse(training_pb::MseLossConfig {})),
             },
-            Loss::Dice {} => training_pb::LossConfig {
+            Loss::Dice => training_pb::LossConfig {
                 config: Some(LossConfig::Dice(training_pb::DiceLossConfig {})),
             },
             Loss::Focal { gamma, alpha } => training_pb::LossConfig {
@@ -115,7 +154,7 @@ impl From<&Loss> for training_pb::LossConfig {
                     alpha: *alpha,
                 })),
             },
-            Loss::Boundary {} => training_pb::LossConfig {
+            Loss::Boundary => training_pb::LossConfig {
                 config: Some(LossConfig::Boundary(training_pb::BoundaryLossConfig {})),
             },
         }

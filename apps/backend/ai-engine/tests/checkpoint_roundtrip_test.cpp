@@ -1,4 +1,4 @@
-// TorchCheckpointStore の save → load ラウンドトリップテスト。
+// CheckpointStore の save → load ラウンドトリップテスト。
 //
 // FakeCheckpointStore を使う best_checkpoint_test とは別に、実際の TorchModel +
 // AdamOptimizer + torch::serialize を通し、
@@ -24,7 +24,7 @@
 #include <torch/torch.h>
 
 #include "training/TrainingJob.hpp"
-#include "training/application/impl/ServerConfig.hpp"
+#include "training/infrastructure/serve/TrainingRuntimeConfig.hpp"
 #include "training/application/impl/StartTrainingCommand.hpp"
 #include "training/application/interfaces/ITrainingJobManager.hpp"
 #include "training/entities/domain-objects/CheckpointMeta.hpp"
@@ -37,7 +37,8 @@
 #include "training/infrastructure/torchFunc/CrossEntropy.hpp"
 #include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
 #include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+using checkpoint::infrastructure::libtorch::CheckpointStore;
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 
 #ifndef CHECKPOINT_TEST_DIR
@@ -150,7 +151,7 @@ int main()
     const unsigned int savedEpoch = 7;
     const double savedBestMetric = 0.7314; // 復元されるか確認するための識別可能な値
     {
-        TorchCheckpointStore store(src.model, src.optimizer, dir.string(), "roundtrip", graph);
+        CheckpointStore store(src.model, src.optimizer, dir.string(), "roundtrip", graph);
         store.saveBest(CheckpointMeta{savedEpoch, savedBestMetric});
     }
     const std::filesystem::path ptPath = dir / "roundtrip_best.pt";
@@ -162,7 +163,7 @@ int main()
 
     CheckpointMeta loaded;
     {
-        TorchCheckpointStore store(dst.model, dst.optimizer, dir.string(), "roundtrip", graph);
+        CheckpointStore store(dst.model, dst.optimizer, dir.string(), "roundtrip", graph);
         loaded = store.loadBest();
     }
     check(loaded.epoch == savedEpoch, "loadBest が保存時の epoch を返す");
@@ -181,7 +182,7 @@ int main()
     Bundle dst2 = makeBundle(graph, builder, 0.05);
     CheckpointMeta fromPath;
     {
-        TorchCheckpointStore store(dst2.model, dst2.optimizer, "unused_dir", "unused_name", graph);
+        CheckpointStore store(dst2.model, dst2.optimizer, "unused_dir", "unused_name", graph);
         fromPath = store.loadFrom(ptPath.string());
     }
     check(fromPath.epoch == savedEpoch, "loadFrom(任意パス) が epoch を返す");
@@ -193,7 +194,7 @@ int main()
     trainSteps(other, input, target, 2);
     const std::vector<at::Tensor> otherParams = snapshot(other.params);
     {
-        TorchCheckpointStore store(other.model, other.optimizer, dir.string(), "roundtrip", graph);
+        CheckpointStore store(other.model, other.optimizer, dir.string(), "roundtrip", graph);
         store.saveLast(CheckpointMeta{20, 0.5});
     }
     check(std::filesystem::exists(dir / "roundtrip_last.pt"), "saveLast は _last.pt を生成する");
@@ -202,8 +203,8 @@ int main()
     Bundle resumeBest = makeBundle(graph, builder, 0.05);
     Bundle resumeLast = makeBundle(graph, builder, 0.05);
     {
-        TorchCheckpointStore storeBest(resumeBest.model, resumeBest.optimizer, dir.string(), "roundtrip", graph);
-        TorchCheckpointStore storeLast(resumeLast.model, resumeLast.optimizer, dir.string(), "roundtrip", graph);
+        CheckpointStore storeBest(resumeBest.model, resumeBest.optimizer, dir.string(), "roundtrip", graph);
+        CheckpointStore storeLast(resumeLast.model, resumeLast.optimizer, dir.string(), "roundtrip", graph);
         const CheckpointMeta b = storeBest.loadBest();
         const CheckpointMeta l = storeLast.loadLast();
         check(b.epoch == savedEpoch, "loadBest は _best.pt(epoch 7)を読む");
@@ -217,7 +218,7 @@ int main()
     try
     {
         Bundle d = makeBundle(graph, builder, 0.05);
-        TorchCheckpointStore store(d.model, d.optimizer, "unused_dir", "unused_name", graph);
+        CheckpointStore store(d.model, d.optimizer, "unused_dir", "unused_name", graph);
         store.loadFrom((dir / "does_not_exist.pt").string());
     }
     catch (const std::runtime_error &)
@@ -232,7 +233,7 @@ int main()
     {
         const ModelGraph otherGraph = makeGraph(numClasses + 1);
         Bundle mism = makeBundle(otherGraph, builder, 0.05);
-        TorchCheckpointStore store(mism.model, mism.optimizer, dir.string(), "roundtrip", otherGraph);
+        CheckpointStore store(mism.model, mism.optimizer, dir.string(), "roundtrip", otherGraph);
         bool mismThrew = false;
         try
         {
@@ -266,7 +267,7 @@ int main()
             archive.save_to(legacyPath.string());
         }
         Bundle legacyDst = makeBundle(graph, builder, 0.05);
-        TorchCheckpointStore store(legacyDst.model, legacyDst.optimizer, "unused_dir", "unused_name", graph);
+        CheckpointStore store(legacyDst.model, legacyDst.optimizer, "unused_dir", "unused_name", graph);
         bool legacyThrew = false;
         CheckpointMeta legacyMeta;
         try
@@ -287,32 +288,36 @@ int main()
         bool emptyThrew = false;
         try
         {
-            TorchCheckpointStore store(d.model, d.optimizer, dir.string(), "", graph);
+            CheckpointStore store(d.model, d.optimizer, dir.string(), "", graph);
         }
         catch (const std::invalid_argument &)
         {
             emptyThrew = true;
         }
-        check(emptyThrew, "TorchCheckpointStore は modelId が空なら std::invalid_argument を投げる");
+        check(emptyThrew, "CheckpointStore は modelId が空なら std::invalid_argument を投げる");
     }
 
     // ---- 学習開始前の確認(checkTrainingJobPreconditions) ----
     // roundtrip_last.pt は epoch 20(0 始まり)= 21 エポック学習済みとして保存されている。
     {
-        ServerConfig server;
-        server.checkpointOutputDirPath = dir.string();
+        TrainingRuntimeConfig runtime;
+        runtime.checkpointOutputDirPath = dir.string();
 
         // 例外の種類を名前で返す。投げなければ "ok"。
-        auto outcome = [&server](const StartTrainingCommand &command) -> std::string
+        auto outcome = [&runtime](const StartTrainingCommand &command) -> std::string
         {
             try
             {
-                checkTrainingJobPreconditions(server, command);
+                checkTrainingJobPreconditions(runtime, command);
                 return "ok";
             }
             catch (const TrainingPreconditionError &)
             {
                 return "precondition";
+            }
+            catch (const ModelGraphMismatchError &)
+            {
+                return "mismatch";
             }
             catch (const std::invalid_argument &)
             {
@@ -329,6 +334,11 @@ int main()
             c.modelId = modelId;
             c.resume = resume;
             c.epochSize = epochSize;
+            // checkpoint のグラフ(Conv2D 3→2)は、クラス数と比べない分類タスクとして確かめる
+            // (既定のセグメンテーション + Pascal VOC だと 21 クラスと比べて ModelGraphMismatchError になる)
+            ImageSpec image;
+            image.taskSpecs = ClassificationSpec{};
+            c.dataSpec = image;
             return c;
         };
 
@@ -341,6 +351,13 @@ int main()
               "事前確認: resume = true で _last.pt がなければ TrainingPreconditionError");
         check(outcome(makeCommand("roundtrip", true, 22)) == "ok",
               "事前確認: resume = true で残りエポックがあれば通る(21 エポック済み / 合計 22)");
+        {
+            // 再開する checkpoint のグラフの出力(2 チャンネル)が、データセットのクラス数(VOC = 21)と合わない
+            StartTrainingCommand mismatched = makeCommand("roundtrip", true, 22);
+            mismatched.dataSpec = ImageSpec{}; // 既定 = セグメンテーション + Pascal VOC(21 クラス)
+            check(outcome(mismatched) == "mismatch",
+                  "事前確認: 再開する checkpoint のグラフがクラス数と合わなければ ModelGraphMismatchError");
+        }
         check(outcome(makeCommand("roundtrip", true, 21)) == "precondition",
               "事前確認: 学習済みエポック数 == 合計エポック数なら TrainingPreconditionError(0 エポックで Completed にしない)");
         check(outcome(makeCommand("roundtrip", true, 5)) == "precondition",

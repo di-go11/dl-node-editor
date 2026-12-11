@@ -22,7 +22,10 @@
 #include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
 #include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
 #include "training/entities/domain-objects/ModelGraph/Layers/PoolingType.hpp"
-#include "training/infrastructure/torchModel/ModelGraphArchive.hpp"
+#include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
+using checkpoint::infrastructure::libtorch::writeModelGraph;
+using checkpoint::infrastructure::libtorch::readModelGraph;
+using checkpoint::infrastructure::libtorch::kModelGraphArchiveVersion;
 
 #ifndef MODEL_GRAPH_ARCHIVE_TEST_DIR
 #define MODEL_GRAPH_ARCHIVE_TEST_DIR "model_graph_archive_tmp"

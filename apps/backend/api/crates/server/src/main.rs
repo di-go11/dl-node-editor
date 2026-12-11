@@ -2,17 +2,23 @@ use adapters::GrpcCapabilityProvider;
 use adapters::GrpcTrainingProgressProvider;
 use adapters::GrpcTrainingStarter;
 use adapters::GrpcTrainingStopper;
+use adapters::GrpcWeightFileRemover;
 use adapters::connect_database;
 use adapters::http::AppState;
+use adapters::http::HttpConfig;
 use adapters::http::router;
 use adapters::training::{recording_channel, run_recording_worker};
+use adapters::{FileDatasetSaver, SqliteDatasetRepository, UuidDatasetIdGenerator};
 use adapters::{SqliteTrainingRepository, UuidModelGenerator};
 use entities::training::JobId;
 use std::eprintln;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tonic::transport::Channel;
 use usecases::capabilities::GetCapabilities;
-use usecases::model::{GetModelSummary, GetModelTrainingConfig};
+use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
+use usecases::dataset::upload_dataset::UploadDataset;
+use usecases::model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel};
 use usecases::training::{
     GetTrainingProcess, RecordTrainingProgress, ResumeProgressRecordings, ResumeTraining,
     StartTraining, StopTraining, ValidateTrainingConfig,
@@ -29,6 +35,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Databaseへのconnect
     let database_url = std::env::var("DATABASE_URL")?;
     let pool = connect_database(&database_url).await?;
+
+    // APIでのzipのデータサイズ上限
+    let max_dataset_upload_bytes = match std::env::var("DATASET_UPLOAD_MAX_MIB") {
+        Ok(v) => v
+            .parse::<usize>()
+            .map_err(|_| format!("DATASET_UPLOAD_MAX_MIBはMiB単位の整数で指定してください: {v}"))?,
+        Err(_) => 10 * 1024,
+    }
+    .checked_mul(1024 * 1024) //パースしたMiBに1024^2を書けてbyteに変換する。
+    .ok_or("DATASET_UPLOAD_MAX_MIBが大きすぎます")?;
+
+    // Zip解凍サイズの上限(FileDatasetSaver が u64 で受け取るので u64 で読む)。未設定なら 1TiB(.deploy/.env と同じ値)
+    let max_unzip_max_bytes = match std::env::var("DATASET_UNZIP_MAX_MIB") {
+        Ok(v) => v
+            .parse::<u64>()
+            .map_err(|_| format!("DATASET_UNZIP_MAX_MIBはMiB単位の整数で指定してください: {v}"))?,
+        Err(_) => 1024 * 1024,
+    }
+    .checked_mul(1024 * 1024) //パースしたMiBに1024^2を書けてbyteに変換する。
+    .ok_or("DATASET_UNZIP_MAX_MIBが大きすぎます")?;
+    // アップロードされたデータセットの解凍先。DBに保存する dataset_path はこの下になり、C++側もそのパスで読むため、
+    // 既定値は ai-engine コンテナのマウント先(/datasets)に合わせる
+    let dataset_root =
+        PathBuf::from(std::env::var("DATASET_ROOT").unwrap_or_else(|_| "/datasets".to_string()));
 
     // 学習ProgressをDBに保存するためのユースケースにアダブターを渡したのも。
     let training_progress_recorder = Arc::new(RecordTrainingProgress::new(
@@ -69,19 +99,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             SqliteTrainingRepository::new(pool.clone()),
             UuidModelGenerator,
             scheduler.clone(),
+            // クライアントが選んだ dataset_id から、C++ に送るパスを引く
+            SqliteDatasetRepository::new(pool.clone()),
         )),
         get_process: Arc::new(GetTrainingProcess::new(GrpcTrainingProgressProvider::new(
             channel.clone(),
         ))),
         stop_training: Arc::new(StopTraining::new(GrpcTrainingStopper::new(channel.clone()))),
-        validate_training: Arc::new(ValidateTrainingConfig::new(SqliteTrainingRepository::new(
-            pool.clone(),
-        ))),
+        // 整合性チェックも学習開始と同じく、グラフを C++ で確かめ、dataset_id からパスを引く
+        validate_training: Arc::new(ValidateTrainingConfig::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcTrainingStarter::new(channel.clone()),
+            SqliteDatasetRepository::new(pool.clone()),
+        )),
         record_training: training_progress_recorder.clone(),
         get_model_summary: Arc::new(GetModelSummary::new(SqliteTrainingRepository::new(
             pool.clone(),
         ))),
         get_model_config: Arc::new(GetModelTrainingConfig::new(SqliteTrainingRepository::new(
+            pool.clone(),
+        ))),
+        // 学習の記録(全 run のエポックごとの loss・学習率・メトリクス)
+        get_model_history: Arc::new(GetModelHistory::new(SqliteTrainingRepository::new(
             pool.clone(),
         ))),
         // 再開も新規学習と同じ GrpcTrainingStarter(resume = true で送る)と scheduler を使う
@@ -91,9 +130,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             SqliteTrainingRepository::new(pool.clone()),
             scheduler.clone(),
         )),
+        // データセットのアップロード(zipを dataset_root に解凍し、メタデータを DB に登録する)
+        upload_dataset: Arc::new(UploadDataset::new(
+            UuidDatasetIdGenerator,
+            FileDatasetSaver::new(dataset_root, max_unzip_max_bytes),
+            SqliteDatasetRepository::new(pool.clone()),
+        )),
+        // データセットのメタデータ一覧取得
+        read_dataset_summary: Arc::new(ReadDatasetsSummary::new(SqliteDatasetRepository::new(
+            pool.clone(),
+        ))),
+        // モデルの削除。重みファイルを C++ に消してもらってから、DB の行を消す
+        remove_model: Arc::new(RemoveModel::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightFileRemover::new(channel.clone()),
+            SqliteTrainingRepository::new(pool.clone()),
+        )),
     };
 
+    // http通信の際の設定
+    let http_config = HttpConfig::new(max_dataset_upload_bytes)?;
+
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
-    axum::serve(listener, router(state)).await?;
+    axum::serve(listener, router(state, http_config)).await?;
     Ok(())
 }

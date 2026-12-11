@@ -129,12 +129,21 @@ export function Header() {
       <DeviceStatus />
       <button
         type="button"
-        title="学習済みのモデルを選んで、学習を続ける"
+        title="データセットの一覧を見る・zip をアップロードして追加する"
         onClick={() => {
-          void navigate('/resume')
+          void navigate('/datasets')
         }}
       >
-        学習再開
+        データセット
+      </button>
+      <button
+        type="button"
+        title="学習済みのモデルを選んで、学習を続ける"
+        onClick={() => {
+          void navigate('/models')
+        }}
+      >
+        モデル一覧
       </button>
       <button
         type="button"

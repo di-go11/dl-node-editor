@@ -1,4 +1,5 @@
 #include "training/TrainingJob.hpp"
+#include "training/ModelGraphCheck.hpp"
 
 #include <memory>
 #include <torch/torch.h>
@@ -17,14 +18,17 @@
 #include "training/infrastructure/torchFunc/TorchLossFactory.hpp"
 #include "training/infrastructure/torchModel/TorchModel.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/CheckpointArchiveIO.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
+using checkpoint::infrastructure::libtorch::readCheckpointMeta;
+using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
 #include "training/infrastructure/dataset/DatasetRepositoryFactory.hpp"
 #include "training/infrastructure/dataset/PreFetchDatasetRepository.hpp"
 #include "training/infrastructure/image/OpenCvImageDecoder.hpp"
 #include "training/entities/image/LetterboxPolicy.hpp"
-#include "training/infrastructure/dataset/LabelMapFileReader.hpp"
+#include "training/infrastructure/dataset/DatasetLabelMap.hpp"
 #include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
 #include "training/infrastructure/dataset/TimedDatasetRepository.hpp"
 #include "training/infrastructure/timer/CoutTimeReportWriter.hpp"
@@ -33,6 +37,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <random>
 
 // application(インターフェース)
 #include "training/application/interfaces/parallelProcessFn/IParallelExecutor.hpp"
@@ -41,11 +46,13 @@
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
 #include "training/adapters/interfaces/ISeed.hpp"
+#include "training/adapters/interfaces/ILearningRateScheduler.hpp"
 
 // adapters/application(具象クラス)
 #include "training/adapters/impl/TorchModelTrainer.hpp"
 #include "training/adapters/impl/timer/BufferTimeRecorder.hpp"
 #include "training/adapters/impl/timer/NullTimeRecorder.hpp"
+#include "training/adapters/impl/lr_scheduler/LRSchedulerFactory.hpp"
 #include "training/application/impl/TrainModelUsecase.hpp"
 #include "training/application/impl/TrainingDatasets.hpp"
 #include "training/application/impl/TrainingResumeState.hpp"
@@ -96,14 +103,45 @@ namespace
     }
 
     // resume = true のときの再開元(<modelId>_last.pt)。ファイルがなければ TrainingPreconditionError。
-    std::string requireResumeCheckpointPath(const ServerConfig &server, const StartTrainingCommand &command)
+    std::string requireResumeCheckpointPath(const TrainingRuntimeConfig &runtime, const StartTrainingCommand &command)
     {
-        const std::string path = TorchCheckpointStore::lastCheckpointPath(server.checkpointOutputDirPath, command.modelId);
+        const std::string path = checkpointFilePath(runtime.checkpointOutputDirPath, command.modelId, CheckpointKind::Last);
         if (!std::filesystem::exists(path))
         {
             throw TrainingPreconditionError("resume が指定されましたが、再開用の checkpoint がありません: " + path);
         }
         return path;
+    }
+
+    // モデルのグラフがこのデータセットで学習できる形か(構造・各層の形・出力チャンネル数 = クラス数)を確かめ、
+    // 問題があれば ModelGraphMismatchError(色表が読めなければ checkModelGraph が DatasetUnreadableError)。
+    // 出力チャンネル数がクラス数と違うまま学習すると、CUDA の device-side assert でプロセスごと使えなくなるため、
+    // 学習を始める前に止める。新規学習は Rust が ValidateModelGraph で先に確かめるので通常は起きない。
+    // CLI からの学習、再開(Rust は確かめない)、確認の後にデータセットが差し替えられた場合のための確認
+    // (docs/issues/2026-11-26/学習設定の検証をRustに集める.md の段階 4)。
+    void requireTrainableGraph(const ModelGraph &graph, const StartTrainingCommand &command)
+    {
+        const std::vector<GraphValidationError> errors = checkModelGraph(graph, command.dataSpec, command.datasetPath);
+        if (errors.empty())
+        {
+            return;
+        }
+        std::string message = "モデルのグラフがこのデータセットでは学習できません:";
+        for (const GraphValidationError &error : errors)
+        {
+            message += "\n  - ";
+            if (!error.nodeId.empty())
+            {
+                message += "ノード '" + error.nodeId + "'";
+                if (!error.port.empty())
+                {
+                    message += " のポート '" + error.port + "'";
+                }
+                message += ": ";
+            }
+            message += error.message;
+        }
+        throw ModelGraphMismatchError(message);
     }
 
     // checkpoint がすでに指定エポック数まで学習済みなら TrainingPreconditionError。
@@ -122,31 +160,40 @@ namespace
 
 } // namespace
 
-void checkTrainingJobPreconditions(const ServerConfig &server, const StartTrainingCommand &command)
+void checkTrainingJobPreconditions(const TrainingRuntimeConfig &runtime, const StartTrainingCommand &command)
 {
     requireModelId(command);
     if (!command.resume)
     {
+        // 新規学習: 依頼された構造で学習する
+        if (command.modelGraph.has_value())
+        {
+            requireTrainableGraph(command.modelGraph->getGraph(), command);
+        }
         return;
     }
 
-    const std::string path = requireResumeCheckpointPath(server, command);
+    const std::string path = requireResumeCheckpointPath(runtime, command);
     CheckpointMeta meta;
+    ModelGraph restoredGraph;
     try
     {
-        // ここでは epoch を見るだけなので、モデルは作らずにメタ情報だけ読む。
+        // ここでは epoch と構造を見るだけなので、モデルは作らずにメタ情報とグラフだけ読む。
         torch::serialize::InputArchive archive;
         archive.load_from(path);
         meta = readCheckpointMeta(archive);
+        restoredGraph = readModelGraphFromCheckpoint(archive);
     }
     catch (const std::exception &e)
     {
         throw TrainingPreconditionError("再開用の checkpoint を読めません: " + path + " (" + e.what() + ")");
     }
     requireEpochsRemaining(meta, command.epochSize, path);
+    // 再開: 構造は checkpoint から復元するので、復元するグラフに対して確かめる
+    requireTrainableGraph(restoredGraph, command);
 }
 
-TrainingStatus runTrainingJob(const ServerConfig &server,
+TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
                               const StartTrainingCommand &command,
                               const std::shared_ptr<ITrainingProgressObserver> &progressObserver,
                               const ISeed &seedApplier,
@@ -171,17 +218,24 @@ TrainingStatus runTrainingJob(const ServerConfig &server,
     auto param = std::make_shared<TrainParam>(command.epochSize, command.batchSize);
 
     // ParallelExecutorの生成。(現在は逐次処理のみだが、将来的に並列化する場合は追加する。)
-    auto parallelExecutor = createParallelExecutor(server.threadCount);
+    auto parallelExecutor = createParallelExecutor(runtime.imageLoadThreadCount);
 
     // ITimeRecorderの生成。(enableTimeMeasurement が false ならダミー実装)
-    auto timeRecorder = createTimeRecorder(server.enableProcessTimeMeasurement);
+    auto timeRecorder = createTimeRecorder(runtime.enableProcessTimeMeasurement);
 
-    // labelmap.txt からクラス数を決める(モデル出力チャンネル数の単一の参照元)。
-    const std::string labelMapPath =
-        (std::filesystem::path(command.datasetPath) / "labelmap.txt").string();
-    const ColorLabelMap labelMap = LabelMapFileReader{}.read(labelMapPath);
+    // データセットの形式の色表からクラス数を決める(モデル出力チャンネル数の単一の参照元)。
+    // pascal_voc は VOC のカラーマップ(21 クラス)、original は labelmap.txt の行数。
+    const ColorLabelMap labelMap = loadDatasetLabelMap(imageSpec->annotation, command.datasetPath);
     const int numClasses = static_cast<int>(labelMap.entryCount());
     std::cout << "numClasses = " << numClasses << std::endl;
+
+    // ignore_index がクラス ID(0〜numClasses-1)と重なると、そのクラスの画素がすべて学習・評価から外れる。
+    if (static_cast<int>(segmentationSpec->ignoreIndex) < numClasses)
+    {
+        throw std::runtime_error("runTrainingJob: ignore_index(" + std::to_string(segmentationSpec->ignoreIndex) +
+                                 ")がクラス ID(0〜" + std::to_string(numClasses - 1) +
+                                 ")と重なっています。クラス数以上の値(通常は 255)にしてください");
+    }
 
     // モデル / Optimizer の生成口。checkpoint からの再構築(CheckpointModelLoader)も
     // 同じ factory を使うため、cold start 側もここを通しておく。
@@ -195,7 +249,7 @@ TrainingStatus runTrainingJob(const ServerConfig &server,
     // gRPC では checkTrainingJobPreconditions で確認済みだが、CLI からの呼び出しや、
     // 確認後にファイルが消された場合に備えて、ここでも同じ確認をする。
     requireModelId(command);
-    const std::string resumePath = command.resume ? requireResumeCheckpointPath(server, command) : std::string{};
+    const std::string resumePath = command.resume ? requireResumeCheckpointPath(runtime, command) : std::string{};
 
     if (command.seed.has_value())
     {
@@ -248,16 +302,16 @@ TrainingStatus runTrainingJob(const ServerConfig &server,
         optimizer = optimizerFactory->create(params, command.optimizer);
     }
 
+    // 実際に学習する構造(再開なら checkpoint から復元したもの)を、損失の計算(CUDA でラベルを使う処理)より前に確かめる。
+    // gRPC では checkTrainingJobPreconditions で確認済みだが、CLI からの呼び出しや、確認後にデータセットが
+    // 差し替えられた場合に備えて、ここでも同じ確認をする。
+    requireTrainableGraph(graph, command);
+
     // ignoreIndex はマスクの Letterbox 余白を埋める値。損失(MseLoss を除く)と評価(mIoU/accuracy)の
     // 双方でこの値のピクセルを無視する。評価器と DatasetRepositoryFactory も同じ SegmentationSpec から読む。
     auto loss = lossFactory->create(command.loss, numClasses, segmentationSpec->ignoreIndex);
 
-    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer);
-    auto evaluator = std::make_shared<TorchModelEvaluator>(*model, *loss, numClasses, imageSpec->taskSpecs);
-    auto checkpointStore = std::make_shared<TorchCheckpointStore>(model, optimizer, server.checkpointOutputDirPath, command.modelId, graph);
-
-    TrainModelUsecase usecase(param, command.saveLastEvery, trainer, evaluator, checkpointStore, progressObserver);
-
+    // Dataset は学習率スケジューラーより先に作る(スケジューラーの総ステップ数に train の 1 エポックのバッチ数が要るため)。
     auto decoder = std::make_shared<OpenCvImageDecoder>();
     auto timedDecoder = std::make_shared<TimedImageDecoder>(decoder, timeRecorder, "image.decode");
 
@@ -265,7 +319,11 @@ TrainingStatus runTrainingJob(const ServerConfig &server,
     // 入力サイズ・ignoreIndex は command.dataSpec から Factory が読む。アスペクト比の扱いだけここで決める。
     DatasetSplit trainsplit = DatasetSplit::Train;
     DatasetSplit valsplit = DatasetSplit::Validation;
-    auto datasetRepository = std::make_shared<DatasetRepositoryFactory>(timedDecoder, std::make_shared<LabelMapFileReader>(), LetterboxPolicy{}, param, timeRecorder, parallelExecutor);
+    // train のシャッフル順とデータ拡張の乱数の基準。未指定なら毎回変える。
+    // 決めた値をログに出し、seed 未指定の学習も後から同じ条件で再実行できるようにする。
+    const uint64_t dataSeed = command.seed.value_or(std::random_device{}());
+    std::cout << "data seed = " << dataSeed << std::endl;
+    auto datasetRepository = std::make_shared<DatasetRepositoryFactory>(timedDecoder, LetterboxPolicy{}, param, timeRecorder, parallelExecutor, dataSeed);
 
     // Decorator で包み、次バッチの読み込みを学習と並行して行う。
     // さらに PreFetch の内側と外側を TimedDatasetRepository で包み、処理時間を計測する。
@@ -280,6 +338,20 @@ TrainingStatus runTrainingJob(const ServerConfig &server,
     auto validationProduce = std::make_shared<TimedDatasetRepository>(validationInner, timeRecorder, "val.produce");
     auto validationPrefetch = std::make_shared<PreFetchDatasetRepository>(validationProduce);
     auto validationDataset = std::make_shared<TimedDatasetRepository>(validationPrefetch, timeRecorder, "val.wait");
+
+    // 学習率スケジューラー。未指定なら None(nullptr が返り、学習率は Optimizer の設定値のまま)。
+    // config はエポック単位で、ステップ単位への換算は Factory が train のバッチ数を使って行う。
+    // 基準の学習率は Optimizer の設定値を使う(学習率の指定箇所は OptimizerConfig だけ)。
+    auto lrScheduler = createLRScheduler(command.lrScheduler,
+                                         command.optimizer.learningRate,
+                                         command.epochSize,
+                                         trainDataset->batchCount());
+
+    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer, lrScheduler);
+    auto evaluator = std::make_shared<TorchModelEvaluator>(*model, *loss, numClasses, imageSpec->taskSpecs);
+    auto checkpointStore = std::make_shared<checkpoint::infrastructure::libtorch::CheckpointStore>(model, optimizer, runtime.checkpointOutputDirPath, command.modelId, graph);
+
+    TrainModelUsecase usecase(param, command.saveLastEvery, trainer, evaluator, checkpointStore, progressObserver);
 
     TrainingDatasets datasets;
     datasets.trainDataset = trainDataset;

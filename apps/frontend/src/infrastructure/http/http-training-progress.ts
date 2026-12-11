@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { ProgressListener } from '../../application/ports/training-api'
+import { confusionMatrixOf } from '../../entity/training/confusion-matrix'
 import type { ProgressMetrics, TrainingProgress } from '../../entity/training/progress'
 import { isTerminalStatus } from '../../entity/training/progress'
 
@@ -36,20 +37,29 @@ export const trainingStatusResponseSchema = z.object({
   reason: z.string().optional(),
 })
 
-const metricsJsonSchema = z.discriminatedUnion('type', [
+/**
+ * メトリクスの値は NaN や inf のとき null で届く(Rust の f64 を serde_json が null で書く)。
+ * 検証データに現れないクラスの IoU は NaN なので、null を許さないと進捗や記録の全体が読めなくなる。
+ */
+const metricValueSchema = z.number().nullable()
+
+export const metricsJsonSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('segmentation'),
-    pixel_accuracy: z.number(),
-    miou: z.number(),
-    fw_iou: z.number(),
-    mean_class_accuracy: z.number(),
-    per_class_iou: z.array(z.number()),
+    pixel_accuracy: metricValueSchema,
+    miou: metricValueSchema,
+    fw_iou: metricValueSchema,
+    mean_class_accuracy: metricValueSchema,
+    per_class_iou: z.array(metricValueSchema),
+    // 混同行列(画素数。行 = 正解、列 = 予測)。記録がなければ null、混同行列を送る前の古いサーバーではキーがない。
+    // 形(正方か)はここでは確かめず、confusionMatrixOf で確かめる(形が悪くても、ほかのメトリクスは読めるように)
+    confusion_matrix: z.array(z.array(z.number())).nullable().optional(),
   }),
   z.object({
     type: z.literal('classification'),
-    accuracy: z.number(),
-    macro_f1: z.number(),
-    per_class_accuracy: z.array(z.number()),
+    accuracy: metricValueSchema,
+    macro_f1: metricValueSchema,
+    per_class_accuracy: z.array(metricValueSchema),
   }),
 ])
 
@@ -63,11 +73,13 @@ export const trainingProcessJsonSchema = z.object({
   metrics: metricsJsonSchema.nullable(),
   epoch_elapsed_ms: z.number(),
   total_elapsed_ms: z.number(),
+  // 学習率を送らない古いサーバーではキーがない。まだ 1 エポックも終わっていなければ null
+  learning_rate: z.number().nullable().optional(),
 })
 
 export type TrainingProcessJson = z.infer<typeof trainingProcessJsonSchema>
 
-function metricsFromJson(json: z.infer<typeof metricsJsonSchema>): ProgressMetrics {
+export function metricsFromJson(json: z.infer<typeof metricsJsonSchema>): ProgressMetrics {
   switch (json.type) {
     case 'segmentation':
       return {
@@ -77,6 +89,8 @@ function metricsFromJson(json: z.infer<typeof metricsJsonSchema>): ProgressMetri
         fwIou: json.fw_iou,
         meanClassAccuracy: json.mean_class_accuracy,
         perClassIou: json.per_class_iou,
+        confusionMatrix:
+          json.confusion_matrix == null ? null : confusionMatrixOf(json.confusion_matrix),
       }
     case 'classification':
       return {
@@ -98,6 +112,7 @@ export function progressFromJson(json: TrainingProcessJson): TrainingProgress {
     epochElapsedMs: json.epoch_elapsed_ms,
     totalElapsedMs: json.total_elapsed_ms,
     errorMessage: json.reason ?? null,
+    learningRate: json.learning_rate ?? null,
   }
 }
 

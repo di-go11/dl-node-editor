@@ -1,11 +1,15 @@
 pub mod capabilities;
 pub mod database;
+mod dataset;
 pub mod http;
 mod model;
 pub mod training;
+pub mod utils;
 
 pub use capabilities::GrpcCapabilityProvider;
 pub use database::connect_database;
+pub use dataset::{FileDatasetSaver, SqliteDatasetRepository, UuidDatasetIdGenerator};
+pub use model::GrpcWeightFileRemover;
 pub use training::GrpcTrainingProgressProvider;
 pub use training::GrpcTrainingStarter;
 pub use training::GrpcTrainingStopper;
@@ -28,6 +32,11 @@ pub mod pb {
     pub mod training {
         pub mod v1 {
             tonic::include_proto!("training.v1");
+        }
+    }
+    pub mod checkpoint {
+        pub mod v1 {
+            tonic::include_proto!("checkpoint.v1");
         }
     }
 }

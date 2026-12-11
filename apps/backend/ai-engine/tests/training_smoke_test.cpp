@@ -43,14 +43,15 @@
 #include "training/application/impl/TrainingDatasets.hpp"
 #include "training/application/impl/TrainingResumeState.hpp"
 
-#include "training/infrastructure/dataset/LabelMapFileReader.hpp"
+#include "training/infrastructure/dataset/DatasetLabelMap.hpp"
 #include "training/infrastructure/dataset/DatasetRepositoryFactory.hpp"
 #include "training/infrastructure/image/OpenCvImageDecoder.hpp"
 #include "training/entities/image/LetterboxPolicy.hpp"
 #include "training/infrastructure/torchFunc/CrossEntropy.hpp"
 #include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
 #include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+using checkpoint::infrastructure::libtorch::CheckpointStore;
 #include "training/infrastructure/torchModel/TorchModelEvaluator.hpp"
 #include "training/infrastructure/torchModel/TorchModelFactory.hpp"
 #include "training/adapters/impl/timer/NullTimeRecorder.hpp"
@@ -142,7 +143,7 @@ namespace
     {
         fs::remove_all(dst);
         fs::create_directories(dst / "JPEGImages");
-        fs::create_directories(dst / "SegmentationClassP");
+        fs::create_directories(dst / "SegmentationClass");
         fs::create_directories(dst / "ImageSets" / "Segmentation");
         fs::copy_file(src / "labelmap.txt", dst / "labelmap.txt");
 
@@ -158,13 +159,13 @@ namespace
                     break;
                 }
                 const fs::path jpg = resolveJpeg(src / "JPEGImages", id);
-                const fs::path mask = src / "SegmentationClassP" / (id + ".png");
+                const fs::path mask = src / "SegmentationClass" / (id + ".png");
                 if (jpg.empty() || !fs::exists(mask))
                 {
                     continue;
                 }
                 fs::copy_file(jpg, dst / "JPEGImages" / jpg.filename());
-                fs::copy_file(mask, dst / "SegmentationClassP" / mask.filename());
+                fs::copy_file(mask, dst / "SegmentationClass" / mask.filename());
                 out << id << "\n";
                 ++n;
             }
@@ -252,7 +253,8 @@ int main()
     }
 
     // ---- パイプライン一式(main.cpp と同じ構成) ----
-    const ColorLabelMap labelMap = LabelMapFileReader{}.read((dst / "labelmap.txt").string());
+    // 実データは labelmap.txt 付きの独自形式(CVAT の書き出し)なので Original として読む
+    const ColorLabelMap labelMap = loadDatasetLabelMap(OriginalConfig{}, dst.string());
     const int numClasses = static_cast<int>(labelMap.entryCount());
     check(numClasses >= 2, "labelmap からクラス数を取得 (" + std::to_string(numClasses) + ")");
 
@@ -260,7 +262,7 @@ int main()
 
     auto decoder = std::make_shared<OpenCvImageDecoder>();
     ImageSpec imageSpec;
-    imageSpec.annotation = PascalVocConfig{};
+    imageSpec.annotation = OriginalConfig{};
     imageSpec.inputWidth = 128;
     imageSpec.inputHeight = 128;
     SegmentationSpec segmentationSpec;
@@ -269,7 +271,8 @@ int main()
     const DataSpec dataSpec = imageSpec;
 
     // 余白 = ignore_index。評価がここを無視できるか見る
-    auto datasetRepository = std::make_shared<DatasetRepositoryFactory>(decoder, std::make_shared<LabelMapFileReader>(), LetterboxPolicy{}, param, std::make_shared<NullTimeRecorder>(), std::make_shared<SequentialExecutor>());
+    // dataSeed を固定し、train のシャッフル順と拡張を毎回同じにする
+    auto datasetRepository = std::make_shared<DatasetRepositoryFactory>(decoder, LetterboxPolicy{}, param, std::make_shared<NullTimeRecorder>(), std::make_shared<SequentialExecutor>(), /*dataSeed=*/0u);
 
     auto trainDs = datasetRepository->create(dataSpec, dst.string(), DatasetSplit::Train);
     auto valDs = datasetRepository->create(dataSpec, dst.string(), DatasetSplit::Validation);
@@ -281,13 +284,14 @@ int main()
     std::shared_ptr<IModel> model = modelFactory->create(ValidatedModelGraph::create(graph), kTestDevice);
     std::vector<at::Tensor> params = model->parameters();
 
-    AdamOptimizerConfig adam;
-    adam.learningRate = 0.01;
-    const OptimizerConfig optimizerConfig = adam;
+    OptimizerConfig optimizerConfig;
+    optimizerConfig.learningRate = 0.01;
+    optimizerConfig.kind = AdamOptimizerConfig{};
     std::shared_ptr<IOptimizer> optimizer = optimizerFactory->create(params, optimizerConfig);
 
     auto loss = std::make_shared<CrossEntropy>();
-    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer);
+    // 学習率スケジューラーなし(nullptr): 学習率は Optimizer の設定値のまま。
+    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer, nullptr);
     auto evaluator = std::make_shared<TorchModelEvaluator>(*model, *loss, numClasses, imageSpec.taskSpecs);
 
     const std::vector<at::Tensor> initialWeights = snapshot(params);
@@ -301,7 +305,7 @@ int main()
 
     for (int e = 0; e < epochs; ++e)
     {
-        const EpochMetrics tm = trainer->trainOneEpoch(*trainDs);
+        const EpochMetrics tm = trainer->trainOneEpoch(*trainDs, static_cast<unsigned int>(e));
         const EpochMetrics vm = evaluator->evaluate(*valDs); // ← ignore_index を含むマスクで落ちないこと
         const auto &seg = std::get<SegmentationMetricsConfig>(vm.taskMetrics);
         trainLoss.push_back(tm.loss);
@@ -331,7 +335,7 @@ int main()
     const fs::path ckptDir = dst / "ckpt";
     {
         auto p2 = std::make_shared<TrainParam>(/*epoch=*/2u, /*batch=*/1u);
-        auto store = std::make_shared<TorchCheckpointStore>(model, optimizer, ckptDir.string(), "smoke", graph);
+        auto store = std::make_shared<CheckpointStore>(model, optimizer, ckptDir.string(), "smoke", graph);
         TrainModelUsecase usecase(p2, /*saveLastEvery=*/0u, trainer, evaluator, store, std::make_shared<ConsoleProgressObserver>());
 
         TrainingDatasets datasets;
@@ -354,8 +358,9 @@ int main()
               "再構築した重みが保存時(TrainModelUsecase 実行後)と一致する");
 
         // 続きを 1 エポック回して落ちないこと
-        auto trainer2 = std::make_shared<TorchModelTrainer>(r.model, loss, r.optimizer);
-        const EpochMetrics resumed = trainer2->trainOneEpoch(*trainDs);
+        auto trainer2 = std::make_shared<TorchModelTrainer>(r.model, loss, r.optimizer, nullptr);
+        // TrainModelUsecase で 2 エポック(0, 1)回した続きなので、エポック番号は 2。
+        const EpochMetrics resumed = trainer2->trainOneEpoch(*trainDs, 2u);
         check(std::isfinite(resumed.loss), "再開後の学習ステップが有限 loss を返す");
     }
 

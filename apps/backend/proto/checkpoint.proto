@@ -1,0 +1,15 @@
+syntax = "proto3";
+package checkpoint.v1;
+
+message RemoveCheckpointRequest {
+    string model_id = 1;
+}
+
+message RemoveCheckpointResponse {
+    bool success = 1;
+    string message = 2;
+}
+
+service CheckpointService {
+    rpc RemoveCheckpoint(RemoveCheckpointRequest) returns (RemoveCheckpointResponse);
+}

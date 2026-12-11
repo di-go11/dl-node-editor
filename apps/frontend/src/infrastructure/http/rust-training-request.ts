@@ -5,7 +5,11 @@ import {
   trainingSettingsFromJson,
   trainingSettingsToJson,
 } from '../../entity/training/proto-json/convert'
-import type { StartTrainingRequestJson, VariantJson } from '../../entity/training/proto-json/schema'
+import type {
+  LrSchedulerJson,
+  StartTrainingRequestJson,
+  VariantJson,
+} from '../../entity/training/proto-json/schema'
 import { trainingSettingsJsonSchema } from '../../entity/training/proto-json/schema'
 import type { TrainingSettings } from '../../entity/training/training-settings'
 
@@ -137,13 +141,41 @@ export const rustDataSpecSchema = z.object({
   input_width: nonNegativeInteger,
   input_height: nonNegativeInteger,
   image_task_spec: z.discriminatedUnion('type', [
-    z.object({ type: z.literal('segmentation'), ignore_index: nonNegativeInteger }),
+    z.object({
+      type: z.literal('segmentation'),
+      ignore_index: nonNegativeInteger,
+      ignore_color_enabled: z.boolean(),
+      ignore_color_r: nonNegativeInteger,
+      ignore_color_g: nonNegativeInteger,
+      ignore_color_b: nonNegativeInteger,
+    }),
     z.object({ type: z.literal('classification') }),
   ]),
   image_annotation_config: z.discriminatedUnion('type', [
     z.object({ type: z.literal('pascal_voc'), include_difficult: z.boolean() }),
+    z.object({ type: z.literal('original') }),
   ]),
 })
+
+// 学習率スケジューラ。種類を type に入れ、パラメータと update_interval・warmup_epochs を同じ階層に並べる
+const rustLrSchedulerCommon = {
+  update_interval: z.enum(['per_batch', 'per_epoch']),
+  warmup_epochs: nonNegativeInteger,
+}
+
+export const rustLrSchedulerSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('none'), ...rustLrSchedulerCommon }),
+  z.object({ type: z.literal('poly'), power: z.number(), ...rustLrSchedulerCommon }),
+  z.object({ type: z.literal('cosine'), min_lr: z.number(), ...rustLrSchedulerCommon }),
+  z.object({
+    type: z.literal('step'),
+    step_size: integer,
+    gamma: z.number(),
+    ...rustLrSchedulerCommon,
+  }),
+])
+
+export type RustLrScheduler = z.infer<typeof rustLrSchedulerSchema>
 
 export const rustStartTrainingRequestSchema = z.object({
   model_name: z.string(),
@@ -152,11 +184,14 @@ export const rustStartTrainingRequestSchema = z.object({
   loss: rustLossSchema,
   epoch: nonNegativeInteger,
   batch: nonNegativeInteger,
-  dataset_path: z.string(),
+  // 登録済みデータセットの ID。未選択(空文字)では送らない(サーバーも 422 を返す)
+  dataset_id: z.string().min(1),
   device: z.string(),
   data_spec: rustDataSpecSchema,
   save_last_every: nonNegativeInteger,
   seed: nonNegativeInteger.nullable().optional(),
+  // 契約では省略できる(省略 = none)。画面からは常に送る。保存済みの設定の応答には必ずある
+  lr_scheduler: rustLrSchedulerSchema.optional(),
 })
 
 export type RustNodeSpec = z.infer<typeof rustNodeSpecSchema>
@@ -178,6 +213,16 @@ const ENUM_PREFIXES: Readonly<Record<string, string>> = {
 function tagged(json: VariantJson): Record<string, unknown> {
   const [type, params] = Object.entries(json)[0] ?? []
   return { type, ...params }
+}
+
+/** proto-json の学習率スケジューラ(種類は scheduler の下)を、Rust の形(種類も同じ階層)にする */
+function toRustLrScheduler(json: LrSchedulerJson): Record<string, unknown> {
+  return {
+    ...tagged(json.scheduler),
+    update_interval:
+      json.update_interval === 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH' ? 'per_epoch' : 'per_batch',
+    warmup_epochs: json.warmup_epochs,
+  }
 }
 
 /** スキーマを通す前の、層の種類とパラメータの変換(enum の名前も短くする) */
@@ -220,7 +265,7 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
     loss: tagged(json.loss),
     epoch: json.epoch,
     batch: json.batch,
-    dataset_path: json.dataset_path,
+    dataset_id: json.dataset_id,
     device: json.device,
     data_spec: {
       type: 'image',
@@ -232,6 +277,7 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
     save_last_every: json.save_last_every,
     // 固定しないときは、キーごと省く
     ...(json.seed === undefined ? {} : { seed: json.seed.value }),
+    ...(json.lr_scheduler === undefined ? {} : { lr_scheduler: toRustLrScheduler(json.lr_scheduler) }),
   })
   if (parsed.success) return { ok: true, value: parsed.data }
   const first = parsed.error.issues[0]
@@ -245,14 +291,13 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
 
 /**
  * 学習再開のリクエスト(POST /models/{model_id}/resume)。再開時に変えてよい項目だけを持つ。
- * 固定項目(model_name / model_graph / data_spec / seed)はサーバーが前回の設定を使うので送らない。
+ * 固定項目(model_name / model_graph / data_spec / seed / データセット)はサーバーが前回の設定を使うので送らない。
  */
 export const rustResumeTrainingRequestSchema = rustStartTrainingRequestSchema.pick({
   optimizer: true,
   loss: true,
   epoch: true,
   batch: true,
-  dataset_path: true,
   device: true,
   save_last_every: true,
 })
@@ -273,7 +318,6 @@ export function toRustResumeTrainingRequest(
     loss: tagged(json.loss),
     epoch: json.epoch,
     batch: json.batch,
-    dataset_path: json.dataset_path,
     device: json.device,
     save_last_every: json.save_last_every,
   })
@@ -286,8 +330,12 @@ export function toRustResumeTrainingRequest(
 /**
  * 学習設定の取得(GET /models/{model_id}/config)の応答。学習開始のリクエストと同じ形に model_id が付く。
  * モデル構造は再開画面で使わない(サーバーが保存済みの構造で再開する)ので、検証もしない。
+ * データセットは応答に含まれない(サーバーはパスを返さない。再開ではデータセットを変えられない)。
  */
-export const rustModelConfigSchema = rustStartTrainingRequestSchema.omit({ model_graph: true })
+export const rustModelConfigSchema = rustStartTrainingRequestSchema.omit({
+  model_graph: true,
+  dataset_id: true,
+})
 
 export type RustModelConfig = z.infer<typeof rustModelConfigSchema>
 
@@ -304,6 +352,19 @@ function untagged(json: Readonly<{ type: string }>): Record<string, unknown> {
   return { [type]: params }
 }
 
+/** Rust の形の学習率スケジューラを、proto-json の形(種類は scheduler の下)に戻す(toRustLrScheduler の逆) */
+function fromRustLrScheduler(json: RustLrScheduler): Record<string, unknown> {
+  const { update_interval, warmup_epochs, ...variant } = json
+  return {
+    scheduler: untagged(variant),
+    update_interval:
+      update_interval === 'per_epoch'
+        ? 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH'
+        : 'LEARNING_RATE_UPDATE_INTERVAL_PER_BATCH',
+    warmup_epochs,
+  }
+}
+
 /** Rust の形の学習設定を、学習設定の型にする(proto-json を通して、カタログにない種類を弾く) */
 export function fromRustModelConfig(json: RustModelConfig): RustConfigConversion {
   const parsed = trainingSettingsJsonSchema.safeParse({
@@ -312,7 +373,7 @@ export function fromRustModelConfig(json: RustModelConfig): RustConfigConversion
     loss: untagged(json.loss),
     epoch: json.epoch,
     batch: json.batch,
-    dataset_path: json.dataset_path,
+    // データセットは応答にないので、学習設定では未選択(再開画面では使わない)
     device: json.device,
     data_spec: {
       image: {
@@ -326,6 +387,10 @@ export function fromRustModelConfig(json: RustModelConfig): RustConfigConversion
     resume_from: '',
     // null(固定しない)は、proto-json ではキーごと省く
     ...(json.seed === null || json.seed === undefined ? {} : { seed: { value: json.seed } }),
+    // 古いサーバーの応答には項目がない。省けば none として読む
+    ...(json.lr_scheduler === undefined
+      ? {}
+      : { lr_scheduler: fromRustLrScheduler(json.lr_scheduler) }),
   })
   if (parsed.success) return { ok: true, value: trainingSettingsFromJson(parsed.data) }
   const first = parsed.error.issues[0]

@@ -2,12 +2,13 @@ use super::SqliteTrainingRepository;
 use crate::model;
 use chrono::Utc;
 use entities::model::ModelGraph;
+use entities::model::ModelId;
 use entities::training::config::{
-    DataSpec, ImageAnnotationConfig, ImageTaskSpec, Loss, Optimizer, TrainingConfig,
+    DataSpec, ImageAnnotationConfig, ImageTaskSpec, LearningRateSchedulerConfig,
+    LearningRateUpdateInterval, Loss, Optimizer, TrainingConfig,
 };
 use entities::training::JobId;
 use entities::training::Metrics;
-use entities::model::ModelId;
 use entities::training::TrainingJobStatus;
 use entities::training::TrainingProcess;
 
@@ -23,8 +24,8 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         model_graph: &ModelGraph,
     ) -> Result<(), RecordError> {
         // JSON の形は model::graph_json が決める(HTTP の DTO とは独立)
-        let model_graph_json = model::to_json(model_graph)
-            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+        let model_graph_json =
+            model::to_json(model_graph).map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
         sqlx::query(
             "INSERT INTO model (model_id,model_name,model_graph,created_at)VALUES (?,?,?,?)",
         )
@@ -32,9 +33,9 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(model_name)
         .bind(model_graph_json)
         .bind(Utc::now())
-            .execute(&self.pool)
-            .await
-            .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
+        .execute(&self.pool)
+        .await
+        .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
         Ok(())
     }
     async fn insert_training_run(
@@ -117,17 +118,37 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
             Loss::Boundary => ("boundary", None, None),
         };
         let DataSpec::Image(image_spec) = &config.data_spec;
-        let (task_type, ignore_index) = match &image_spec.image_task_spec {
-            ImageTaskSpec::Classification => ("classification", None),
-            ImageTaskSpec::Segmentation(spec) => ("segmentation", Some(spec.ignore_index)),
+        let (task_type, ignore_index, ignore_color) = match &image_spec.image_task_spec {
+            ImageTaskSpec::Classification => ("classification", None, None),
+            ImageTaskSpec::Segmentation(spec) => {
+                ("segmentation", Some(spec.ignore_index), spec.ignore_color)
+            }
         };
         let (annotation_type, include_difficult) = match &image_spec.image_annotation_config {
             ImageAnnotationConfig::PascalVoc(spec) => ("pascal_voc", Some(spec.include_difficult)),
+            ImageAnnotationConfig::Original => ("original", None),
+        };
+        let scheduler = &config.lr_scheduler;
+        let (lr_scheduler_type, lr_power, lr_min_lr, lr_step_size, lr_gamma) = match &scheduler
+            .scheduler
+        {
+            LearningRateSchedulerConfig::None => ("none", None, None, None, None),
+            LearningRateSchedulerConfig::Poly { power } => ("poly", Some(*power), None, None, None),
+            LearningRateSchedulerConfig::Cosine { min_lr } => {
+                ("cosine", None, Some(*min_lr), None, None)
+            }
+            LearningRateSchedulerConfig::Step { step_size, gamma } => {
+                ("step", None, None, Some(*step_size), Some(*gamma))
+            }
+        };
+        let lr_update_interval = match scheduler.update_interval {
+            LearningRateUpdateInterval::PerBatch => "per_batch",
+            LearningRateUpdateInterval::PerEpoch => "per_epoch",
         };
 
         // training_configはtraining_runsを外部キーで参照するため、後にinsertする
         sqlx::query(
-            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(config.epoch)
@@ -156,6 +177,18 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(ignore_index)
         .bind(annotation_type)
         .bind(include_difficult)
+        // 無視する色の指定がなければ 3 列とも NULL
+        .bind(ignore_color.map(|c| c.r))
+        .bind(ignore_color.map(|c| c.g))
+        .bind(ignore_color.map(|c| c.b))
+        // 学習率スケジューラ(0005)。種類ごとに使わない列は NULL
+        .bind(lr_scheduler_type)
+        .bind(lr_power)
+        .bind(lr_min_lr)
+        .bind(lr_step_size)
+        .bind(lr_gamma)
+        .bind(lr_update_interval)
+        .bind(scheduler.warmup_epochs)
         .execute(&mut *connect)
         .await
         .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
@@ -219,21 +252,30 @@ impl TrainingProgressRecorder for SqliteTrainingRepository {
 
         // メトリクスのテーブルが外部キーで参照するため、training_epochsを先にinsertする
         sqlx::query(
-            "INSERT INTO training_epochs (job_id,epoch,train_loss,val_loss,epoch_elapsed_ms)VALUES (?,?,?,?,?)",
+            "INSERT INTO training_epochs (job_id,epoch,train_loss,val_loss,epoch_elapsed_ms,learning_rate)VALUES (?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(epoch)
         .bind(process.train_loss)
         .bind(process.val_loss)
         .bind(epoch_elapsed_ms)
+        // 学習率を送らない古い学習エンジンのときは NULL(0005)
+        .bind(process.learning_rate)
         .execute(&mut *connect)
         .await
         .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
 
         match &process.metrics {
             Some(Metrics::Segmentation(metrics)) => {
+                let confusion_matrix_json: Option<String> = metrics
+                    .confusion_matrix
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+
                 sqlx::query(
-                    "INSERT INTO segmentation_epoch_metrics (job_id,epoch,pixel_accuracy,miou,fw_iou,mean_class_accuracy)VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO segmentation_epoch_metrics (job_id,epoch,pixel_accuracy,miou,fw_iou,mean_class_accuracy, confusion_matrix)VALUES (?,?,?,?,?,?,?)",
                 )
                 .bind(job_id.as_str())
                 .bind(epoch)
@@ -241,6 +283,7 @@ impl TrainingProgressRecorder for SqliteTrainingRepository {
                 .bind(metrics.miou)
                 .bind(metrics.fw_iou)
                 .bind(metrics.mean_class_accuracy)
+                .bind(confusion_matrix_json)
                 .execute(&mut *connect)
                 .await
                 .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;

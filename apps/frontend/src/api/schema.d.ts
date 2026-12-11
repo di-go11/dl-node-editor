@@ -38,6 +38,7 @@ export interface paths {
          * @description 受理されると job_id が返り、進捗は /trainings/{job_id}/progress で購読する。
          *     新規学習専用。同じ model_name のモデルがすでにあるかは /trainings/validate で先に確かめる。
          *     学習の再開は /models/{model_id}/resume で行う。
+         *     データセットは /datasets の dataset_id で指定する。サーバー上のパスはサーバーが dataset_id から決める。
          */
         post: operations["startTraining"];
         delete?: never;
@@ -57,8 +58,11 @@ export interface paths {
         put?: never;
         /**
          * 学習開始前の整合性チェック
-         * @description 学習開始と同じリクエストを受け取り、DB の状態と矛盾しないかを確認する(C++ には送らない)。
-         *     新規学習のチェック: 同じ model_name のモデルがすでにあれば 409 を返す。
+         * @description 学習開始と同じリクエストを受け取り、学習を始めずに /trainings と同じ確認を行う。学習中でも使える。
+         *     1. dataset_id のデータセットが登録されているか(なければ 422)
+         *     2. 設定の値(サーバー)と、モデルのグラフの構造・形(学習エンジン。クラス数との比較を含む)。
+         *        誤りがあれば 422 と違反の一覧を返す(/trainings と同じ規則・同じ本文)
+         *     3. 同じ model_name のモデルがすでにないか(あれば 409)
          */
         post: operations["validateTraining"];
         delete?: never;
@@ -160,13 +164,36 @@ export interface paths {
         };
         /**
          * 学習済みモデルの一覧を取得する
-         * @description 学習再開画面(/resume)の一覧に使う。最近学習した(最新の run を始めた)モデルが先に並ぶ。
+         * @description パラメータ一覧&学習再開(/models)の一覧に使う。最近学習した(最新の run を始めた)モデルが先に並ぶ。
          *     学習の記録(run)が 1 件もないモデルは含めない。0 件でも 200 で空の配列を返す。
          */
         get: operations["listModels"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * モデルを削除する
+         * @description モデルの重みファイル(checkpoint)と、全 run の学習の記録・モデルの行をまとめて消す。
+         *     - 学習中のモデルかはサーバーで判定しない。学習中のモデルは、GUI が削除ボタンを押せないようにする。
+         *     - 重みファイルを先に消し、そのあと DB の行を消す。途中で失敗しても、もう一度送れば最後まで消える。
+         *     - 消した後にもう一度送ると 404 になる。
+         */
+        delete: operations["removeModel"];
         options?: never;
         head?: never;
         patch?: never;
@@ -193,6 +220,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{model_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * モデルの学習の記録を取得する
+         * @description モデルの全 run(新規学習と再開)の、エポックごとの loss・学習率・メトリクスを返す。
+         *     フロントはこれから loss・学習率のグラフ(SVG で保存できる)とメトリクスの表(CSV で保存できる)を作る。
+         *     学習中のモデルでも、それまでに記録したエポックを返す。
+         */
+        get: operations["getModelHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/resume": {
         parameters: {
             query?: never;
@@ -205,13 +254,56 @@ export interface paths {
         /**
          * 学習を再開する
          * @description 再開時に変えてよい項目だけを送る。初期値は /models/{model_id}/config の応答から取る。
-         *     - 固定項目(model_name / model_graph / data_spec / seed)は送らない。サーバーが前回の学習設定の値を使う。
+         *     - 固定項目(model_name / model_graph / data_spec / seed / データセット)は送らない。サーバーが前回の学習設定の値を使う。
          *     - optimizer はハイパーパラメータを変えてよいが、type は前回と同じにする(違うと 422)。
          *     - epoch は合計エポック数である。前回までに完了したエポック数より大きい値にする。
          *     - 再開するモデルはパスの model_id で決める。再開元の checkpoint は C++ が model_id から決める。
          *     受理されると job_id が返り、進捗は /trainings/{job_id}/progress で購読する。
          */
         post: operations["resumeTraining"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 登録済みデータセットの一覧を取得する
+         * @description 学習設定画面でデータセットを選ぶのに使う。選んだデータセットの dataset_id を /trainings に送る。
+         *     サーバー上のパスは返さない。0 件でも 200 で空の配列を返す。
+         */
+        get: operations["listDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * データセット(zip)をアップロードして登録する
+         * @description zip をサーバーのデータセット置き場に解凍し、メタデータを登録する。
+         *     直下がディレクトリ 1 つだけの zip は、その中身をデータセットのルートとみなす。
+         *     受け付けるサイズと解凍後の合計サイズには上限がある(サーバーの設定 DATASET_UPLOAD_MAX_MIB / DATASET_UNZIP_MAX_MIB)。
+         */
+        post: operations["uploadDataset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -460,14 +552,25 @@ export interface components {
         };
         /** @description num_classes と ignore_index はデータセット由来なのでここには持たない */
         LossConfig: components["schemas"]["CrossEntropyConfig"] | components["schemas"]["MseLossConfig"] | components["schemas"]["DiceLossConfig"] | components["schemas"]["FocalLossConfig"] | components["schemas"]["ComboLossConfig"] | components["schemas"]["BoundaryLossConfig"];
+        /** @description 本家 PASCAL VOC。マスクの色は VOC のカラーマップ(21 クラス固定)で解釈し、labelmap.txt は読まない */
         PascalVocConfig: {
             /** @enum {string} */
             type: "pascal_voc";
             /** @description Pascal VOC の difficult 指定の例を学習に含めるか */
             include_difficult: boolean;
         };
-        /** @description 現在は pascal_voc のみ */
-        ImageAnnotationConfig: components["schemas"]["PascalVocConfig"];
+        /** @description 独自形式(CVAT の Segmentation mask 書き出しなど)。色とクラスの対応はデータセットの labelmap.txt で決める */
+        OriginalConfig: {
+            /** @enum {string} */
+            type: "original";
+        };
+        /** @description データセットの形式。どちらも VOC と同じディレクトリ構成(JPEGImages / ImageSets/Segmentation / SegmentationClass)を読む */
+        ImageAnnotationConfig: components["schemas"]["PascalVocConfig"] | components["schemas"]["OriginalConfig"];
+        /**
+         * @description マスク画像の色のうち、色表(pascal_voc は VOC のカラーマップ、original は labelmap.txt)にない色の扱い:
+         *     ignore_color_enabled が true なら ignore_color_r/g/b の色だけを ignore_index に変換し、それ以外の未知の色はエラーにする。
+         *     false なら未知の色はすべてエラーにする(ignore_color_r/g/b は読まない)。
+         */
         SegmentationSpec: {
             /** @enum {string} */
             type: "segmentation";
@@ -477,6 +580,29 @@ export interface components {
              * @default 255
              */
             ignore_index: number;
+            /**
+             * @description マスク画像の特定の色を ignore_index に変換するか
+             * @default true
+             */
+            ignore_color_enabled: boolean;
+            /**
+             * Format: int32
+             * @description 無視する色の R(Pascal VOC の境界・difficult 領域は 224,224,192)
+             * @default 224
+             */
+            ignore_color_r: number;
+            /**
+             * Format: int32
+             * @description 無視する色の G
+             * @default 224
+             */
+            ignore_color_g: number;
+            /**
+             * Format: int32
+             * @description 無視する色の B
+             * @default 192
+             */
+            ignore_color_b: number;
         };
         ClassificationSpec: {
             /** @enum {string} */
@@ -501,7 +627,11 @@ export interface components {
             image_task_spec: components["schemas"]["ImageTaskSpec"];
             image_annotation_config: components["schemas"]["ImageAnnotationConfig"];
         };
-        StartTrainingRequest: {
+        /**
+         * @description StartTrainingRequest と ModelTrainingConfig に共通する学習設定。データセットの指定は含まない
+         *     (新規学習のリクエストだけが dataset_id を持ち、保存済みの設定の応答はデータセットを返さない)。
+         */
+        TrainingConfigBase: {
             model_name: string;
             model_graph: components["schemas"]["ModelGraph"];
             optimizer: components["schemas"]["OptimizerConfig"];
@@ -510,8 +640,6 @@ export interface components {
             epoch: number;
             /** Format: int32 */
             batch: number;
-            /** @description 学習エンジンから見たサーバー上のパス */
-            dataset_path: string;
             /** @description /capabilities の devices[].id から選ぶ */
             device: string;
             data_spec: components["schemas"]["DataSpec"];
@@ -525,6 +653,62 @@ export interface components {
              * @description 乱数シード。0 も有効な値である。固定しない場合はキーごと省略する
              */
             seed?: number | null;
+            lr_scheduler?: components["schemas"]["LearningRateScheduler"];
+        };
+        /**
+         * @description 学習率スケジューラ。基準の学習率(lr0)は optimizer の learning_rate で、ここには持たない。
+         *     学習開始のリクエストでは省略でき、省略すると none(学習率は optimizer の値のまま)。
+         *     保存済みの設定の応答(ModelTrainingConfig)では必ず返す。再開では変えられない(保存した設定で再開する)。
+         *     種類を type に入れ、パラメータを同じ階層に並べる(optimizer と同じ書き方)
+         */
+        LearningRateScheduler: components["schemas"]["NoneScheduler"] | components["schemas"]["PolyScheduler"] | components["schemas"]["CosineScheduler"] | components["schemas"]["StepScheduler"];
+        LearningRateSchedulerCommon: {
+            /**
+             * @description 学習率を変える単位(バッチごと / エポックごと)
+             * @enum {string}
+             */
+            update_interval: "per_batch" | "per_epoch";
+            /**
+             * Format: int32
+             * @description 最初のこのエポック数で学習率を 0 付近から lr0 まで上げる。0 なら warmup しない。none のときは 0、それ以外は epoch より小さくする
+             */
+            warmup_epochs: number;
+        };
+        NoneScheduler: components["schemas"]["LearningRateSchedulerCommon"] & {
+            /** @enum {string} */
+            type: "none";
+        };
+        /** @description lr = lr0 × (1 − t / T)^power */
+        PolyScheduler: components["schemas"]["LearningRateSchedulerCommon"] & {
+            /** @enum {string} */
+            type: "poly";
+            power: number;
+        };
+        /** @description lr0 から min_lr まで余弦曲線で下げる */
+        CosineScheduler: components["schemas"]["LearningRateSchedulerCommon"] & {
+            /** @enum {string} */
+            type: "cosine";
+            /** @description optimizer の learning_rate 以下 */
+            min_lr: number;
+        };
+        /** @description step_size エポックごとに学習率を gamma 倍する */
+        StepScheduler: components["schemas"]["LearningRateSchedulerCommon"] & {
+            /** @enum {string} */
+            type: "step";
+            /**
+             * Format: int32
+             * @description エポック数
+             */
+            step_size: number;
+            gamma: number;
+        };
+        /** @description POST /trainings と POST /trainings/validate の本体 */
+        StartTrainingRequest: components["schemas"]["TrainingConfigBase"] & {
+            /**
+             * @description /datasets の dataset_id から選ぶ。サーバー上のパスはサーバーがこの ID から決める
+             *     (クライアントはパスを送らない・知らない)
+             */
+            dataset_id: string;
         };
         StartTrainingResponse: {
             job_id: string;
@@ -556,20 +740,71 @@ export interface components {
             /** @description 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null */
             finished_at: string | null;
         };
+        /** @description GET /models/{model_id}/history の応答。モデルの全 run の、エポックごとの結果 */
+        ModelHistory: {
+            model_id: string;
+            model_name: string;
+            /** @description 学習を始めた順(新規学習 1 件と、再開ごとに 1 件) */
+            runs: components["schemas"]["RunRecord"][];
+            /**
+             * @description run の順、run の中はエポックの順。エポック番号は再開をまたいで続く。
+             *     checkpoint を間引いて保存していると(save_last_every > 1)、再開した run が前の run と同じエポック番号を
+             *     持つことがある。どちらも返す(後の run が新しい値)
+             */
+            epochs: components["schemas"]["EpochRecord"][];
+        };
+        /** @description 1 回の学習(新規学習または再開)。status と reason は TrainingStatusResponse と同じ */
+        RunRecord: components["schemas"]["TrainingStatusResponse"] & {
+            job_id: string;
+            /** @description 学習を始めた日時(UTC) */
+            started_at: string;
+            /** @description 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null */
+            finished_at: string | null;
+        };
+        /** @description 1 エポックの結果 */
+        EpochRecord: {
+            /** @description このエポックを学習した run */
+            job_id: string;
+            /**
+             * Format: int32
+             * @description 終了したエポック数(再開をまたいで続く)
+             */
+            epoch: number;
+            /**
+             * Format: double
+             * @description NaN や inf、記録なしは null
+             */
+            train_loss: number | null;
+            /**
+             * Format: double
+             * @description NaN や inf、記録なしは null
+             */
+            val_loss: number | null;
+            /**
+             * Format: double
+             * @description このエポックの最後のバッチで使った学習率。学習率を記録する前の学習では null
+             */
+            learning_rate: number | null;
+            /** Format: int64 */
+            epoch_elapsed_ms: number;
+            /** @description 進捗(TrainingProcess)の metrics と同じ形。記録していないエポックは null */
+            metrics: components["schemas"]["SegmentationMetrics"] | components["schemas"]["ClassificationMetrics"] | null;
+        };
         ModelSummariesResponse: {
             models: components["schemas"]["ModelSummary"][];
         };
         /**
-         * @description GET /models/{model_id}/config の応答。StartTrainingRequest と同じ項目に model_id を足したもの(同じ階層に並ぶ)。
+         * @description GET /models/{model_id}/config の応答。TrainingConfigBase の項目に model_id を足したもの(同じ階層に並ぶ)。
+         *     学習に使ったデータセットは返さない(サーバー上のパスをクライアントに見せないため)。
          *     seed を固定していない場合も、キーを省略せずに null を返す。
          */
-        ModelTrainingConfig: components["schemas"]["StartTrainingRequest"] & {
+        ModelTrainingConfig: components["schemas"]["TrainingConfigBase"] & {
             model_id: string;
         };
         /**
          * @description POST /models/{model_id}/resume の本体。再開時に変えてよい項目だけを持つ。
-         *     固定項目(model_name / model_graph / data_spec / seed)はサーバーが前回の学習設定から使う。
-         *     送られてきても無視する。
+         *     固定項目(model_name / model_graph / data_spec / seed / データセット)はサーバーが前回の学習設定から使う。
+         *     送られてきても無視する(以前の形式の dataset_path も無視する)。
          */
         ResumeTrainingConfig: {
             /** @description type は前回と同じにする(違うと 422) */
@@ -582,8 +817,6 @@ export interface components {
             epoch: number;
             /** Format: int32 */
             batch: number;
-            /** @description 学習エンジンから見たサーバー上のパス */
-            dataset_path: string;
             /** @description /capabilities の devices[].id から選ぶ */
             device: string;
             /**
@@ -591,6 +824,59 @@ export interface components {
              * @description checkpoint を保存する間隔(エポック)。0 なら毎エポック
              */
             save_last_every: number;
+        };
+        DatasetSummary: {
+            /** @description /trainings の dataset_id に送る値 */
+            dataset_id: string;
+            /** @description アップロード時に付けた名前 */
+            dataset_name: string;
+            /** @description データセットの形式(pascal_voc / original。アップロード時に指定した値。以前に登録したものは他の値のこともある) */
+            dataset_type: string;
+            /** @description 登録した日時(UTC, RFC 3339) */
+            created_at: string;
+        };
+        DatasetLayoutMismatch: {
+            /** @description アップロード時に指定した形式 */
+            format: string;
+            /** @description 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /) */
+            missing: string[];
+        };
+        /** @description 違反の一覧のない 422 の本文。同じ状態コードで原因が違うものを区別する(作業 9 のエラーコードと同じ書き方) */
+        ErrorCode: {
+            /**
+             * @description dataset_not_found … dataset_id のデータセットが登録されていない(削除された、など)
+             *     dataset_unreadable … データセットの色表(labelmap.txt)が読めず、クラス数が分からない
+             *     invalid_request … リクエストの中身が受け付けられない(空の dataset_id など)
+             * @enum {string}
+             */
+            error: "dataset_not_found" | "dataset_unreadable" | "invalid_request";
+        };
+        /** @description 学習設定の値に誤りがあったときの 422 の本文。違反は最初の 1 つで止めず、すべて入れる */
+        InvalidConfig: {
+            /** @enum {string} */
+            error: "invalid_config";
+            violations: components["schemas"]["ConfigViolation"][];
+        };
+        ConfigViolation: {
+            /**
+             * @description 違反のある項目の位置。リクエストの JSON と同じ項目名をドットでつなぐ。配列は [添字] で示す。
+             *     モデルのグラフの違反(学習エンジンが確かめる構造・形)は、次のいずれか:
+             *     model_graph.nodes[i].inputs[j](入力の接続)/ model_graph.nodes[i](ノード。ポート単位の問題は
+             *     message の先頭に「ポート 'x': 」が付く)/ model_graph.outputs[k] / model_graph(グラフ全体。閉路など)
+             * @example optimizer.learning_rate
+             * @example lr_scheduler.warmup_epochs
+             * @example model_graph.nodes[3].spec.stride
+             * @example data_spec.image_task_spec.ignore_index
+             * @example model_graph.nodes[3].inputs[0]
+             * @example model_graph.nodes[7]
+             * @example model_graph
+             */
+            field: string;
+            /** @description 利用者に見せる説明(日本語) */
+            message: string;
+        };
+        DatasetSummariesResponse: {
+            datasets: components["schemas"]["DatasetSummary"][];
         };
         /** @enum {string} */
         TrainingStatus: "idle" | "running" | "completed" | "failed" | "stopped";
@@ -611,6 +897,8 @@ export interface components {
             /** Format: double */
             mean_class_accuracy: number;
             per_class_iou: number[];
+            /** @description 検証データの混同行列(画素数)。行 = 正解のクラス、列 = 予測のクラスで、C 行 C 列 (C = per_class_iou の長さ)。ignore_index の画素は含めない。 ai-engine が送らなかった・混同行列を記録する前(0006 より前)の記録では null。 混同行列を送る前の古いサーバーではキーがない。 */
+            confusion_matrix?: number[][] | null;
         };
         ClassificationMetrics: {
             /** @enum {string} */
@@ -653,6 +941,13 @@ export interface components {
              * @description 累計の処理時間(ミリ秒)。再開すると 0 から数え直す
              */
             total_elapsed_ms: number;
+            /**
+             * Format: double
+             * @description このエポックの最後のバッチで使った学習率(学習エンジンが optimizer から読んだ値。スケジューラなしなら
+             *     optimizer の設定値)。まだ 1 エポックも終わっていない・記録がないときは null。
+             *     学習率を送らない古いサーバーでは、キーがないこともある
+             */
+            learning_rate?: number | null;
         };
     };
     responses: {
@@ -754,8 +1049,26 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description リクエストの形が合わない、または C++ が設定を拒否した */
+            /**
+             * @description リクエストの形が合わない(dataset_id が空を含む)、dataset_id のデータセットが登録されていない、
+             *     データセットの色表(labelmap.txt)が読めない、または設定に誤りがある。
+             *     設定の誤りのときは本文が InvalidConfig で、値の違反とモデルのグラフの違反(構造・形。学習エンジンが確かめる)を
+             *     すべて返す。このときモデルは登録されないので、直せば同じ model_name で送り直せる。
+             *     確認の後にデータセットが差し替えられ、学習を始める時点で学習エンジンがグラフの問題を見つけた場合も同じ本文
+             *     (field は model_graph の違反 1 件。message に問題のあるノードと内容)。
+             *     それ以外は本文が ErrorCode で、原因を区別する(dataset_not_found / dataset_unreadable / invalid_request)。
+             *     JSON として読めない・フィールドが足りないときは、サーバーのフレームワークが text/plain の説明を返す
+             */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidConfig"] | components["schemas"]["ErrorCode"];
+                };
+            };
+            /** @description DB の読み書きに失敗した。または学習エンジンが設定を拒否した(サーバーの検証漏れで、クライアントの誤りではない) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -791,20 +1104,27 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description リクエストの形が合わない */
+            /**
+             * @description リクエストの形が合わない(dataset_id が空を含む)、dataset_id のデータセットが登録されていない、
+             *     データセットの色表(labelmap.txt)が読めない、または設定に誤りがある。
+             *     本文は /trainings と同じ(設定の誤りは InvalidConfig、それ以外は ErrorCode)
+             */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InvalidConfig"] | components["schemas"]["ErrorCode"];
+                };
             };
-            /** @description DB の読み取りに失敗した */
+            /** @description DB の読み取りに失敗した。または学習エンジンが依頼を拒否した(サーバーの検証漏れ) */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            502: components["responses"]["UpstreamError"];
         };
     };
     getTrainingProcess: {
@@ -938,6 +1258,37 @@ export interface operations {
             };
         };
     };
+    removeModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の操作、または学習エンジンでの重みファイルの削除に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
     getModelConfig: {
         parameters: {
             query?: never;
@@ -977,6 +1328,38 @@ export interface operations {
             };
         };
     };
+    getModelHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelHistory"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     resumeTraining: {
         parameters: {
             query?: never;
@@ -1006,7 +1389,7 @@ export interface operations {
             404: components["responses"]["ModelNotFound"];
             /**
              * @description 再開できない。すでに学習が実行中、checkpoint がない、epoch が完了済みのエポック数以下、
-             *     モデル構造が保存されていない、C++ が設定を拒否した、のいずれか
+             *     モデル構造が保存されていない、のいずれか
              */
             409: {
                 headers: {
@@ -1014,14 +1397,23 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description リクエストの形が合わない、または optimizer の type が前回と違う */
+            /**
+             * @description リクエストの形が合わない、optimizer の type が前回と違う、設定の値に誤りがある、
+             *     保存したモデル構造がいまのデータセットでは学習できない(学習エンジンが確かめる。field は model_graph、
+             *     message に問題のあるノードと内容)、またはデータセットの色表(labelmap.txt)が読めない。
+             *     設定の値の誤りとモデル構造の問題は本文が InvalidConfig。前回の設定に送った値を上書きした結果を
+             *     検証するので、送っていない項目(model_graph など)の違反が入ることもある。
+             *     色表が読めないときは本文が ErrorCode(dataset_unreadable)。optimizer の type が前回と違うときは本文なし
+             */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InvalidConfig"] | components["schemas"]["ErrorCode"];
+                };
             };
-            /** @description DB の読み書きに失敗した */
+            /** @description DB の読み書きに失敗した。または学習エンジンが設定を拒否した(サーバーの検証漏れで、クライアントの誤りではない) */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1029,6 +1421,103 @@ export interface operations {
                 content?: never;
             };
             502: components["responses"]["UpstreamError"];
+        };
+    };
+    listDatasets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetSummariesResponse"];
+                };
+            };
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadDataset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description データセットの zip
+                     */
+                    file: string;
+                    /** @description 一覧に表示する名前 */
+                    name: string;
+                    /**
+                     * @description データセットの形式。解凍後、形式に必要なファイル構成になっているかを確かめる。
+                     *     pascal_voc: JPEGImages/、SegmentationClass/、ImageSets/Segmentation/train.txt・val.txt
+                     *     original: pascal_voc の構成に加えて labelmap.txt
+                     * @enum {string}
+                     */
+                    type: "pascal_voc" | "original";
+                };
+            };
+        };
+        responses: {
+            /** @description 登録した(本文なし) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file / name / type のどれかが欠けている、空である、type が知らない形式である、または multipart の形が正しくない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description アップロードの受信上限を超えた */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 解凍した中身が、type の形式に必要なファイル構成になっていない(登録せず、解凍したものも消す) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetLayoutMismatch"];
+                };
+            };
+            /**
+             * @description 保存・登録に失敗した。壊れた zip、解凍後のサイズ上限の超過、安全でないパスを含む zip も今はここに含む
+             *     (クライアントの誤りとして区別するのは今後の課題)
+             */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

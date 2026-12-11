@@ -68,6 +68,9 @@ where
             )));
         }
         let config = input.apply_to(saved);
+        config
+            .validate()
+            .map_err(ResumeTrainingError::InvalidConfig)?;
 
         let job_id = self.resumer.resume_training(&config, model_id).await?;
         // 再開では model の行は作らず、同じ model_id に新しい run を追加する
@@ -95,6 +98,7 @@ mod tests {
 
     fn gen_config() -> TrainingConfig {
         TrainingConfig {
+            lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: "test_model".to_string(),
             model_graph: ModelGraph {
                 nodes: vec![Node {
@@ -120,7 +124,7 @@ mod tests {
             epoch: 10,
             batch: 2,
             device: "cpu".to_string(),
-            dataset_path: "/data/VOCdevkit/VOC2012".to_string(),
+            dataset_path: "/datasets/dataset-1".to_string(),
             optimizer: Optimizer::Adam {
                 learning_rate: 1e-3,
                 weight_decay: 0.0,
@@ -135,6 +139,7 @@ mod tests {
                 input_height: 256,
                 image_task_spec: ImageTaskSpec::Segmentation(SegmentationSpec {
                     ignore_index: 255,
+                    ignore_color: None,
                 }),
                 image_annotation_config: ImageAnnotationConfig::PascalVoc(PascalVocConfig {
                     include_difficult: false,
@@ -263,7 +268,6 @@ mod tests {
             epoch: 20,
             batch: 4,
             device: "cuda:0".to_string(),
-            dataset_path: "/data/other".to_string(),
             optimizer: Optimizer::Adam {
                 learning_rate: 1e-4,
                 weight_decay: 1e-5,
@@ -285,16 +289,19 @@ mod tests {
 
         let saved = gen_config();
         let expected = TrainingConfig {
+            // 学習率スケジューラは再開で変えられない(前回の値)
+            lr_scheduler: saved.lr_scheduler,
             // 固定項目は前回の値
             model_name: saved.model_name,
             model_graph: saved.model_graph,
             data_spec: saved.data_spec,
             seed: saved.seed,
+            // データセットも前回のまま(再開ではクライアントにパスを指定させない)
+            dataset_path: saved.dataset_path,
             // 変えてよい項目は入力の値
             epoch: input.epoch,
             batch: input.batch,
             device: input.device,
-            dataset_path: input.dataset_path,
             optimizer: input.optimizer,
             loss: input.loss,
             save_last_every: input.save_last_every,

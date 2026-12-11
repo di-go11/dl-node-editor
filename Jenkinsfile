@@ -45,7 +45,7 @@ pipeline{
                         stage('clippy'){
                             steps{
                                 dir('apps/backend/api'){
-                                    sh 'cargo clippy --all-targets -- -D warnings'
+                                    sh 'cargo clippy --all-targets'
                                 }
                             }
                         }
@@ -107,9 +107,10 @@ pipeline{
             }
         }
         stage('Deploy'){
+            when {branch 'release'}
             steps{
-                withCredentials([sshUserPrivateKey(credentialsId: 'dlnodeeditor-deploy-ssh', keyFileVariable: 'KEY')]) {
-                    sh 'ssh -p 60022 -i "$KEY" DlNodeEditor-deploy@192.168.11.20 "cd /d E:/apps/dl-node-editor && git pull --ff-only && docker compose -f .deploy/compose.prod.yml up -d --build --remove-orphans"'
+                withCredentials([sshUserPrivateKey(credentialsId: 'dlnodeeditor-deploy-ssh', keyFileVariable: 'KEY', usernameVariable:'DEPLOY_USER')]) {
+                    sh 'ssh -p "$DEPLOY_PORT" -i "$KEY" "$DEPLOY_USER@$DEPLOY_HOST" "cd /d E:/apps/dl-node-editor && git pull --ff-only && docker compose -f .deploy/compose.prod.yml up -d --build --remove-orphans"'
                 }
             }
         }

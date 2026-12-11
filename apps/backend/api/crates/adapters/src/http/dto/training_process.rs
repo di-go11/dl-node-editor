@@ -14,6 +14,8 @@ pub struct TrainingProcessDto {
     pub metrics: Option<MetricsDto>,
     pub epoch_elapsed_ms: u64,
     pub total_elapsed_ms: u64,
+    // このエポックの最後のバッチで使った学習率。まだ 1 エポックも終わっていない・記録がないときは null
+    pub learning_rate: Option<f64>,
 }
 
 impl From<TrainingProcess> for TrainingProcessDto {
@@ -26,6 +28,7 @@ impl From<TrainingProcess> for TrainingProcessDto {
             metrics: value.metrics.map(Into::into),
             epoch_elapsed_ms: value.epoch_elapsed_time.as_millis() as u64,
             total_elapsed_ms: value.total_elapsed_time.as_millis() as u64,
+            learning_rate: value.learning_rate,
         }
     }
 }
@@ -54,6 +57,7 @@ pub struct SegmentationMetricsDto {
     pub fw_iou: f64,
     pub mean_class_accuracy: f64,
     pub per_class_iou: Vec<f64>,
+    pub confusion_matrix: Option<Vec<Vec<u64>>>,
 }
 
 impl From<SegmentationMetrics> for SegmentationMetricsDto {
@@ -64,6 +68,7 @@ impl From<SegmentationMetrics> for SegmentationMetricsDto {
             fw_iou: value.fw_iou,
             mean_class_accuracy: value.mean_class_accuracy,
             per_class_iou: value.per_class_iou,
+            confusion_matrix: value.confusion_matrix,
         }
     }
 }
@@ -107,6 +112,7 @@ mod tests {
             })),
             epoch_elapsed_time: Duration::from_millis(1500),
             total_elapsed_time: Duration::from_secs(10),
+            learning_rate: Some(0.001),
         };
 
         let actual = serde_json::to_value(TrainingProcessDto::from(process)).unwrap();
@@ -125,7 +131,8 @@ mod tests {
                     "per_class_accuracy": [0.5, 1.0]
                 },
                 "epoch_elapsed_ms": 1500,
-                "total_elapsed_ms": 10000
+                "total_elapsed_ms": 10000,
+                "learning_rate": 0.001
             })
         );
     }
@@ -143,6 +150,7 @@ mod tests {
             metrics: None,
             epoch_elapsed_time: Duration::ZERO,
             total_elapsed_time: Duration::ZERO,
+            learning_rate: None,
         };
 
         let actual = serde_json::to_value(TrainingProcessDto::from(process)).unwrap();
@@ -160,6 +168,7 @@ mod tests {
             fw_iou: 0.75,
             mean_class_accuracy: 0.5,
             per_class_iou: vec![0.25],
+            confusion_matrix: Some(vec![vec![3, 1], vec![0, 4]]),
         });
 
         let actual = serde_json::to_value(MetricsDto::from(metrics)).unwrap();
@@ -172,7 +181,9 @@ mod tests {
                 "miou": 0.25,
                 "fw_iou": 0.75,
                 "mean_class_accuracy": 0.5,
-                "per_class_iou": [0.25]
+                "per_class_iou": [0.25],
+                // 行 = 正解クラス, 列 = 予測クラス の 2 次元配列
+                "confusion_matrix": [[3, 1], [0, 4]]
             })
         );
     }
