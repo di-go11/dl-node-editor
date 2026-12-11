@@ -319,6 +319,11 @@ export interface components {
             id: string;
             /** @description 表示用の名前。製品名とは限らない(例 cuda:0) */
             name: string;
+            /**
+             * @description float_precision に bf16 を選べるか。CPU は false、CUDA は compute capability 8.0 以上(Ampere 以降)なら true。
+             *     false のデバイスで bf16 を選んで学習を始めると、学習の開始前に失敗する
+             */
+            bf16_supported: boolean;
         };
         CapabilitiesResponse: {
             devices: components["schemas"]["DeviceInfo"][];
@@ -654,7 +659,17 @@ export interface components {
              */
             seed?: number | null;
             lr_scheduler?: components["schemas"]["LearningRateScheduler"];
+            float_precision?: components["schemas"]["FloatPrecision"];
         };
+        /**
+         * @description 順伝播の計算精度。学習開始・再開のリクエストでは省略でき、省略すると fp32。
+         *     保存済みの設定の応答(ModelTrainingConfig)と学習の記録(RunRecord)では必ず返す。再開で変えてよい。
+         *     - fp32: すべて fp32 で計算する
+         *     - bf16: 順伝播を bf16 の混合精度(autocast)で行う。中間出力のメモリがおよそ半分になり、多くの場合速くなる。
+         *       結果は fp32 とわずかに変わる。/capabilities の bf16_supported が true のデバイスでのみ使える
+         * @enum {string}
+         */
+        FloatPrecision: "fp32" | "bf16";
         /**
          * @description 学習率スケジューラ。基準の学習率(lr0)は optimizer の learning_rate で、ここには持たない。
          *     学習開始のリクエストでは省略でき、省略すると none(学習率は optimizer の値のまま)。
@@ -760,6 +775,8 @@ export interface components {
             started_at: string;
             /** @description 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null */
             finished_at: string | null;
+            /** @description この run の計算精度(再開で変えられるので run ごとに返す) */
+            float_precision: components["schemas"]["FloatPrecision"];
         };
         /** @description 1 エポックの結果 */
         EpochRecord: {
@@ -824,6 +841,8 @@ export interface components {
              * @description checkpoint を保存する間隔(エポック)。0 なら毎エポック
              */
             save_last_every: number;
+            /** @description 省略すると fp32。前回と違う精度で再開してよい(重みと optimizer の状態は fp32 で保存される) */
+            float_precision?: components["schemas"]["FloatPrecision"];
         };
         DatasetSummary: {
             /** @description /trainings の dataset_id に送る値 */

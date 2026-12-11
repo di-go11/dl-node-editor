@@ -32,7 +32,10 @@ export function fakeDependencies(overrides: Partial<Dependencies> = {}): Depende
     capabilitiesApi: {
       getCapabilities: () =>
         Promise.resolve(
-          apiOk({ cudaAvailable: false, devices: [{ name: 'CPU', index: 0, type: 'cpu' }] }),
+          apiOk({
+            cudaAvailable: false,
+            devices: [{ name: 'CPU', index: 0, type: 'cpu', bf16Supported: false }],
+          }),
         ),
     },
     documentStorage: {

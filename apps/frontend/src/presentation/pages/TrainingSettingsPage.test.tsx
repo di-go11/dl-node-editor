@@ -222,6 +222,53 @@ describe('ログ', () => {
   })
 })
 
+describe('計算精度', () => {
+  const withGpu: Partial<Dependencies> = {
+    capabilitiesApi: {
+      getCapabilities: () =>
+        Promise.resolve(
+          apiOk({
+            cudaAvailable: true,
+            devices: [
+              { name: 'CPU', index: 0, type: 'cpu', bf16Supported: false },
+              { name: 'RTX 4070', index: 0, type: 'cuda', bf16Supported: true },
+            ],
+          }),
+        ),
+    },
+  }
+
+  it('既定は fp32。bf16 を使えないデバイス(CPU)では bf16 を選べない', async () => {
+    const { store } = renderSettings({ dependencies: withGpu })
+    await fillRequiredFields()
+    const precision = screen.getByRole('combobox', { name: /計算精度/ })
+    expect(precision).toHaveValue('fp32')
+    expect(within(precision).getByRole('option', { name: /bf16/ })).toBeDisabled()
+    expect(screen.getByText(/bf16 に対応していないため/)).toBeInTheDocument()
+    expect(store.getState().document.training?.floatPrecision).toBe('fp32')
+  })
+
+  it('bf16 を使える GPU を選ぶと、bf16 を選べる', async () => {
+    const { store } = renderSettings({ dependencies: withGpu })
+    await fillRequiredFields()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /デバイス/ }), 'cuda:0')
+    const precision = screen.getByRole('combobox', { name: /計算精度/ })
+    await userEvent.selectOptions(precision, 'bf16')
+    expect(store.getState().document.training?.floatPrecision).toBe('bf16')
+  })
+
+  it('bf16 のままデバイスを CPU に変えると、選択は残して問題を知らせる', async () => {
+    renderSettings({ dependencies: withGpu })
+    await fillRequiredFields()
+    const device = screen.getByRole('combobox', { name: /デバイス/ })
+    await userEvent.selectOptions(device, 'cuda:0')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /計算精度/ }), 'bf16')
+    await userEvent.selectOptions(device, 'cpu')
+    expect(screen.getByRole('combobox', { name: /計算精度/ })).toHaveValue('bf16')
+    expect(screen.getByText(/デバイス cpu は bf16 に対応していません/)).toBeInTheDocument()
+  })
+})
+
 describe('loss とタスク(未決事項 1)', () => {
   it('今のタスクで使えない loss には印を付ける', async () => {
     renderSettings()

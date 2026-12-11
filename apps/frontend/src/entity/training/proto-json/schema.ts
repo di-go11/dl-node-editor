@@ -96,6 +96,9 @@ export const lrSchedulerJsonSchema = z.object({
   warmup_epochs: z.number(),
 })
 
+/** 順伝播の計算精度。enum は proto の名前で書く(update_interval と同じ) */
+export const floatPrecisionJsonSchema = z.enum(['FLOAT_PRECISION_FP32', 'FLOAT_PRECISION_BF16'])
+
 /**
  * 学習設定(StartTrainingRequest から model_graph を除いたもの)。
  * seed は省略できる(省略 = 乱数を固定しない)。
@@ -119,6 +122,8 @@ export const trainingSettingsJsonSchema = z.object({
   seed: seedJsonSchema.optional(),
   // この機能より前の保存ファイル・C++ の設定ファイルにはないので省略できる(省略 = none)
   lr_scheduler: lrSchedulerJsonSchema.optional(),
+  // この機能より前の保存ファイル・C++ の設定ファイルにはないので省略できる(省略 = fp32)
+  float_precision: floatPrecisionJsonSchema.optional(),
 })
 
 /** 学習開始のリクエスト全体。test_segnet_dag.json そのものの形 */
@@ -131,5 +136,6 @@ export type DataSpecJson = z.infer<typeof dataSpecJsonSchema>
 export type SeedJson = z.infer<typeof seedJsonSchema>
 export type LrSchedulerJson = z.infer<typeof lrSchedulerJsonSchema>
 export type LrUpdateIntervalJson = z.infer<typeof lrUpdateIntervalJsonSchema>
+export type FloatPrecisionJson = z.infer<typeof floatPrecisionJsonSchema>
 export type TrainingSettingsJson = z.infer<typeof trainingSettingsJsonSchema>
 export type StartTrainingRequestJson = z.infer<typeof startTrainingRequestJsonSchema>

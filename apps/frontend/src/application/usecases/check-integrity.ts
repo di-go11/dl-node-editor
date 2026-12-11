@@ -32,6 +32,8 @@ export type IntegrityCheckInput = {
   readonly settings: TrainingSettings
   /** capabilities で得たデバイスの一覧(まだ取得できていなければ undefined) */
   readonly availableDevices?: readonly string[]
+  /** そのうち bf16 を使えるデバイスの一覧(まだ取得できていなければ undefined) */
+  readonly bf16Devices?: readonly string[]
 }
 
 export function checkIntegrity(input: IntegrityCheckInput): ValidationResult {
@@ -40,11 +42,11 @@ export function checkIntegrity(input: IntegrityCheckInput): ValidationResult {
     context: input.context,
     catalog: input.catalog,
   }).issues
-  const settingsIssues = validateTrainingSettings(
-    input.availableDevices === undefined
-      ? { settings: input.settings }
-      : { settings: input.settings, availableDevices: input.availableDevices },
-  ).issues
+  const settingsIssues = validateTrainingSettings({
+    settings: input.settings,
+    ...(input.availableDevices === undefined ? {} : { availableDevices: input.availableDevices }),
+    ...(input.bf16Devices === undefined ? {} : { bf16Devices: input.bf16Devices }),
+  }).issues
   const activationIssues = validateOutputActivation({
     graph: input.graph,
     settings: input.settings,

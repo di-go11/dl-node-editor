@@ -26,15 +26,15 @@ afterAll(() => server.close())
 const api = () => createHttpCapabilitiesApi(createApiClient(TEST_BASE_URL))
 
 describe('createHttpCapabilitiesApi', () => {
-  it('契約の JSON を、エンティティの型に変換して返す(種類と番号は id から読む)', async () => {
+  it('契約の JSON をエンティティの型にする(種類と番号は id から読み、bf16 の可否は写す)', async () => {
     const result = await api().getCapabilities()
     expect(result).toEqual({
       ok: true,
       value: {
         cudaAvailable: true,
         devices: [
-          { name: 'cpu', index: 0, type: 'cpu' },
-          { name: 'cuda:0', index: 0, type: 'cuda' },
+          { name: 'cpu', index: 0, type: 'cpu', bf16Supported: false },
+          { name: 'cuda:0', index: 0, type: 'cuda', bf16Supported: true },
         ],
       },
     })
@@ -56,14 +56,14 @@ describe('createHttpCapabilitiesApi', () => {
       value: {
         cudaAvailable: false,
         devices: [
-          { name: 'cpu', index: 0, type: 'cpu' },
-          { name: 'npu', index: 0, type: 'unspecified' },
+          { name: 'cpu', index: 0, type: 'cpu', bf16Supported: false },
+          { name: 'npu', index: 0, type: 'unspecified', bf16Supported: false },
         ],
       },
     })
   })
 
-  it('cuda の番号を id から読む', async () => {
+  it('cuda の番号を id から読む(bf16_supported のない古い応答は bf16 を使えないとする)', async () => {
     server.use(
       http.get(`${TEST_BASE_URL}/capabilities`, () =>
         HttpResponse.json({ devices: [{ id: 'cuda:2', name: 'cuda:2' }] }),
@@ -71,7 +71,10 @@ describe('createHttpCapabilitiesApi', () => {
     )
     expect(await api().getCapabilities()).toEqual({
       ok: true,
-      value: { cudaAvailable: true, devices: [{ name: 'cuda:2', index: 2, type: 'cuda' }] },
+      value: {
+        cudaAvailable: true,
+        devices: [{ name: 'cuda:2', index: 2, type: 'cuda', bf16Supported: false }],
+      },
     })
   })
 

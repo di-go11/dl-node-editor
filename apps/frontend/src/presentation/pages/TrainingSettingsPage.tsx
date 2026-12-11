@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import type { RunState } from '../../application/run-state/run-state'
-import { selectableDeviceIds } from '../../entity/capabilities/capabilities'
+import { bf16DeviceIds, selectableDeviceIds } from '../../entity/capabilities/capabilities'
 import type { TrainingSettings } from '../../entity/training/training-settings'
 import { validateTrainingSettings } from '../../entity/validation/validate-training'
 import { useCapabilities } from '../components/header/use-capabilities'
@@ -66,17 +66,23 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
     () => (capabilities.status === 'ready' ? selectableDeviceIds(capabilities.capabilities) : null),
     [capabilities],
   )
+  const bf16Devices = useMemo(
+    () => (capabilities.status === 'ready' ? bf16DeviceIds(capabilities.capabilities) : null),
+    [capabilities],
+  )
 
   // 入力欄の横に出す問題。チェックのボタンを押さなくても、入力のたびに計算して見せる
   const formIssues = useMemo(
     () =>
-      validateTrainingSettings(
-        deviceIds === null ? { settings } : { settings, availableDevices: deviceIds },
-      ).issues,
-    [settings, deviceIds],
+      validateTrainingSettings({
+        settings,
+        ...(deviceIds === null ? {} : { availableDevices: deviceIds }),
+        ...(bf16Devices === null ? {} : { bf16Devices }),
+      }).issues,
+    [settings, deviceIds, bf16Devices],
   )
 
-  const run = useTrainingRun(deviceIds ?? undefined)
+  const run = useTrainingRun(deviceIds ?? undefined, bf16Devices ?? undefined)
   const datasets = useDatasets()
 
   return (
@@ -124,6 +130,7 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
           onChange={updateTraining}
           issues={formIssues}
           deviceIds={deviceIds}
+          bf16Devices={bf16Devices}
           datasets={datasets}
         />
       </main>

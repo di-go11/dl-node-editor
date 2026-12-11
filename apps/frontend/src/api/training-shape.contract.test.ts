@@ -156,9 +156,10 @@ describe('学習開始リクエスト', () => {
     expect(matches).toBe(true)
   })
 
-  it('省略できるキー(seed、lr_scheduler)が一致する', () => {
+  it('省略できるキー(seed、lr_scheduler、float_precision)が一致する', () => {
     const matches: Equal<OptionalKeys<RustStartTrainingRequest>, OptionalKeys<Request>> = true
-    const expected: Equal<OptionalKeys<Request>, 'seed' | 'lr_scheduler'> = true
+    const expected: Equal<OptionalKeys<Request>, 'seed' | 'lr_scheduler' | 'float_precision'> =
+      true
     expect([matches, expected]).toEqual([true, true])
   })
 })

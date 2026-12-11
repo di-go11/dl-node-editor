@@ -1,4 +1,5 @@
 import type { ConfusionMatrix } from '../training/confusion-matrix'
+import type { FloatPrecision } from '../training/float-precision'
 import type { MetricPoint } from '../training/metric-points'
 import { metricPointOf, perClassValuesOf } from '../training/metric-points'
 import type {
@@ -31,6 +32,8 @@ export type HistoryRun = {
   readonly failureReason: string | null
   readonly startedAt: string
   readonly finishedAt: string | null
+  /** この run の計算精度。再開で変えられるので run ごとに持つ */
+  readonly floatPrecision: FloatPrecision
 }
 
 export type HistoryEpoch = {

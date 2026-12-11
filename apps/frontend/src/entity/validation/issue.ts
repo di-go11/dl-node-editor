@@ -48,6 +48,8 @@ export type IssueCode =
   | 'training/invalid-format'
   | 'training/out-of-range'
   | 'training/unknown-device'
+  // 計算精度とデバイスの組み合わせ(bf16 を使えないデバイスで bf16 を選んだ)
+  | 'training/precision-unsupported'
   | 'training/param-missing'
   | 'training/param-unknown'
   | 'training/param-invalid'

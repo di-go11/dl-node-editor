@@ -20,6 +20,8 @@ const capabilitiesJsonSchema = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
+      // bf16 を足す前の API は返さないので、そのときは使えないものとして扱う(bf16 を選ばせない側に倒す)
+      bf16_supported: z.boolean().default(false),
     }),
   ),
 })
@@ -30,10 +32,11 @@ const CUDA_DEVICE_ID = /^cuda:(\d+)$/
 
 /** 応答には id しかないので、種類と番号は id('cpu' / 'cuda:0')から読み取る */
 function deviceFromJson(json: CapabilitiesJson['devices'][number]): DeviceInfo {
-  if (json.id === 'cpu') return { name: json.name, index: 0, type: 'cpu' }
+  const bf16Supported = json.bf16_supported
+  if (json.id === 'cpu') return { name: json.name, index: 0, type: 'cpu', bf16Supported }
   const cuda = CUDA_DEVICE_ID.exec(json.id)
-  if (cuda !== null) return { name: json.name, index: Number(cuda[1]), type: 'cuda' }
-  return { name: json.name, index: 0, type: 'unspecified' }
+  if (cuda !== null) return { name: json.name, index: Number(cuda[1]), type: 'cuda', bf16Supported }
+  return { name: json.name, index: 0, type: 'unspecified', bf16Supported }
 }
 
 function toCapabilities(json: CapabilitiesJson): Capabilities {

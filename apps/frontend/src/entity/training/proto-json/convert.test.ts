@@ -33,17 +33,23 @@ const DEFAULT_LR_SCHEDULER_JSON = {
 }
 
 /**
- * 書き戻したときに期待する形。C++ の設定ファイルとの違いは次の 2 つで、ほかのキーの位置は同じ。
+ * 書き戻したときに期待する形。C++ の設定ファイルとの違いは次の 3 つで、ほかのキーの位置は同じ。
  * - データセット: パス(dataset_path)を読み捨てて未選択の ID(dataset_id: '')になる
  * - 学習率スケジューラ: ファイルにない(test_segnet_dag.json はスケジューラより前に作った)ので、
  *   既定値(なし)を seed の前に書く
+ * - 計算精度: ファイルにないので、既定値(fp32)を学習率スケジューラの後に書く
  */
 function expectedRoundTrip(): unknown {
   const example = parseExample() as Record<string, unknown>
   return Object.fromEntries(
     Object.entries(example).flatMap(([key, value]): [string, unknown][] => {
       if (key === 'dataset_path') return [['dataset_id', '']]
-      if (key === 'seed') return [['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON], [key, value]]
+      if (key === 'seed')
+        return [
+          ['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON],
+          ['float_precision', 'FLOAT_PRECISION_FP32'],
+          [key, value],
+        ]
       return [[key, value]]
     }),
   )

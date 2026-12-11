@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 
 import type { ApiError, ApiResult } from '../../application/ports/api-result'
 import { resumeTraining } from '../../application/usecases/resume-training'
-import { selectableDeviceIds } from '../../entity/capabilities/capabilities'
+import { bf16DeviceIds, selectableDeviceIds } from '../../entity/capabilities/capabilities'
 import type { TrainedModelSummary } from '../../entity/trained-model/trained-model'
 import { IMAGE_TASK_TYPES } from '../../entity/training/data-spec'
 import { OPTIMIZER_TYPES } from '../../entity/training/optimizer'
@@ -136,6 +136,10 @@ function ResumeSettingsContent({
     () => (capabilities.status === 'ready' ? selectableDeviceIds(capabilities.capabilities) : null),
     [capabilities],
   )
+  const bf16Devices = useMemo(
+    () => (capabilities.status === 'ready' ? bf16DeviceIds(capabilities.capabilities) : null),
+    [capabilities],
+  )
 
   // 入力のたびに検証し、問題は欄の横に出す。問題がある間は再開できない
   const validation = useMemo(
@@ -144,10 +148,11 @@ function ResumeSettingsContent({
         settings,
         completedEpochs: summary.completedEpochs,
         ...(deviceIds === null ? {} : { availableDevices: deviceIds }),
+        ...(bf16Devices === null ? {} : { bf16Devices }),
         // 前回の設定と比べて、学習率スケジューラの曲線がつながらなくなる変更に warning を出す
         savedSettings: initialSettings,
       }),
-    [settings, summary.completedEpochs, deviceIds, initialSettings],
+    [settings, summary.completedEpochs, deviceIds, bf16Devices, initialSettings],
   )
 
   const canResume = validation.ok && submit.status !== 'submitting'
@@ -161,6 +166,7 @@ function ResumeSettingsContent({
         settings,
         completedEpochs: summary.completedEpochs,
         ...(deviceIds === null ? {} : { availableDevices: deviceIds }),
+        ...(bf16Devices === null ? {} : { bf16Devices }),
       },
     )
     if (result.ok) {
@@ -247,6 +253,7 @@ function ResumeSettingsContent({
           }}
           issues={validation.issues}
           deviceIds={deviceIds}
+          bf16Devices={bf16Devices}
           resume={{ completedEpochs: summary.completedEpochs }}
         />
       </main>

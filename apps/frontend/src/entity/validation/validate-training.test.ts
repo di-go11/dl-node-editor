@@ -97,6 +97,43 @@ describe('device', () => {
   })
 })
 
+describe('float_precision', () => {
+  const check = (settings: TrainingSettings, bf16Devices?: readonly string[]) =>
+    summaryOf(
+      validateTrainingSettings(bf16Devices === undefined ? { settings } : { settings, bf16Devices })
+        .issues,
+    )
+
+  it('fp32 はどのデバイスでも問題なし', () => {
+    expect(check(validSettings({ device: 'cpu', floatPrecision: 'fp32' }), [])).toEqual([])
+  })
+
+  it('bf16 は、bf16 を使えるデバイスなら問題なし', () => {
+    expect(check(validSettings({ device: 'cuda:0', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual(
+      [],
+    )
+  })
+
+  it('bf16 を使えないデバイス(CPU・古い GPU)で bf16 を選ぶと、計算精度の問題', () => {
+    expect(check(validSettings({ device: 'cpu', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual([
+      'training/precision-unsupported @ float_precision',
+    ])
+    expect(check(validSettings({ device: 'cuda:1', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual(
+      ['training/precision-unsupported @ float_precision'],
+    )
+  })
+
+  it('一覧がまだなければ確かめない(学習の開始前に C++ が確かめる)', () => {
+    expect(check(validSettings({ device: 'cpu', floatPrecision: 'bf16' }))).toEqual([])
+  })
+
+  it('デバイスが未選択なら、device の問題だけを出す(重ねて報告しない)', () => {
+    expect(check(validSettings({ device: '', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual([
+      'training/required @ device',
+    ])
+  })
+})
+
 describe('数値の項目', () => {
   it('epoch と batch は 1 以上', () => {
     expect(summaryOf(issuesOf(validSettings({ epoch: 0, batch: 0 })))).toEqual([

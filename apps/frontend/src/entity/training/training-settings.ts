@@ -2,6 +2,8 @@ import type { IntParamDef } from '../param/param-def'
 
 import type { DataSpec } from './data-spec'
 import { defaultImageDataSpec } from './data-spec'
+import type { FloatPrecision } from './float-precision'
+import { DEFAULT_FLOAT_PRECISION } from './float-precision'
 import type { LossConfig } from './loss'
 import type { LrSchedulerSettings } from './lr-scheduler'
 import { defaultLrScheduler } from './lr-scheduler'
@@ -53,6 +55,11 @@ export type TrainingSettings = {
    * 保存ファイルに項目がなければ none として読む
    */
   readonly lrScheduler: LrSchedulerSettings
+  /**
+   * 順伝播の計算精度。bf16 は capabilities で bf16Supported のデバイスでのみ選べる。再開でも変えてよい。
+   * 保存ファイルに項目がなければ fp32 として読む
+   */
+  readonly floatPrecision: FloatPrecision
 }
 
 /**
@@ -133,5 +140,6 @@ export function defaultTrainingSettings(): TrainingSettings {
     saveLastEvery: TRAINING_NUMBER_DEFS.save_last_every.default,
     seed: null,
     lrScheduler: defaultLrScheduler(),
+    floatPrecision: DEFAULT_FLOAT_PRECISION,
   }
 }

@@ -45,8 +45,8 @@ function renderHeader(capabilities: ApiResult<Capabilities>) {
 const gpuCapabilities: Capabilities = {
   cudaAvailable: true,
   devices: [
-    { name: 'CPU', index: 0, type: 'cpu' },
-    { name: 'RTX 4070', index: 0, type: 'cuda' },
+    { name: 'CPU', index: 0, type: 'cpu', bf16Supported: false },
+    { name: 'RTX 4070', index: 0, type: 'cuda', bf16Supported: true },
   ],
 }
 
@@ -60,7 +60,12 @@ describe('Header - デバイス表示', () => {
   })
 
   it('GPU がなければ「CPU のみ」', async () => {
-    renderHeader(apiOk({ cudaAvailable: false, devices: [{ name: 'CPU', index: 0, type: 'cpu' }] }))
+    renderHeader(
+      apiOk({
+        cudaAvailable: false,
+        devices: [{ name: 'CPU', index: 0, type: 'cpu', bf16Supported: false }],
+      }),
+    )
     expect(await screen.findByText('デバイス: CPU のみ(CUDA なし)')).toBeInTheDocument()
   })
 

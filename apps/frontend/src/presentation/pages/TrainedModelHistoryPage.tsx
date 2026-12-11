@@ -231,6 +231,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
                 </th>
                 <th scope="col">開始</th>
                 <th scope="col">終了</th>
+                <th scope="col">計算精度</th>
                 <th scope="col">状態</th>
               </tr>
             </thead>
@@ -240,6 +241,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
                   <td className={styles.number}>{index + 1}</td>
                   <td>{run.startedAt}</td>
                   <td>{run.finishedAt ?? '—'}</td>
+                  <td>{run.floatPrecision}</td>
                   <td>
                     {TRAINING_STATUS_LABELS[run.status]}
                     {run.failureReason !== null && (

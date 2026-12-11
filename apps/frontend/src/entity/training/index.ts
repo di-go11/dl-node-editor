@@ -1,5 +1,6 @@
 export * from './confusion-matrix'
 export * from './data-spec'
+export * from './float-precision'
 export * from './loss'
 export * from './metric-points'
 export * from './lr-scheduler'

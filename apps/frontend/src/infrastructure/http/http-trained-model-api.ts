@@ -75,6 +75,8 @@ export const modelHistoryJsonSchema = z.object({
       reason: z.string().optional(),
       started_at: z.string(),
       finished_at: z.string().nullable(),
+      // 計算精度を足す前のサーバーは返さない。そのころは fp32 しかなかった
+      float_precision: z.enum(['fp32', 'bf16']).default('fp32'),
     }),
   ),
   epochs: z.array(
@@ -101,6 +103,7 @@ function historyFromJson(json: z.infer<typeof modelHistoryJsonSchema>): Training
       failureReason: run.reason ?? null,
       startedAt: run.started_at,
       finishedAt: run.finished_at,
+      floatPrecision: run.float_precision,
     })),
     epochs: json.epochs.map((epoch) => ({
       jobId: epoch.job_id,
