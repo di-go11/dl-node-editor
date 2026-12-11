@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import type { ApiError } from '../../application/ports/api-result'
@@ -193,6 +193,9 @@ function ModelTable({
           <th scope="col">
             <span className={styles.muted}>操作</span>
           </th>
+          <th scope="col" className={styles.hazard}>
+            削除
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -221,7 +224,8 @@ function ModelTable({
               {' / '}
               {/* 学習の記録(グラフと表)は、再開できない古いモデルでも見られる */}
               <Link to={`/models/${encodeURIComponent(model.modelId)}/history`}>学習の記録</Link>
-              {' / '}
+            </td>
+            <td>
               <RemoveButton
                 model={model}
                 disabled={removeDisabled}

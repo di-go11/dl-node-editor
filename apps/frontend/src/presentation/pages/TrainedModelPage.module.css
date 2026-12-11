@@ -72,6 +72,10 @@
   color: var(--color-text-muted);
 }
 
+.hazard {
+  color: var(--color-text-hazard);
+}
+
 /* 一覧 */
 
 .table {
@@ -152,6 +156,9 @@
 }
 
 .confirm {
+  position: sticky; /*スクロールしても上端に張り付く*/
+  top: 0; /*張り付く位置(スクロール領域の上端から0px) */
+  z-index: 1;
   margin: 0 0 var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-error);
