@@ -107,6 +107,7 @@ pipeline{
             }
         }
         stage('Deploy'){
+            when {branch 'release'}
             steps{
                 withCredentials([sshUserPrivateKey(credentialsId: 'dlnodeeditor-deploy-ssh', keyFileVariable: 'KEY', usernameVariable:'DEPLOY_USER')]) {
                     sh 'ssh -p "$DEPLOY_PORT" -i "$KEY" "$DEPLOY_USER@$DEPLOY_HOST" "cd /d E:/apps/dl-node-editor && git pull --ff-only && docker compose -f .deploy/compose.prod.yml up -d --build --remove-orphans"'
