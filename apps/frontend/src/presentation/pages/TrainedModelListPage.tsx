@@ -145,8 +145,8 @@ function RemoveConfirmation({
         モデル「{model.modelName}」を削除しますか?
       </h2>
       <p id="remove-model-description">
-        重みファイル(best / last)と、全 run の学習の記録({model.completedEpochs}{' '}
-        エポックぶん)を削除します。削除すると元に戻せず、学習の再開もできなくなります。
+        重みファイル(best /
+        last)と、学習の記録を削除します。削除後は元に戻すことはできません、また学習の再開もできなくなります。
       </p>
       {state.status === 'failed' && (
         <p role="alert" className={styles.error}>
@@ -193,6 +193,9 @@ function ModelTable({
           <th scope="col">
             <span className={styles.muted}>操作</span>
           </th>
+          <th scope="col" className={styles.hazard}>
+            削除
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -221,7 +224,8 @@ function ModelTable({
               {' / '}
               {/* 学習の記録(グラフと表)は、再開できない古いモデルでも見られる */}
               <Link to={`/models/${encodeURIComponent(model.modelId)}/history`}>学習の記録</Link>
-              {' / '}
+            </td>
+            <td>
               <RemoveButton
                 model={model}
                 disabled={removeDisabled}
