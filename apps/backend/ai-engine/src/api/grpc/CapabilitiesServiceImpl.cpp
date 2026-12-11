@@ -33,6 +33,7 @@ grpc::Status CapabilitiesServiceImpl::GetCapabilities(grpc::ServerContext * /*co
         info->set_device_name(d.name);
         info->set_device_index(d.index);
         info->set_device_type(toProtoDeviceType(d.type));
+        info->set_bf16_supported(d.bf16Supported);
     }
 
     return grpc::Status::OK;

@@ -4,6 +4,7 @@
 #include "training/entities/domain-objects/OptimizerConfig.hpp"
 #include "training/entities/domain-objects/LossConfig.hpp"
 #include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 #include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
 #include "training/entities/domain-objects/Optimizer/LearningRateSchedulerConfig.hpp"
 
@@ -30,6 +31,8 @@ struct StartTrainingCommand
     std::string datasetPath;
     // device: 演算するデバイスを指定。
     ComputeDevice device;
+    // floatPrecision: 順伝播の計算精度。既定の FP32 はいまと同じ動作。BF16 は CUDA の対応 GPU のみ。
+    FloatPrecision floatPrecision = FloatPrecision::FP32;
     // 学習パラメータではなく、データ形式ごとで異なる仕様の定義
     // ImageSpec: 画像サイズ、画像タスクごとの仕様、アノテーションのconfigを持つ。
     DataSpec dataSpec;

@@ -242,7 +242,7 @@ int main()
     // モデルの構築。重みの初期値は、create の直前の seed と層の生成順で決まる。
     TorchModelFactory modelFactory;
     torch::manual_seed(kSeed);
-    std::shared_ptr<IModel> model = modelFactory.create(graph, device);
+    std::shared_ptr<IModel> model = modelFactory.create(graph, device, FloatPrecision::FP32);
 
     // 1. 構築直後のパラメータ
     std::vector<at::Tensor> params = model->parameters();

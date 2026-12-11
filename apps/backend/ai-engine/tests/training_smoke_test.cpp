@@ -281,7 +281,7 @@ int main()
     auto optimizerFactory = std::make_shared<TorchOptimizerFactory>();
 
     const ModelGraph graph = oneConvGraph(numClasses);
-    std::shared_ptr<IModel> model = modelFactory->create(ValidatedModelGraph::create(graph), kTestDevice);
+    std::shared_ptr<IModel> model = modelFactory->create(ValidatedModelGraph::create(graph), kTestDevice, FloatPrecision::FP32);
     std::vector<at::Tensor> params = model->parameters();
 
     OptimizerConfig optimizerConfig;
@@ -351,7 +351,7 @@ int main()
     // ---- checkpoint 単体から再構築 → 続きを学習 ----
     {
         CheckpointModelLoader loader(modelFactory, optimizerFactory);
-        RestoredCheckpoint r = loader.load((ckptDir / "smoke_last.pt").string(), optimizerConfig, kTestDevice);
+        RestoredCheckpoint r = loader.load((ckptDir / "smoke_last.pt").string(), optimizerConfig, kTestDevice, FloatPrecision::FP32);
 
         check(r.model != nullptr, "checkpoint からモデルを再構築できる");
         check(allClose(r.parameters, weightsAfterUsecase),

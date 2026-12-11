@@ -14,6 +14,7 @@ message DeviceInfo{
     string device_name = 1;
     uint32 device_index = 2;
     DeviceType device_type = 3;
+    bool bf16_supported = 4; // CUDAのCompute capability 8.0以上
 }
 
 message CapabilitiesResponse {

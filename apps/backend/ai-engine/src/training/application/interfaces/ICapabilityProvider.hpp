@@ -10,6 +10,7 @@ struct DeviceSnapshot
     std::string name;
     ComputeDeviceType type;
     int index = 0;
+    bool bf16Supported = false;
 };
 
 // GetCapabilitiesの結果(gRPCのCapabilitiesResponseに対応)

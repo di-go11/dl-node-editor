@@ -8,6 +8,7 @@
 
 #include "training/entities/domain-objects/CheckpointMeta.hpp"
 #include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 #include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
 #include "training/entities/domain-objects/OptimizerConfig.hpp"
 
@@ -54,9 +55,11 @@ public:
     // ファイルが存在しない / model_graph を含まない場合は std::runtime_error。
     // device は復元したモデルを配置する計算デバイス。保存時と異なる device を
     // 指定してよい(例: cuda で学習した checkpoint を cpu で再開)。
+    // floatPrecision も保存時と異なってよい(重みと optimizer の状態は fp32 で保存されるため)。
     RestoredCheckpoint load(const std::string &checkpointPath,
                             const OptimizerConfig &optimizerConfig,
-                            const ComputeDevice &device);
+                            const ComputeDevice &device,
+                            FloatPrecision floatPrecision);
 
 private:
     std::shared_ptr<IModelFactory> _modelFactory;

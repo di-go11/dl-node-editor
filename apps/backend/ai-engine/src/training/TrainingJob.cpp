@@ -62,6 +62,7 @@ using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
 #include "training/adapters/impl/timer/TimedImageDecoder.hpp"
 #include "training/adapters/impl/parallelProcessFn/SequentialExecutor.hpp"
 #include "training/adapters/impl/parallelProcessFn/ThreadExecutor.hpp"
+#include "training/infrastructure/torchFunc/precision/BF16Support.hpp"
 
 namespace
 {
@@ -213,6 +214,8 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
     }
 
     training::infrastructure::torchFunc::ensureComputeDeviceAvailable(command.device);
+    // デバイスが使えることを確かめてから、精度との組み合わせを確かめる(エラー文に GPU 名を出すため)
+    training::infrastructure::torchFunc::ensureFloatPrecisionSupported(command.device, command.floatPrecision);
 
     // TrainParamの設定
     auto param = std::make_shared<TrainParam>(command.epochSize, command.batchSize);
@@ -269,7 +272,7 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
         std::cout << "resume from: " << resumePath << std::endl;
 
         CheckpointModelLoader loader(modelFactory, optimizerFactory);
-        RestoredCheckpoint restored = loader.load(resumePath, command.optimizer, command.device);
+        RestoredCheckpoint restored = loader.load(resumePath, command.optimizer, command.device, command.floatPrecision);
         requireEpochsRemaining(restored.meta, command.epochSize, resumePath);
 
         graph = restored.graph;
@@ -297,7 +300,7 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
     {
         // cold start: 依頼された構造から、モデル・Optimizer を作る。
         graph = command.modelGraph->getGraph();
-        model = modelFactory->create(*command.modelGraph, command.device);
+        model = modelFactory->create(*command.modelGraph, command.device, command.floatPrecision);
         params = model->parameters();
         optimizer = optimizerFactory->create(params, command.optimizer);
     }

@@ -1,6 +1,7 @@
 #include "training/infrastructure/readConfig/ConfigReader.hpp"
 
 #include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 #include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
 #include "training/entities/domain-objects/ImageAnnotationType.hpp"
 #include "training/entities/domain-objects/LossConfig.hpp"
@@ -137,6 +138,20 @@ namespace
             throw std::runtime_error(key + " value must be \"R,G,B\": " + value);
         }
         return RgbColor(components[0], components[1], components[2]);
+    }
+
+    // "fp32" / "bf16" を FloatPrecision へ。Rust / openapi の表記(小文字)にそろえる。
+    FloatPrecision parseFloatPrecision(const std::string &value, const std::string &key)
+    {
+        if (value == "fp32")
+        {
+            return FloatPrecision::FP32;
+        }
+        if (value == "bf16")
+        {
+            return FloatPrecision::BF16;
+        }
+        throw std::runtime_error(key + " value must be fp32 or bf16: " + value);
     }
 
     bool parseBool(const std::string &value, const std::string &key)
@@ -755,6 +770,11 @@ TrainingConfigFile ConfigReader::readAll(const std::string &filePath)
                 // "cpu" / "cuda" / "cuda:N" のパースは ComputeDevice entity の
                 // parseComputeDevice に一任する(不正値は例外を投げる)。
                 command.device = parseComputeDevice(value);
+            }
+            else if (key == "precision")
+            {
+                // デバイスとの組み合わせ(bf16 は対応 GPU のみ)は、学習開始前に TrainingJob で確かめる。
+                command.floatPrecision = parseFloatPrecision(value, key);
             }
             else if (key == "enable_time_measurement")
             {
