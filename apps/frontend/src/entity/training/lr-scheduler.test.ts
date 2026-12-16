@@ -109,7 +109,11 @@ describe('validateLrScheduler', () => {
 
 describe('validateLrScheduleContinuity(再開)', () => {
   const saved = settingsWith(scheduler('poly'), { epoch: 10, batch: 8 })
-  const input = (settings: TrainingSettings) => ({ settings, completedEpochs: 10, savedSettings: saved })
+  const input = (settings: TrainingSettings) => ({
+    settings,
+    completedEpochs: 10,
+    savedSettings: saved,
+  })
 
   it('スケジューラが none なら何も言わない', () => {
     const none = settingsWith(scheduler('none'), { epoch: 10 })

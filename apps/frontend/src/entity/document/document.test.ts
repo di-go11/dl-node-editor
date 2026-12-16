@@ -11,7 +11,7 @@ import { buildDocumentJson, serializeDocument } from './build'
 import type { EditorDocument } from './document'
 import { DOCUMENT_FORMAT, emptyEditorDocument } from './document'
 import type { RawDocument } from './migrate'
-import { DOCUMENT_MIGRATIONS } from './migrate'
+import { CURRENT_DOCUMENT_VERSION, DOCUMENT_MIGRATIONS } from './migrate'
 import { parseDocument, parseDocumentText } from './parse'
 
 const SAVED_AT = new Date('2026-10-22T10:00:00.000Z')
@@ -36,6 +36,7 @@ function fullDocument(): EditorDocument {
         ['__output__', { x: 900, y: 80 }],
       ]),
       viewport: { x: -10, y: 20, zoom: 1.25 },
+      groups: [{ id: 'group_1', title: 'encoder', nodeIds: ['conv1', 'relu1'] }],
     },
     training: settings,
   }
@@ -123,7 +124,7 @@ describe('buildDocumentJson', () => {
     const json = buildDocumentJson(fullDocument(), SAVED_AT)
     expect(json).toMatchObject({
       format: DOCUMENT_FORMAT,
-      version: 2,
+      version: 3,
       meta: { name: 'segnet', saved_at: '2026-10-22T10:00:00.000Z' },
       context: { data_dim: '2d', method: 'cnn' },
     })
@@ -195,10 +196,15 @@ describe('parseDocument - 拒否するもの', () => {
   })
 
   it('新しい版のファイルは読まない(知らない項目を黙って捨てないため)', () => {
-    const json = { ...buildDocumentJson(fullDocument(), SAVED_AT), version: 3 }
+    const json = {
+      ...buildDocumentJson(fullDocument(), SAVED_AT),
+      version: CURRENT_DOCUMENT_VERSION + 1,
+    }
     const result = parseDocument(json)
     expect(codesOf(result)).toEqual(['document/unsupported-version'])
-    if (!result.ok) expect(result.issues[0]?.message).toContain('version 3')
+    if (!result.ok) {
+      expect(result.issues[0]?.message).toContain(`version ${CURRENT_DOCUMENT_VERSION + 1}`)
+    }
   })
 
   it('version が数でなければ unsupported-version', () => {
@@ -332,11 +338,11 @@ describe('版 1 → 2(データセットをパスから ID に変えた)', () =>
     expect(result.document.training?.datasetId).toBe('')
   })
 
-  it('開き直して保存すると版 2 になり、dataset_path は書かれない', () => {
+  it('開き直して保存すると最新の版になり、dataset_path は書かれない', () => {
     const result = parseDocument(v1Document())
     if (!result.ok) throw new Error(JSON.stringify(result.issues, null, 2))
     const json = buildDocumentJson(result.document, SAVED_AT)
-    expect(json.version).toBe(2)
+    expect(json.version).toBe(CURRENT_DOCUMENT_VERSION)
     expect(json.training).not.toHaveProperty('dataset_path')
   })
 
@@ -346,5 +352,34 @@ describe('版 1 → 2(データセットをパスから ID に変えた)', () =>
     if (training === null) throw new Error('学習設定がありません')
     const reopened = roundTrip({ ...document, training: { ...training, datasetId: 'dataset-voc' } })
     expect(reopened.training?.datasetId).toBe('dataset-voc')
+  })
+})
+
+describe('版 2 → 3(ノードのグループを足した)', () => {
+  it('版 2 のファイルも開け、グループはなし', () => {
+    const json = { ...buildDocumentJson(emptyEditorDocument('old'), SAVED_AT), version: 2 }
+    const result = parseDocument(json)
+    if (!result.ok) throw new Error(JSON.stringify(result.issues, null, 2))
+    expect(result.document.layout.groups).toEqual([])
+  })
+
+  it('グループは題名とメンバーを含めて保存・読み込みできる', () => {
+    const document = fullDocument()
+    expect(document.layout.groups).not.toEqual([])
+    expect(roundTrip(document).layout.groups).toEqual(document.layout.groups)
+  })
+
+  it('グループがなければ editor.groups は書かない', () => {
+    const json = buildDocumentJson(emptyEditorDocument('new'), SAVED_AT)
+    expect(json.editor).not.toHaveProperty('groups')
+  })
+
+  it('グループ ID に使えない文字があれば読まない', () => {
+    const json = buildDocumentJson(fullDocument(), SAVED_AT)
+    const broken = {
+      ...json,
+      editor: { ...json.editor, groups: [{ id: 'a b', title: '', node_ids: ['conv1'] }] },
+    }
+    expect(codesOf(parseDocument(broken))).toEqual(['document/invalid-structure'])
   })
 })

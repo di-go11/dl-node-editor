@@ -64,7 +64,9 @@ export function LearningRateChart({
             stroke="var(--color-text-muted)"
             width={64}
           />
-          <Tooltip formatter={(value) => (typeof value === 'number' ? value.toExponential(3) : value)} />
+          <Tooltip
+            formatter={(value) => (typeof value === 'number' ? value.toExponential(3) : value)}
+          />
           <Line
             dataKey="learningRate"
             name="learning_rate"

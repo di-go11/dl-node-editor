@@ -46,6 +46,7 @@ describe('openDocument', () => {
           [GRAPH_OUTPUT_NODE, { x: 6, y: 6 }],
         ]),
         viewport: null,
+        groups: [],
       },
     }
     const text = serializeDocument(document, new Date(0))

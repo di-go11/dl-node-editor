@@ -100,7 +100,9 @@ function lrSchedulerFromJson(json: LrSchedulerJson | undefined): LrSchedulerSett
   return {
     scheduler: variantFromJson(LR_SCHEDULER_TYPES, json.scheduler),
     updateInterval:
-      json.update_interval === 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH' ? 'per_epoch' : 'per_batch',
+      json.update_interval === 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH'
+        ? 'per_epoch'
+        : 'per_batch',
     warmupEpochs: json.warmup_epochs,
   }
 }

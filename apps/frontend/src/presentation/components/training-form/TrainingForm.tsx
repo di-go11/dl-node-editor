@@ -231,7 +231,8 @@ export function TrainingForm({
         messages={issues
           .filter(
             (issue) =>
-              (issue.field === 'lr_scheduler' || issue.field?.startsWith('lr_scheduler.') === true) &&
+              (issue.field === 'lr_scheduler' ||
+                issue.field?.startsWith('lr_scheduler.') === true) &&
               (issue.code === 'training/lr-scheduler-conflict' ||
                 issue.code === 'training/lr-schedule-discontinuous' ||
                 issue.code === 'training/server-rejected'),

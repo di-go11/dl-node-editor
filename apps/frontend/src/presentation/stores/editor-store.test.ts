@@ -101,7 +101,9 @@ describe('removeNodes', () => {
 
   it('消したノードを選択から外す', () => {
     const store = newStore({ ...emptyEditorDocument(), graph: validSegnetGraph() })
-    store.getState().setSelection({ nodeIds: [nodeId('bn1'), nodeId('pool1')], edgeIds: [] })
+    store
+      .getState()
+      .setSelection({ nodeIds: [nodeId('bn1'), nodeId('pool1')], edgeIds: [], groupIds: [] })
     store.getState().removeNodes([nodeId('bn1')])
     expect(store.getState().selection.nodeIds).toEqual(['pool1'])
   })
@@ -187,7 +189,7 @@ describe('renameNode', () => {
     const store = newStore({ ...emptyEditorDocument(), graph: validSegnetGraph() })
     store.getState().moveNode(nodeId('conv1'), { x: 1, y: 2 })
     store.getState().moveNode(nodeId('bn1'), { x: 3, y: 4 })
-    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [] })
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
 
     const result = store.getState().renameNode(nodeId('conv1'), 'enc1')
     expect(result.ok).toBe(true)
@@ -229,7 +231,7 @@ describe('replaceDocument', () => {
     const next = { ...emptyEditorDocument('loaded'), graph: validSegnetGraph() }
     store.getState().replaceDocument(next)
     expect(store.getState().document).toBe(next)
-    expect(store.getState().selection).toEqual({ nodeIds: [], edgeIds: [] })
+    expect(store.getState().selection).toEqual({ nodeIds: [], edgeIds: [], groupIds: [] })
   })
 })
 
@@ -353,7 +355,7 @@ describe('focusNode', () => {
   it('ノードを選択し、中央に表示する要求を出す。処理したら消せる', () => {
     const store = newStore({ ...emptyEditorDocument(), graph: validSegnetGraph() })
     store.getState().focusNode(nodeId('bn1'))
-    expect(store.getState().selection).toEqual({ nodeIds: ['bn1'], edgeIds: [] })
+    expect(store.getState().selection).toEqual({ nodeIds: ['bn1'], edgeIds: [], groupIds: [] })
     expect(store.getState().focusRequest).toEqual({ nodeId: 'bn1' })
     store.getState().clearFocusRequest()
     expect(store.getState().focusRequest).toBeNull()
@@ -379,5 +381,312 @@ describe('文書の入れ替えと実行の状態', () => {
     store.getState().setRunState({ kind: 'running', jobId: 'job-1' })
     store.getState().replaceDocument(emptyEditorDocument('other'))
     expect(store.getState().runState).toEqual({ kind: 'running', jobId: 'job-1' })
+  })
+})
+
+/** segnet のグラフに、conv1 と relu1 の座標を入れた文書 */
+const placedSegnet = (): EditorDocument => ({
+  ...emptyEditorDocument(),
+  graph: validSegnetGraph(),
+  layout: {
+    positions: new Map([
+      ['conv1', { x: 100, y: 10 }],
+      ['relu1', { x: 300, y: 10 }],
+    ]),
+    viewport: null,
+    groups: [],
+  },
+})
+
+describe('グループ', () => {
+  it('groupSelection は選んだノードをグループにまとめ、そのグループを選択する', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({
+      nodeIds: [nodeId('conv1'), nodeId('relu1')],
+      edgeIds: [],
+      groupIds: [],
+    })
+    const id = store.getState().groupSelection()
+
+    const { document, selection } = store.getState()
+    expect(id).toBe('group_1')
+    expect(document.layout.groups).toEqual([
+      { id: 'group_1', title: 'Group', nodeIds: ['conv1', 'relu1'] },
+    ])
+    expect(selection).toEqual({ nodeIds: [], edgeIds: [], groupIds: ['group_1'] })
+    // グループを作っただけでも「未保存」になる
+    expect(isDocumentDirty(store.getState())).toBe(true)
+  })
+
+  it('何も選んでいなければ groupSelection は何もしない', () => {
+    const store = newStore(placedSegnet())
+    expect(store.getState().groupSelection()).toBeNull()
+    expect(store.getState().document.layout.groups).toEqual([])
+  })
+
+  it('グループとノードを選んで groupSelection すると、1 つのグループにまとまる', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().setSelection({
+      nodeIds: [nodeId('bn1')],
+      edgeIds: [],
+      groupIds: ['group_1'],
+    })
+    store.getState().groupSelection()
+    expect(store.getState().document.layout.groups).toEqual([
+      { id: 'group_1', title: 'Group', nodeIds: ['conv1', 'bn1'] },
+    ])
+  })
+
+  it('ungroupSelection は選んだグループを解き、選んだノードをグループから外す', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({
+      nodeIds: [nodeId('conv1'), nodeId('relu1'), nodeId('bn1')],
+      edgeIds: [],
+      groupIds: [],
+    })
+    store.getState().groupSelection()
+    store.getState().setSelection({ nodeIds: [nodeId('bn1')], edgeIds: [], groupIds: [] })
+    store.getState().ungroupSelection()
+    expect(store.getState().document.layout.groups[0]?.nodeIds).toEqual(['conv1', 'relu1'])
+
+    store.getState().setSelection({ nodeIds: [], edgeIds: [], groupIds: ['group_1'] })
+    store.getState().ungroupSelection()
+    expect(store.getState().document.layout.groups).toEqual([])
+    // ノードは消えない
+    expect(store.getState().document.graph.nodes).toHaveLength(6)
+  })
+
+  it('Delete で枠を消しても、中のノードは残る', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().deleteElements([], [], ['group_1'])
+    expect(store.getState().document.layout.groups).toEqual([])
+    expect(store.getState().selection.groupIds).toEqual([])
+    expect(store.getState().document.graph.nodes).toHaveLength(6)
+  })
+
+  it('ノードを消すとグループからも外れ、空になったグループは消える', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().removeNodes([nodeId('conv1')])
+    expect(store.getState().document.layout.groups).toEqual([])
+    expect(store.getState().selection.groupIds).toEqual([])
+  })
+
+  it('ノードの ID を変えると、グループのメンバーの ID も変わる', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().renameNode(nodeId('conv1'), 'stem')
+    expect(store.getState().document.layout.groups[0]?.nodeIds).toEqual(['stem'])
+  })
+
+  it('moveNodes は複数のノードを 1 回で動かす', () => {
+    const store = newStore(placedSegnet())
+    store.getState().moveNodes([
+      { id: nodeId('conv1'), position: { x: 1, y: 2 } },
+      { id: GRAPH_INPUT_NODE, position: { x: 3, y: 4 } },
+    ])
+    const { positions } = store.getState().document.layout
+    expect(positions.get('conv1')).toEqual({ x: 1, y: 2 })
+    expect(positions.get(GRAPH_INPUT_NODE)).toEqual({ x: 3, y: 4 })
+  })
+
+  it('addNodesToGroup / removeNodesFromGroups / setGroupTitle', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().addNodesToGroup('group_1', [nodeId('relu1')])
+    store.getState().setGroupTitle('group_1', 'stem')
+    expect(store.getState().document.layout.groups).toEqual([
+      { id: 'group_1', title: 'stem', nodeIds: ['conv1', 'relu1'] },
+    ])
+    store.getState().removeNodesFromGroups([nodeId('conv1')])
+    expect(store.getState().document.layout.groups[0]?.nodeIds).toEqual(['relu1'])
+  })
+})
+
+describe('duplicateSelection', () => {
+  it('選んだノードを複製して右下にずらして置き、複製だけを選択する', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({
+      nodeIds: [nodeId('conv1'), nodeId('relu1')],
+      edgeIds: [],
+      groupIds: [],
+    })
+    expect(store.getState().duplicateSelection()).toBe(2)
+
+    const { document, selection } = store.getState()
+    expect(document.graph.nodes.map((node) => node.id).slice(-2)).toEqual([
+      'conv2d_1',
+      'activation_1',
+    ])
+    expect(document.layout.positions.get('conv2d_1')).toEqual({ x: 140, y: 50 })
+    expect(document.layout.positions.get('activation_1')).toEqual({ x: 340, y: 50 })
+    expect(selection).toEqual({
+      nodeIds: ['conv2d_1', 'activation_1'],
+      edgeIds: [],
+      groupIds: [],
+    })
+    // 選んだノード同士の接続(conv1 → relu1)は、複製の側にも引かれる
+    const copy = findNode(document.graph, nodeId('activation_1'))
+    expect(copy?.inputs).toEqual([{ port: 'x', source: nodeOutput(nodeId('conv2d_1'), 'y') }])
+  })
+
+  it('Input / Output は複製しない。ほかに選んでいなければ何もしない', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({
+      nodeIds: [GRAPH_INPUT_NODE, GRAPH_OUTPUT_NODE],
+      edgeIds: [],
+      groupIds: [],
+    })
+    const before = store.getState().document
+    expect(store.getState().duplicateSelection()).toBe(0)
+    expect(store.getState().document).toBe(before)
+  })
+
+  it('グループを選んで複製すると、メンバーごと複製して新しいグループにする', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({
+      nodeIds: [nodeId('conv1'), nodeId('relu1')],
+      edgeIds: [],
+      groupIds: [],
+    })
+    store.getState().groupSelection()
+    store.getState().setGroupTitle('group_1', 'stem')
+    store.getState().duplicateSelection()
+
+    const { document, selection } = store.getState()
+    expect(document.layout.groups).toEqual([
+      { id: 'group_1', title: 'stem', nodeIds: ['conv1', 'relu1'] },
+      { id: 'group_2', title: 'stem', nodeIds: ['conv2d_1', 'activation_1'] },
+    ])
+    expect(selection.groupIds).toEqual(['group_2'])
+  })
+
+  it('グループの中のノードだけを複製すると、複製は同じグループに入る', () => {
+    const store = newStore(placedSegnet())
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().duplicateSelection()
+    expect(store.getState().document.layout.groups).toEqual([
+      { id: 'group_1', title: 'Group', nodeIds: ['conv1', 'conv2d_1'] },
+    ])
+  })
+})
+
+describe('取り消し(undo)とやり直し(redo)', () => {
+  /** 時刻を自由に進められるストア(パラメータの入力をまとめる判定のため) */
+  const clockStore = (initialDocument: EditorDocument = placedSegnet()) => {
+    let time = 0
+    const store = createEditorStore({
+      catalog: defaultNodeCatalog,
+      initialDocument,
+      now: () => time,
+    })
+    return { store, advance: (ms: number) => (time += ms) }
+  }
+
+  it('ノードの追加を取り消すと消え、やり直すと戻る', () => {
+    const { store } = clockStore()
+    store.getState().addNode('conv2d', { x: 0, y: 0 })
+    expect(store.getState().undo()).toBe(true)
+    expect(findNode(store.getState().document.graph, nodeId('conv2d_1'))).toBeUndefined()
+    // 消えたノードは選択からも外れる
+    expect(store.getState().selection.nodeIds).toEqual([])
+
+    expect(store.getState().redo()).toBe(true)
+    expect(findNode(store.getState().document.graph, nodeId('conv2d_1'))).toBeDefined()
+  })
+
+  it('取り消せるものがなければ false を返し、何も変えない', () => {
+    const { store } = clockStore()
+    const before = store.getState().document
+    expect(store.getState().undo()).toBe(false)
+    expect(store.getState().redo()).toBe(false)
+    expect(store.getState().document).toBe(before)
+  })
+
+  it('保存した状態まで取り消すと、「未保存」の印が消える', () => {
+    const { store } = clockStore()
+    store.getState().moveNode(nodeId('conv1'), { x: 999, y: 0 })
+    expect(isDocumentDirty(store.getState())).toBe(true)
+    store.getState().undo()
+    expect(isDocumentDirty(store.getState())).toBe(false)
+  })
+
+  it('ドラッグ(beginHistoryBatch 〜 endHistoryBatch)の間の移動は、1 回で取り消せる', () => {
+    const { store } = clockStore()
+    store.getState().beginHistoryBatch()
+    for (let x = 0; x < 5; x++) store.getState().moveNode(nodeId('conv1'), { x, y: 0 })
+    store.getState().endHistoryBatch()
+
+    store.getState().undo()
+    expect(store.getState().document.layout.positions.get('conv1')).toEqual({ x: 100, y: 10 })
+    expect(store.getState().history.past).toEqual([])
+  })
+
+  it('Delete の 1 回(枠・線・ノードをまとめて消す)は、1 回で取り消せる', () => {
+    const { store } = clockStore()
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    store.getState().groupSelection()
+    const before = store.getState().document
+    store
+      .getState()
+      .deleteElements(
+        [nodeId('relu1')],
+        [{ kind: 'input', nodeId: nodeId('bn1'), index: 0 }],
+        ['group_1'],
+      )
+    store.getState().undo()
+    const { document } = store.getState()
+    expect(document.graph).toBe(before.graph)
+    expect(document.layout.groups).toBe(before.layout.groups)
+  })
+
+  it('同じパラメータへの続けての入力はまとめる。時間が空けば別の 1 回にする', () => {
+    const { store, advance } = clockStore()
+    const original = findNode(store.getState().document.graph, nodeId('conv1'))?.spec.params
+    // '128' を 1 文字ずつ入力する
+    for (const value of [1, 12, 128]) {
+      store.getState().updateParams(nodeId('conv1'), { out_channels: value })
+      advance(100)
+    }
+    advance(5000)
+    store.getState().updateParams(nodeId('conv1'), { out_channels: 256 })
+
+    const paramsNow = () =>
+      findNode(store.getState().document.graph, nodeId('conv1'))?.spec.params.out_channels
+    store.getState().undo()
+    expect(paramsNow()).toBe(128)
+    store.getState().undo()
+    expect(paramsNow()).toBe(original?.out_channels)
+  })
+
+  it('表示範囲の変更や選択は、取り消しの対象にしない', () => {
+    const { store } = clockStore()
+    store.getState().setViewport({ x: 1, y: 2, zoom: 1 })
+    store.getState().setSelection({ nodeIds: [nodeId('conv1')], edgeIds: [], groupIds: [] })
+    expect(store.getState().history.past).toEqual([])
+  })
+
+  it('新しく編集すると、やり直しの履歴は捨てる', () => {
+    const { store } = clockStore()
+    store.getState().moveNode(nodeId('conv1'), { x: 1, y: 1 })
+    store.getState().undo()
+    store.getState().moveNode(nodeId('relu1'), { x: 2, y: 2 })
+    expect(store.getState().redo()).toBe(false)
+  })
+
+  it('文書を入れ替えたら(読み込み・新規作成)、履歴を捨てる', () => {
+    const { store } = clockStore()
+    store.getState().moveNode(nodeId('conv1'), { x: 1, y: 1 })
+    store.getState().replaceDocument(emptyEditorDocument('other'))
+    expect(store.getState().undo()).toBe(false)
   })
 })

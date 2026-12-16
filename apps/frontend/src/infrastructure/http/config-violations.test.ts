@@ -16,7 +16,9 @@ import { toRustStartTrainingRequest } from './rust-training-request'
 
 function request(): RustStartTrainingRequest {
   const settings = { ...defaultTrainingSettings(), datasetId: 'dataset-1', device: 'cpu' }
-  const converted = toRustStartTrainingRequest(toStartTrainingRequestJson(validSegnetGraph(), settings))
+  const converted = toRustStartTrainingRequest(
+    toStartTrainingRequestJson(validSegnetGraph(), settings),
+  )
   if (!converted.ok) throw new Error(converted.message)
   return converted.value
 }
@@ -42,16 +44,19 @@ describe('configViolationIssues', () => {
       request(),
     )
     expect(issues).toHaveLength(2)
-    expect(issues?.every((i) => i.severity === 'error' && i.code === 'training/server-rejected')).toBe(
-      true,
-    )
+    expect(
+      issues?.every((i) => i.severity === 'error' && i.code === 'training/server-rejected'),
+    ).toBe(true)
   })
 
   it('ノードの添字をノード ID に直す', () => {
     const req = request()
     const node = req.model_graph.nodes[1]
     const [issue] =
-      configViolationIssues(body({ field: 'model_graph.nodes[1]', message: '形が合いません' }), req) ?? []
+      configViolationIssues(
+        body({ field: 'model_graph.nodes[1]', message: '形が合いません' }),
+        req,
+      ) ?? []
     expect(issue).toMatchObject({ nodeId: node?.id, message: '形が合いません' })
     expect(issue?.port).toBeUndefined()
   })
@@ -107,7 +112,8 @@ describe('configViolationIssues', () => {
 
   it('範囲外の添字(リクエストにないノード)は model_graph にする', () => {
     const [issue] =
-      configViolationIssues(body({ field: 'model_graph.nodes[999]', message: 'x' }), request()) ?? []
+      configViolationIssues(body({ field: 'model_graph.nodes[999]', message: 'x' }), request()) ??
+      []
     expect(issue).toMatchObject({ field: 'model_graph' })
     expect(issue?.nodeId).toBeUndefined()
   })

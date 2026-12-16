@@ -137,10 +137,7 @@ describe('historyToCsv', () => {
 
   it('メトリクスのないエポックは、メトリクスの列を空にする。NaN も空にする', () => {
     const csv = historyToCsv(
-      history([
-        epoch({ epoch: 1 }),
-        epoch({ epoch: 2, metrics: null, trainLoss: Number.NaN }),
-      ]),
+      history([epoch({ epoch: 1 }), epoch({ epoch: 2, metrics: null, trainLoss: Number.NaN })]),
     )
     expect(csv.split('\r\n')[2]).toBe('1,job-1,2,,0.6,0.001,1000,,,,,,')
   })
@@ -149,7 +146,12 @@ describe('historyToCsv', () => {
     const csv = historyToCsv(
       history([
         epoch({
-          metrics: { kind: 'classification', accuracy: 0.75, macroF1: 0.5, perClassAccuracy: [1, 0.5] },
+          metrics: {
+            kind: 'classification',
+            accuracy: 0.75,
+            macroF1: 0.5,
+            perClassAccuracy: [1, 0.5],
+          },
         }),
       ]),
     )

@@ -79,7 +79,7 @@ describe('graphToFlow - ノード', () => {
   it('保存された座標を使い、なければ既定の位置に置く', () => {
     const { nodes } = flowOf(validSegnetGraph(), {
       document: {
-        layout: { positions: new Map([['relu1', { x: 123, y: 45 }]]), viewport: null },
+        layout: { positions: new Map([['relu1', { x: 123, y: 45 }]]), viewport: null, groups: [] },
       },
     })
     const positionOf = (id: string) => nodes.find((node) => node.id === id)?.position
@@ -91,7 +91,7 @@ describe('graphToFlow - ノード', () => {
 
   it('選択状態を写す', () => {
     const { nodes } = flowOf(validSegnetGraph(), {
-      selection: { nodeIds: [nodeId('bn1')], edgeIds: [] },
+      selection: { nodeIds: [nodeId('bn1')], edgeIds: [], groupIds: [] },
     })
     expect(nodes.filter((node) => node.selected).map((node) => node.id)).toEqual(['bn1'])
   })
@@ -194,7 +194,7 @@ describe('graphToFlow - 線', () => {
     const first = flowOf(validSegnetGraph()).edges[0]
     if (first === undefined) throw new Error('線がありません')
     const { edges } = flowOf(validSegnetGraph(), {
-      selection: { nodeIds: [], edgeIds: [first.id] },
+      selection: { nodeIds: [], edgeIds: [first.id], groupIds: [] },
     })
     expect(edges.filter((edge) => edge.selected).map((edge) => edge.id)).toEqual([first.id])
   })

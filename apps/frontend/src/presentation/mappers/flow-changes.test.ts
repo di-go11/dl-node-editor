@@ -44,7 +44,7 @@ describe('interpretNodeChanges', () => {
   })
 
   it('選択の変更を、今の選択に重ねる', () => {
-    const selection = { nodeIds: [nodeId('conv1'), nodeId('bn1')], edgeIds: ['e1'] }
+    const selection = { nodeIds: [nodeId('conv1'), nodeId('bn1')], edgeIds: ['e1'], groupIds: [] }
     const effects = interpretNodeChanges(
       [
         { id: 'bn1', type: 'select', selected: false },
@@ -53,7 +53,11 @@ describe('interpretNodeChanges', () => {
       selection,
     )
     // 線の選択はそのまま残す
-    expect(effects.selection).toEqual({ nodeIds: ['conv1', 'relu1'], edgeIds: ['e1'] })
+    expect(effects.selection).toEqual({
+      nodeIds: ['conv1', 'relu1'],
+      edgeIds: ['e1'],
+      groupIds: [],
+    })
   })
 
   it('選択の変更がなければ selection は null(ストアを無駄に更新しない)', () => {
@@ -71,13 +75,13 @@ describe('interpretNodeChanges', () => {
 
   it('削除の変更は扱わない(onDelete でノードと線をまとめて処理する)', () => {
     const effects = interpretNodeChanges([{ id: 'conv1', type: 'remove' }], EMPTY_SELECTION)
-    expect(effects).toEqual({ moves: [], selection: null, measurements: [] })
+    expect(effects).toEqual({ moves: [], groupMoves: [], selection: null, measurements: [] })
   })
 })
 
 describe('interpretEdgeChanges', () => {
   it('線の選択を、今の選択に重ねる(ノードの選択は残す)', () => {
-    const selection = { nodeIds: [nodeId('conv1')], edgeIds: ['a'] }
+    const selection = { nodeIds: [nodeId('conv1')], edgeIds: ['a'], groupIds: [] }
     expect(
       interpretEdgeChanges(
         [
@@ -86,7 +90,7 @@ describe('interpretEdgeChanges', () => {
         ],
         selection,
       ),
-    ).toEqual({ nodeIds: ['conv1'], edgeIds: ['b'] })
+    ).toEqual({ nodeIds: ['conv1'], edgeIds: ['b'], groupIds: [] })
   })
 
   it('選択の変更がなければ null', () => {
@@ -165,5 +169,23 @@ describe('withMeasurements', () => {
     const result = withMeasurements([a, b], new Map([['a', { width: 10, height: 20 }]]))
     expect(result[0]?.measured).toEqual({ width: 10, height: 20 })
     expect(result[1]).toBe(b)
+  })
+})
+
+describe('interpretNodeChanges - グループの枠', () => {
+  it('枠の移動は groupMoves に、選択は groupIds に読み替える', () => {
+    const effects = interpretNodeChanges(
+      [
+        { id: 'group:group_1', type: 'position', position: { x: 5, y: 6 } },
+        { id: 'group:group_1', type: 'select', selected: true },
+        { id: 'group:group_1', type: 'dimensions', dimensions: { width: 1, height: 1 } },
+      ],
+      EMPTY_SELECTION,
+    )
+    expect(effects.groupMoves).toEqual([{ id: 'group_1', position: { x: 5, y: 6 } }])
+    expect(effects.moves).toEqual([])
+    // 枠の大きさはこちらで決めているので、測った値は使わない
+    expect(effects.measurements).toEqual([])
+    expect(effects.selection).toEqual({ nodeIds: [], edgeIds: [], groupIds: ['group_1'] })
   })
 })

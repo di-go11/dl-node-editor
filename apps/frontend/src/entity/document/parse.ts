@@ -7,6 +7,7 @@ import { issueError } from '../validation/issue'
 
 import type { EditorDocument, Position } from './document'
 import { migrateDocument } from './migrate'
+import { normalizeGroups } from './node-group'
 import type { MigrationOptions } from './migrate'
 import type { DocumentJson } from './schema'
 import { documentJsonSchema } from './schema'
@@ -87,6 +88,13 @@ function toDocument(json: DocumentJson): EditorDocument {
   }
 
   const viewport = json.editor?.viewport
+  const groups = normalizeGroups(
+    (json.editor?.groups ?? []).map((group) => ({
+      id: group.id,
+      title: group.title,
+      nodeIds: group.node_ids,
+    })),
+  )
   return {
     meta: { name: json.meta.name, savedAt: json.meta.saved_at ?? null },
     context: { dataDim: json.context.data_dim, method: json.context.method },
@@ -96,6 +104,7 @@ function toDocument(json: DocumentJson): EditorDocument {
       positions,
       viewport:
         viewport === undefined ? null : { x: viewport.x, y: viewport.y, zoom: viewport.zoom },
+      groups,
     },
     training: json.training === undefined ? null : trainingSettingsFromJson(json.training),
   }

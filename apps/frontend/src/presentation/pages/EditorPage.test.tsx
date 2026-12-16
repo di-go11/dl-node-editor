@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -150,6 +150,7 @@ describe('保存と読込(フェーズ 4 の完了条件)', () => {
       layout: {
         positions: new Map(ids.map((id, index) => [id, { x: index * 100, y: index * 7 }])),
         viewport: { x: 10, y: 20, zoom: 0.8 },
+        groups: [],
       },
     }
   }
@@ -261,5 +262,139 @@ describe('ログのクリック(指示書 4.2)', () => {
     if (link === undefined) throw new Error('conv1 の問題がありません')
     await userEvent.click(link)
     expect(store.getState().selection.nodeIds).toEqual(['conv1'])
+  })
+})
+
+describe('複製とグループ(キー操作と右クリックメニュー)', () => {
+  const selectNodes = (store: ReturnType<typeof renderEditor>['store'], ...ids: string[]) => {
+    act(() => {
+      store.getState().setSelection({ nodeIds: ids.map(nodeId), edgeIds: [], groupIds: [] })
+    })
+  }
+
+  it('Ctrl+D で選んだノードを複製し、キャンバスに描く', async () => {
+    const { store } = renderEditor()
+    selectNodes(store, 'relu1')
+    await userEvent.keyboard('{Control>}d{/Control}')
+    expect(store.getState().document.graph.nodes.map((node) => node.id)).toContain('activation_1')
+    expect(screen.getByTestId('model-node-activation_1')).toBeInTheDocument()
+  })
+
+  it('Ctrl+G でグループにまとめると、枠を描く。Ctrl+Shift+G で解く', async () => {
+    const { store } = renderEditor()
+    selectNodes(store, 'conv1', 'relu1')
+    await userEvent.keyboard('{Control>}g{/Control}')
+    expect(screen.getByTestId('group-node-group_1')).toHaveTextContent('Group')
+
+    await userEvent.keyboard('{Control>}{Shift>}g{/Shift}{/Control}')
+    expect(store.getState().document.layout.groups).toEqual([])
+    expect(screen.queryByTestId('group-node-group_1')).not.toBeInTheDocument()
+  })
+
+  const menu = () => screen.getByRole('menu', { name: '編集メニュー' })
+  const menuItem = (name: string) =>
+    within(menu()).getByRole('menuitem', { name: new RegExp(name) })
+
+  it('ノードを右クリックすると、そのノードを選んでメニューを出す。グループ化を選ぶとまとまる', async () => {
+    const { store } = renderEditor()
+    fireEvent.contextMenu(screen.getByTestId('model-node-conv1'))
+    expect(store.getState().selection.nodeIds).toEqual(['conv1'])
+
+    await userEvent.click(menuItem('グループ化'))
+    expect(store.getState().document.layout.groups).toEqual([
+      { id: 'group_1', title: 'Group', nodeIds: ['conv1'] },
+    ])
+    // 項目を選んだらメニューは閉じる
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('選択の中のノードを右クリックしても、選択はそのまま(まとめてグループにできる)', async () => {
+    const { store } = renderEditor()
+    selectNodes(store, 'conv1', 'relu1')
+    fireEvent.contextMenu(screen.getByTestId('model-node-relu1'))
+    await userEvent.click(menuItem('グループ化'))
+    expect(store.getState().document.layout.groups[0]?.nodeIds).toEqual(['conv1', 'relu1'])
+  })
+
+  it('メニューから複製・削除もできる', async () => {
+    const { store } = renderEditor()
+    fireEvent.contextMenu(screen.getByTestId('model-node-relu1'))
+    await userEvent.click(menuItem('複製'))
+    expect(store.getState().document.graph.nodes.map((node) => node.id)).toContain('activation_1')
+
+    fireEvent.contextMenu(screen.getByTestId('model-node-activation_1'))
+    await userEvent.click(menuItem('削除'))
+    await waitFor(() => {
+      expect(store.getState().document.graph.nodes.map((node) => node.id)).not.toContain(
+        'activation_1',
+      )
+    })
+  })
+
+  it('何も選んでいないときに何もない所を右クリックすると、項目は選べない。Esc で閉じる', () => {
+    renderEditor()
+    const pane = document.querySelector('.react-flow__pane')
+    if (pane === null) throw new Error('キャンバスがありません')
+    fireEvent.contextMenu(pane)
+    for (const name of ['複製', 'グループ化', 'グループ解除', '削除']) {
+      expect(menuItem(name)).toBeDisabled()
+    }
+    fireEvent.keyDown(menu(), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('Input / Output だけを選んでいるときは、複製も削除もできない', () => {
+    renderEditor()
+    fireEvent.contextMenu(screen.getByTestId(`model-node-${GRAPH_INPUT_NODE}`))
+    expect(menuItem('複製')).toBeDisabled()
+    expect(menuItem('削除')).toBeDisabled()
+  })
+
+  it('グループの題名は、ダブルクリックして書き換えられる', async () => {
+    const { store } = renderEditor()
+    selectNodes(store, 'conv1')
+    await userEvent.keyboard('{Control>}g{/Control}')
+    // userEvent.dblClick は mousedown も送り、jsdom では React Flow(d3-drag)のドラッグ処理が失敗する
+    fireEvent.doubleClick(screen.getByText('Group'))
+    const input = screen.getByRole('textbox', { name: 'グループの題名' })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'encoder{Enter}')
+    expect(store.getState().document.layout.groups[0]?.title).toBe('encoder')
+  })
+
+  it('文字の入力中は Ctrl+D を横取りしない', async () => {
+    const { store } = renderEditor()
+    selectNodes(store, 'conv1')
+    await userEvent.click(screen.getByLabelText('ID'))
+    await userEvent.keyboard('{Control>}d{/Control}')
+    expect(store.getState().document.graph.nodes).toHaveLength(6)
+  })
+})
+
+describe('取り消し(Ctrl+Z)とやり直し', () => {
+  it('Ctrl+Z で直前の編集を取り消し、Ctrl+Shift+Z でやり直す', async () => {
+    const { store } = renderEditor()
+    act(() => {
+      store.getState().setSelection({ nodeIds: [nodeId('relu1')], edgeIds: [], groupIds: [] })
+    })
+    await userEvent.keyboard('{Control>}d{/Control}')
+    expect(screen.getByTestId('model-node-activation_1')).toBeInTheDocument()
+
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(screen.queryByTestId('model-node-activation_1')).not.toBeInTheDocument()
+
+    await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    expect(screen.getByTestId('model-node-activation_1')).toBeInTheDocument()
+  })
+
+  it('入力欄の中の Ctrl+Z は、ブラウザの文字の取り消しのまま(編集は取り消さない)', async () => {
+    const { store } = renderEditor()
+    act(() => {
+      store.getState().setSelection({ nodeIds: [nodeId('relu1')], edgeIds: [], groupIds: [] })
+    })
+    await userEvent.keyboard('{Control>}d{/Control}')
+    await userEvent.click(screen.getByLabelText('ID'))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(store.getState().document.graph.nodes.map((node) => node.id)).toContain('activation_1')
   })
 })
