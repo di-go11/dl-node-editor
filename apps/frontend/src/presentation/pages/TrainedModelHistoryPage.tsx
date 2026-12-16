@@ -12,7 +12,11 @@ import {
   historyToCsv,
   perClassColumnsOf,
 } from '../../entity/trained-model/history'
-import { hasMetrics, metricsChartTitle, perClassValuesOf } from '../../entity/training/metric-points'
+import {
+  hasMetrics,
+  metricsChartTitle,
+  perClassValuesOf,
+} from '../../entity/training/metric-points'
 import { hasLearningRate, TRAINING_STATUS_LABELS } from '../../entity/training/progress'
 import { useDependencies } from '../app/dependencies'
 import {
@@ -71,7 +75,10 @@ function HistoryLoader({ modelId }: { readonly modelId: string }) {
       setState(
         result.ok
           ? { status: 'ready', history: result.value }
-          : { status: 'error', message: `学習の記録を読み込めませんでした: ${result.error.message}` },
+          : {
+              status: 'error',
+              message: `学習の記録を読み込めませんでした: ${result.error.message}`,
+            },
       )
     })
     return () => {
@@ -190,11 +197,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
   }
 
   /** グラフの上に置く「SVG で保存」「PNG で保存」 */
-  const saveButtons = (
-    ref: RefObject<HTMLDivElement | null>,
-    kind: string,
-    title: string,
-  ) => (
+  const saveButtons = (ref: RefObject<HTMLDivElement | null>, kind: string, title: string) => (
     <span className={styles.saveButtons}>
       <button type="button" onClick={() => void saveChart(ref.current, kind, title, 'svg')}>
         SVG で保存
@@ -294,85 +297,90 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
             <section aria-label="メトリクス">
               <h2>メトリクス</h2>
               <p className={styles.muted}>
-                全エポックを記録順に並べています。クラスごとの {perClass.label} は右に並びます(横にスクロールできます)。
+                全エポックを記録順に並べています。クラスごとの {perClass.label}{' '}
+                は右に並びます(横にスクロールできます)。
               </p>
               {/* この表(と CSV にだけあるクラスごとの値の全列)を保存する。グラフの「SVG で保存」と同じく、対象の上に置く */}
               <button
                 type="button"
-                onClick={() => downloadText(`${baseName}_metrics.csv`, 'text/csv', historyToCsv(history))}
+                onClick={() =>
+                  downloadText(`${baseName}_metrics.csv`, 'text/csv', historyToCsv(history))
+                }
               >
                 CSV で保存
               </button>
               {/* クラスが多いと(VOC は 21 クラス)表が画面より広くなるので、表だけを横にスクロールさせる */}
               <div style={{ overflowX: 'auto' }}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col" className={styles.number}>
-                      回
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      epoch
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      train_loss
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      val_loss
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      learning_rate
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      mIoU / accuracy
-                    </th>
-                    <th scope="col" className={styles.number}>
-                      pixel_acc / macro_f1
-                    </th>
-                    {classIndexes.map((index) => (
-                      <th key={index} scope="col" className={styles.number}>
-                        {perClass.label}
-                        <br />
-                        クラス {index}
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th scope="col" className={styles.number}>
+                        回
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.epochs.map((epoch) => {
-                    const metrics = epoch.metrics
-                    const main =
-                      metrics === null
-                        ? null
-                        : metrics.kind === 'segmentation'
-                          ? metrics.miou
-                          : metrics.accuracy
-                    const sub =
-                      metrics === null
-                        ? null
-                        : metrics.kind === 'segmentation'
-                          ? metrics.pixelAcc
-                          : metrics.macroF1
-                    return (
-                      <tr key={`${epoch.jobId}:${epoch.epoch}`}>
-                        <td className={styles.number}>{runNumber.get(epoch.jobId) ?? '—'}</td>
-                        <td className={styles.number}>{epoch.epoch}</td>
-                        <td className={styles.number}>{formatValue(epoch.trainLoss)}</td>
-                        <td className={styles.number}>{formatValue(epoch.valLoss)}</td>
-                        <td className={styles.number}>{formatLearningRate(epoch.learningRate)}</td>
-                        <td className={styles.number}>{formatValue(main)}</td>
-                        <td className={styles.number}>{formatValue(sub)}</td>
-                        {classIndexes.map((index) => (
-                          // 記録していないクラス(NaN・列が足りない)は「—」
-                          <td key={index} className={styles.number}>
-                            {formatValue(perClassValuesOf(metrics)[index] ?? null)}
+                      <th scope="col" className={styles.number}>
+                        epoch
+                      </th>
+                      <th scope="col" className={styles.number}>
+                        train_loss
+                      </th>
+                      <th scope="col" className={styles.number}>
+                        val_loss
+                      </th>
+                      <th scope="col" className={styles.number}>
+                        learning_rate
+                      </th>
+                      <th scope="col" className={styles.number}>
+                        mIoU / accuracy
+                      </th>
+                      <th scope="col" className={styles.number}>
+                        pixel_acc / macro_f1
+                      </th>
+                      {classIndexes.map((index) => (
+                        <th key={index} scope="col" className={styles.number}>
+                          {perClass.label}
+                          <br />
+                          クラス {index}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.epochs.map((epoch) => {
+                      const metrics = epoch.metrics
+                      const main =
+                        metrics === null
+                          ? null
+                          : metrics.kind === 'segmentation'
+                            ? metrics.miou
+                            : metrics.accuracy
+                      const sub =
+                        metrics === null
+                          ? null
+                          : metrics.kind === 'segmentation'
+                            ? metrics.pixelAcc
+                            : metrics.macroF1
+                      return (
+                        <tr key={`${epoch.jobId}:${epoch.epoch}`}>
+                          <td className={styles.number}>{runNumber.get(epoch.jobId) ?? '—'}</td>
+                          <td className={styles.number}>{epoch.epoch}</td>
+                          <td className={styles.number}>{formatValue(epoch.trainLoss)}</td>
+                          <td className={styles.number}>{formatValue(epoch.valLoss)}</td>
+                          <td className={styles.number}>
+                            {formatLearningRate(epoch.learningRate)}
                           </td>
-                        ))}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+                          <td className={styles.number}>{formatValue(main)}</td>
+                          <td className={styles.number}>{formatValue(sub)}</td>
+                          {classIndexes.map((index) => (
+                            // 記録していないクラス(NaN・列が足りない)は「—」
+                            <td key={index} className={styles.number}>
+                              {formatValue(perClassValuesOf(metrics)[index] ?? null)}
+                            </td>
+                          ))}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
             </section>
           </>

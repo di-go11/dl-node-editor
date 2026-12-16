@@ -4,11 +4,7 @@ import type { ProgressProblem } from '../../application/ports/training-api'
 import { finishRun } from '../../application/run-state/run-state'
 import type { MetricPoint } from '../../entity/training/metric-points'
 import { appendMetricPoint } from '../../entity/training/metric-points'
-import type {
-  LearningRatePoint,
-  LossPoint,
-  TrainingProgress,
-} from '../../entity/training/progress'
+import type { LearningRatePoint, LossPoint, TrainingProgress } from '../../entity/training/progress'
 import {
   appendLearningRatePoint,
   appendLossPoint,

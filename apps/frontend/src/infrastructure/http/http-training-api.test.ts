@@ -111,12 +111,12 @@ describe('createHttpTrainingApi', () => {
     const result = await createHttpTrainingApi(client()).start(validSegnetGraph(), settings)
     expect(result).toMatchObject({ ok: false, error: { kind: 'http', status: 422 } })
     if (result.ok) return
-    expect(
-      result.error.issues?.map((i) => [i.code, i.field ?? null, i.paramName ?? null]),
-    ).toEqual([
-      ['training/server-rejected', `optimizer.${settings.optimizer.kind}.learning_rate`, null],
-      ['training/server-rejected', null, 'stride'],
-    ])
+    expect(result.error.issues?.map((i) => [i.code, i.field ?? null, i.paramName ?? null])).toEqual(
+      [
+        ['training/server-rejected', `optimizer.${settings.optimizer.kind}.learning_rate`, null],
+        ['training/server-rejected', null, 'stride'],
+      ],
+    )
   })
 })
 

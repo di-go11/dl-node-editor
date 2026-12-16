@@ -43,7 +43,11 @@ function expectedRoundTrip(): unknown {
   return Object.fromEntries(
     Object.entries(example).flatMap(([key, value]): [string, unknown][] => {
       if (key === 'dataset_path') return [['dataset_id', '']]
-      if (key === 'seed') return [['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON], [key, value]]
+      if (key === 'seed')
+        return [
+          ['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON],
+          [key, value],
+        ]
       return [[key, value]]
     }),
   )

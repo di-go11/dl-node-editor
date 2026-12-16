@@ -86,10 +86,13 @@ function appendLegend(svg: SVGSVGElement, source: SVGSVGElement, container: HTML
 
 /** var(--name) / var(--name, 既定値) をページの値に置き換える */
 function resolveCssVariables(value: string, style: CSSStyleDeclaration): string {
-  return value.replace(/var\((--[\w-]+)(?:\s*,\s*([^)]+))?\)/g, (_, name: string, fallback?: string) => {
-    const resolved = style.getPropertyValue(name).trim()
-    return resolved !== '' ? resolved : (fallback?.trim() ?? '')
-  })
+  return value.replace(
+    /var\((--[\w-]+)(?:\s*,\s*([^)]+))?\)/g,
+    (_, name: string, fallback?: string) => {
+      const resolved = style.getPropertyValue(name).trim()
+      return resolved !== '' ? resolved : (fallback?.trim() ?? '')
+    },
+  )
 }
 
 /**
@@ -139,7 +142,10 @@ export function chartSvgOf(container: HTMLElement, title: string): string | null
   const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   rect.setAttribute('width', '100%')
   rect.setAttribute('height', '100%')
-  rect.setAttribute('fill', background === '' || background === 'rgba(0, 0, 0, 0)' ? '#ffffff' : background)
+  rect.setAttribute(
+    'fill',
+    background === '' || background === 'rgba(0, 0, 0, 0)' ? '#ffffff' : background,
+  )
   svg.insertBefore(rect, svg.firstChild)
 
   const titleElement = document.createElementNS('http://www.w3.org/2000/svg', 'title')
