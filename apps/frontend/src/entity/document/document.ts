@@ -4,6 +4,8 @@ import type { ModelGraph } from '../model-graph/model-graph'
 import { emptyModelGraph } from '../model-graph/model-graph'
 import type { TrainingSettings } from '../training/training-settings'
 
+import type { NodeGroup } from './node-group'
+
 /**
  * エディタの文書 - 保存ファイル 1 つぶんの内容(指示書 7 章)。
  *
@@ -46,6 +48,11 @@ export type EditorLayout = {
   readonly positions: ReadonlyMap<string, Position>
   /** null なら保存されていない。表示側が全体が収まる範囲を自分で決める */
   readonly viewport: Viewport | null
+  /**
+   * ノードのグループ(node-group.ts)。並び順は枠の重なり順(後ろのものほど手前)。
+   * 枠の位置と大きさは持たず、表示側がメンバーの座標から計算する。
+   */
+  readonly groups: readonly NodeGroup[]
 }
 
 export type DocumentMeta = {
@@ -72,7 +79,7 @@ export function emptyEditorDocument(name = 'untitled'): EditorDocument {
     meta: { name, savedAt: null },
     context: DEFAULT_EDITOR_CONTEXT,
     graph: emptyModelGraph(),
-    layout: { positions: new Map(), viewport: null },
+    layout: { positions: new Map(), viewport: null, groups: [] },
     training: null,
   }
 }

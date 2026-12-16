@@ -12,7 +12,7 @@ import { emptyEditorDocument } from './document'
 const documentOf = (graph: ModelGraph, positions = new Map()): EditorDocument => ({
   ...emptyEditorDocument(),
   graph,
-  layout: { positions, viewport: null },
+  layout: { positions, viewport: null, groups: [] },
 })
 
 const columnOf = (document: EditorDocument, id: string): number | undefined => {

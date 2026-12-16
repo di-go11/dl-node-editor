@@ -7,6 +7,7 @@ import type { InputPortDef, OutputPortDef } from '../../../entity/node-catalog/n
 import type { ModelFlowNode } from '../../mappers/graph-to-flow'
 
 import styles from './Canvas.module.css'
+import { MULTI_SELECT_TARGET_CLASS } from './multi-select'
 
 /**
  * キャンバス上のノード 1 つ(React Flow のカスタムノード)。
@@ -51,6 +52,7 @@ function outputPortTitle(port: OutputPortDef): string {
 
 function ModelNodeComponent({ id, data, selected }: NodeProps<ModelFlowNode>) {
   const classNames = [
+    MULTI_SELECT_TARGET_CLASS,
     styles.node,
     selected ? styles.selected : undefined,
     data.unavailable ? styles.unavailable : undefined,
