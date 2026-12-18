@@ -8,6 +8,7 @@ import { issueError, issueWarning, sortIssuesBySeverity, toValidationResult } fr
 import type { TrainingValidationInput, TrainingValidationRule } from './validate-training'
 import {
   validateDevice,
+  validateFloatPrecision,
   validateLoss,
   validateLossTask,
   validateOptimizer,
@@ -97,6 +98,7 @@ const RESUME_RULES: readonly TrainingValidationRule[] = [
   validateLoss,
   validateTrainingNumbers,
   validateDevice,
+  validateFloatPrecision,
   validateLossTask,
 ]
 

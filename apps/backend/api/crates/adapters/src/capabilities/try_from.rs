@@ -22,6 +22,7 @@ impl TryFrom<pb::DeviceInfo> for Device {
         let device_type = pb::DeviceType::try_from(value.device_type)
             .map_err(|_| ConversionError::UnknownDeviceType(value.device_type))?;
         Ok(Device {
+            bf16_supported: value.bf16_supported,
             name: value.device_name,
             index: value.device_index,
             device_type: device_type.try_into()?,
@@ -74,6 +75,7 @@ mod deviceinfo_to_device_tests {
     use super::*;
     fn device_info(device_type: i32) -> pb::DeviceInfo {
         pb::DeviceInfo {
+            bf16_supported: true,
             device_name: "NVIDIA RTX 4070 super".to_string(),
             device_index: 1,
             device_type,
@@ -90,6 +92,7 @@ mod deviceinfo_to_device_tests {
         test_try_from(
             device_info(pb::DeviceType::Cuda as i32),
             Ok(Device {
+                bf16_supported: true,
                 name: "NVIDIA RTX 4070 super".to_string(),
                 index: 1,
                 device_type: DeviceType::Cuda,
@@ -118,6 +121,7 @@ mod capabilities_response_to_capabilities_tests {
 
     fn device_info(device_type: pb::DeviceType, index: u32) -> pb::DeviceInfo {
         pb::DeviceInfo {
+            bf16_supported: device_type == pb::DeviceType::Cuda, // 一覧のうち CUDA だけ対応にする
             device_name: "test-device".to_string(),
             device_index: index,
             device_type: device_type as i32,
@@ -139,11 +143,13 @@ mod capabilities_response_to_capabilities_tests {
             caps.devices(),
             &[
                 Device {
+                    bf16_supported: false,
                     name: "test-device".to_string(),
                     index: 0,
                     device_type: DeviceType::Cpu,
                 },
                 Device {
+                    bf16_supported: true,
                     name: "test-device".to_string(),
                     index: 0,
                     device_type: DeviceType::Cuda,
@@ -161,6 +167,7 @@ mod capabilities_response_to_capabilities_tests {
             devices: vec![
                 device_info(pb::DeviceType::Cpu, 0),
                 pb::DeviceInfo {
+                    bf16_supported: false,
                     device_name: "broken".to_string(),
                     device_index: 0,
                     device_type: 99,

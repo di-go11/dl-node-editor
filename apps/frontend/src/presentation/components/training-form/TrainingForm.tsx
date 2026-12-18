@@ -8,6 +8,7 @@ import {
   IMAGE_TASK_TYPES,
 } from '../../../entity/training/data-spec'
 import type { ImageTaskKind } from '../../../entity/training/data-spec'
+import { FLOAT_PRECISIONS, isFloatPrecision } from '../../../entity/training/float-precision'
 import type { LossInput, LossKind } from '../../../entity/training/loss'
 import { LOSS_TYPES } from '../../../entity/training/loss'
 import { OPTIMIZER_TYPES } from '../../../entity/training/optimizer'
@@ -47,6 +48,11 @@ export type TrainingFormProps = {
   readonly issues: readonly Issue[]
   /** 選べるデバイス。capabilities を取得できていなければ null(自由に入力させる) */
   readonly deviceIds: readonly string[] | null
+  /**
+   * bf16 を使えるデバイス(capabilities の bf16Supported)。選んだデバイスが含まれなければ bf16 を選べなくする。
+   * capabilities を取得できていなければ null(選べるようにし、学習の開始前に C++ が確かめる)
+   */
+  readonly bf16Devices?: readonly string[] | null
   /** データセットの選択肢(useDatasets の結果)。新規学習でだけ使う(再開ではデータセットを変えられない) */
   readonly datasets?: UseDatasets
   /** 学習再開のフォームにする(省略すれば新規学習) */
@@ -137,10 +143,12 @@ export function TrainingForm({
   onChange,
   issues,
   deviceIds,
+  bf16Devices = null,
   datasets,
   resume,
 }: TrainingFormProps) {
   const deviceId = useId()
+  const precisionId = useId()
   const seedId = useId()
   const task = settings.dataSpec.task.kind
   const resuming = resume !== undefined
@@ -151,6 +159,13 @@ export function TrainingForm({
     deviceIds === null || settings.device === '' || deviceIds.includes(settings.device)
       ? deviceIds
       : [...deviceIds, settings.device]
+
+  // bf16 を選べるか。一覧がなければ選べるようにする(学習の開始前に C++ が確かめる)
+  const bf16Usable = bf16Devices === null || bf16Devices.includes(settings.device)
+  const bf16UnusableReason =
+    settings.device === ''
+      ? 'デバイスを選ぶと、bf16 を選べるかが分かります。'
+      : `デバイス ${settings.device} は bf16 に対応していないため、bf16 は選べません(CPU と、compute capability 8.0 未満の GPU)。`
 
   return (
     <div className={styles.form}>
@@ -208,6 +223,37 @@ export function TrainingForm({
             </select>
           )}
           {messagesFor(issues, 'device').map((message) => (
+            <p key={message} className={styles.error}>
+              {message}
+            </p>
+          ))}
+        </div>
+        {/* 計算精度は再開でも変えてよい(重みと optimizer の状態は fp32 で保存されるため) */}
+        <div className={styles.field}>
+          <label htmlFor={precisionId} className={styles.label}>
+            計算精度
+            <span className={styles.name}>float_precision</span>
+          </label>
+          <select
+            id={precisionId}
+            className={styles.select}
+            value={settings.floatPrecision}
+            onChange={(event) => {
+              const floatPrecision = event.target.value
+              if (isFloatPrecision(floatPrecision)) onChange((s) => ({ ...s, floatPrecision }))
+            }}
+          >
+            <option value="fp32">{FLOAT_PRECISIONS.fp32.label}</option>
+            {/* 選んだまま使えないデバイスに変えたときは、選択を残して検証で知らせる(黙って fp32 に戻さない) */}
+            <option value="bf16" disabled={!bf16Usable && settings.floatPrecision !== 'bf16'}>
+              {FLOAT_PRECISIONS.bf16.label}
+            </option>
+          </select>
+          <p className={styles.hint}>{FLOAT_PRECISIONS[settings.floatPrecision].description}</p>
+          {!bf16Usable && settings.floatPrecision === 'fp32' && (
+            <p className={styles.hint}>{bf16UnusableReason}</p>
+          )}
+          {messagesFor(issues, 'float_precision').map((message) => (
             <p key={message} className={styles.error}>
               {message}
             </p>

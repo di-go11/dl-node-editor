@@ -38,8 +38,8 @@ type Schemas = components['schemas']
 /** モックが返す既定のデバイス一覧(CPU と GPU 1 枚) */
 export const MOCK_CAPABILITIES: Schemas['CapabilitiesResponse'] = {
   devices: [
-    { id: 'cpu', name: 'cpu' },
-    { id: 'cuda:0', name: 'cuda:0' },
+    { id: 'cpu', name: 'cpu', bf16_supported: false },
+    { id: 'cuda:0', name: 'cuda:0', bf16_supported: true },
   ],
 }
 
@@ -450,6 +450,8 @@ export function createHandlers(options: MockOptions = {}) {
           update_interval: 'per_batch',
           warmup_epochs: 0,
         },
+        // 本物と同じく、保存済みの設定には必ず返す(学習開始で省略されていれば fp32)
+        float_precision: config.float_precision ?? 'fp32',
       }
       return HttpResponse.json(response)
     }),
@@ -463,7 +465,13 @@ export function createHandlers(options: MockOptions = {}) {
       const response: Schemas['ModelHistory'] = {
         model_id: params.modelId,
         model_name: model.config.model_name,
-        runs: [{ job_id: jobId, ...model.lastRun }],
+        runs: [
+          {
+            job_id: jobId,
+            ...model.lastRun,
+            float_precision: model.config.float_precision ?? 'fp32',
+          },
+        ],
         epochs: Array.from({ length: model.completedEpochs }, (_, i) => {
           const process = mockProcess(i + 1, 'running')
           return {

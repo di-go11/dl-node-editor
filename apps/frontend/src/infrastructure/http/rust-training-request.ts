@@ -6,6 +6,7 @@ import {
   trainingSettingsToJson,
 } from '../../entity/training/proto-json/convert'
 import type {
+  FloatPrecisionJson,
   LrSchedulerJson,
   StartTrainingRequestJson,
   VariantJson,
@@ -192,6 +193,8 @@ export const rustStartTrainingRequestSchema = z.object({
   seed: nonNegativeInteger.nullable().optional(),
   // 契約では省略できる(省略 = none)。画面からは常に送る。保存済みの設定の応答には必ずある
   lr_scheduler: rustLrSchedulerSchema.optional(),
+  // 契約では省略できる(省略 = fp32)。画面からは常に送る。保存済みの設定の応答には必ずある
+  float_precision: z.enum(['fp32', 'bf16']).optional(),
 })
 
 export type RustNodeSpec = z.infer<typeof rustNodeSpecSchema>
@@ -225,6 +228,11 @@ function toRustLrScheduler(json: LrSchedulerJson): Record<string, unknown> {
         : 'per_batch',
     warmup_epochs: json.warmup_epochs,
   }
+}
+
+/** proto-json の計算精度(FLOAT_PRECISION_BF16)を、Rust の形(bf16)にする */
+function toRustFloatPrecision(json: FloatPrecisionJson): 'fp32' | 'bf16' {
+  return json === 'FLOAT_PRECISION_BF16' ? 'bf16' : 'fp32'
 }
 
 /** スキーマを通す前の、層の種類とパラメータの変換(enum の名前も短くする) */
@@ -282,6 +290,9 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
     ...(json.lr_scheduler === undefined
       ? {}
       : { lr_scheduler: toRustLrScheduler(json.lr_scheduler) }),
+    ...(json.float_precision === undefined
+      ? {}
+      : { float_precision: toRustFloatPrecision(json.float_precision) }),
   })
   if (parsed.success) return { ok: true, value: parsed.data }
   const first = parsed.error.issues[0]
@@ -304,6 +315,7 @@ export const rustResumeTrainingRequestSchema = rustStartTrainingRequestSchema.pi
   batch: true,
   device: true,
   save_last_every: true,
+  float_precision: true,
 })
 
 export type RustResumeTrainingRequest = z.infer<typeof rustResumeTrainingRequestSchema>
@@ -324,6 +336,10 @@ export function toRustResumeTrainingRequest(
     batch: json.batch,
     device: json.device,
     save_last_every: json.save_last_every,
+    // trainingSettingsToJson は常に書くので、ここでは省かれない
+    ...(json.float_precision === undefined
+      ? {}
+      : { float_precision: toRustFloatPrecision(json.float_precision) }),
   })
   if (parsed.success) return { ok: true, value: parsed.data }
   const first = parsed.error.issues[0]
@@ -395,6 +411,13 @@ export function fromRustModelConfig(json: RustModelConfig): RustConfigConversion
     ...(json.lr_scheduler === undefined
       ? {}
       : { lr_scheduler: fromRustLrScheduler(json.lr_scheduler) }),
+    // 古いサーバーの応答には項目がない。省けば fp32 として読む
+    ...(json.float_precision === undefined
+      ? {}
+      : {
+          float_precision:
+            json.float_precision === 'bf16' ? 'FLOAT_PRECISION_BF16' : 'FLOAT_PRECISION_FP32',
+        }),
   })
   if (parsed.success) return { ok: true, value: trainingSettingsFromJson(parsed.data) }
   const first = parsed.error.issues[0]

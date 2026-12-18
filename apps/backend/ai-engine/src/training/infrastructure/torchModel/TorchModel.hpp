@@ -2,6 +2,7 @@
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 
 #include <memory>
 #include <vector>
@@ -18,7 +19,7 @@ class ValidatedModelGraph;
 class TorchModel : public IModel
 {
 public:
-    TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder, const ComputeDevice &device);
+    TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder, const ComputeDevice &device, const FloatPrecision &precision);
 
     at::Tensor forward(const at::Tensor &input) override;
 
@@ -49,4 +50,5 @@ private:
     std::vector<std::vector<InputSource>> _inputs; // 層の forward に渡す順(nodePortsOf の入力ポートの順)
     std::vector<std::size_t> _order;               // 実行順(トポロジカル順)
     InputSource _output;                           // モデルの出力が指す、ノードと出力ポート
+    FloatPrecision _precision;
 };

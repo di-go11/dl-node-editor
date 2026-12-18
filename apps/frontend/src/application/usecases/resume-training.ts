@@ -25,6 +25,8 @@ export type ResumeTrainingInput = {
   readonly completedEpochs: number
   /** capabilities API で得たデバイスの一覧。まだ取得できていなければ undefined */
   readonly availableDevices?: readonly string[]
+  /** そのうち bf16 を使えるデバイスの一覧。まだ取得できていなければ undefined */
+  readonly bf16Devices?: readonly string[]
 }
 
 export type ResumeTrainingResult =
@@ -40,6 +42,7 @@ export async function resumeTraining(
     settings: input.settings,
     completedEpochs: input.completedEpochs,
     ...(input.availableDevices === undefined ? {} : { availableDevices: input.availableDevices }),
+    ...(input.bf16Devices === undefined ? {} : { bf16Devices: input.bf16Devices }),
   })
   if (!validation.ok) return { ok: false, reason: 'invalid', issues: validation.issues }
 

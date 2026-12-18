@@ -37,8 +37,22 @@ const history = (epochs: readonly HistoryEpoch[]): TrainingHistory => ({
   modelId: 'model-1',
   modelName: 'seg',
   runs: [
-    { jobId: 'job-1', status: 'completed', failureReason: null, startedAt: 't1', finishedAt: 't2' },
-    { jobId: 'job-2', status: 'running', failureReason: null, startedAt: 't3', finishedAt: null },
+    {
+      jobId: 'job-1',
+      status: 'completed',
+      failureReason: null,
+      startedAt: 't1',
+      finishedAt: 't2',
+      floatPrecision: 'fp32',
+    },
+    {
+      jobId: 'job-2',
+      status: 'running',
+      failureReason: null,
+      startedAt: 't3',
+      finishedAt: null,
+      floatPrecision: 'bf16',
+    },
   ],
   epochs,
 })

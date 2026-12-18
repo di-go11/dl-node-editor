@@ -1,6 +1,7 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
 #include "checkpoint/entities/ModelId.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 #include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
 #include "training/entities/utils/Overloaded.hpp"
 
@@ -406,6 +407,20 @@ namespace
         return result;
     }
 
+    // デバイスとの組み合わせ(bf16 は対応 GPU のみ)は、学習開始前に TrainingJob で確かめる。
+    FloatPrecision toFloatPrecision(training::v1::FloatPrecision precision)
+    {
+        switch (precision)
+        {
+        case training::v1::FLOAT_PRECISION_FP32:
+            return FloatPrecision::FP32;
+        case training::v1::FLOAT_PRECISION_BF16:
+            return FloatPrecision::BF16;
+        default:
+            invalid("float_precision: unknown value");
+        }
+    }
+
     LossConfig toLoss(const training::v1::LossConfig &loss)
     {
         switch (loss.config_case())
@@ -569,6 +584,7 @@ StartTrainingCommand toStartTrainingCommand(const training::v1::StartTrainingReq
     command.batchSize = request.batch();
     command.saveLastEvery = request.save_last_every();
     command.lrScheduler = toLrScheduler(request.lr_scheduler());
+    command.floatPrecision = toFloatPrecision(request.float_precision());
 
     if (request.dataset_path().empty())
     {

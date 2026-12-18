@@ -2,6 +2,7 @@
 
 #include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
 #include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 
 #include <memory>
 
@@ -18,5 +19,5 @@ class IModelFactory
 public:
     virtual ~IModelFactory() = default;
 
-    virtual std::shared_ptr<IModel> create(const ValidatedModelGraph &graph,const ComputeDevice &device) = 0;
+    virtual std::shared_ptr<IModel> create(const ValidatedModelGraph &graph, const ComputeDevice &device, const FloatPrecision &precision) = 0;
 };

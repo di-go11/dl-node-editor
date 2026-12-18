@@ -8,6 +8,7 @@
 #include "training/entities/domain-objects/ModelGraph/NodePorts.hpp"
 #include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
 #include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torchFunc/precision/AutocastGuard.hpp"
 
 #include <torch/torch.h>
 
@@ -33,8 +34,8 @@ namespace
     }
 } // namespace
 
-TorchModel::TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder, const ComputeDevice &device)
-    : _device(device), _order(graph.getOrder())
+TorchModel::TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder, const ComputeDevice &device, const FloatPrecision &precision)
+    : _device(device), _order(graph.getOrder()), _precision(precision)
 {
     const ModelGraph &g = graph.getGraph();
 
@@ -89,6 +90,7 @@ TorchModel::TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder,
 
 at::Tensor TorchModel::forward(const at::Tensor &input)
 {
+    AutocastGuard autocast(_precision == FloatPrecision::BF16);
     const at::Tensor graphInput = input.to(training::infrastructure::torchFunc::deviceToTorch(_device));
 
     // results[i] = ノード i の出力(出力ポートの順)。後続のノードがここから引く。
@@ -105,7 +107,7 @@ at::Tensor TorchModel::forward(const at::Tensor &input)
         results[i] = _layers[i]->forward(inputs);
     }
 
-    return results[_output.node][_output.port];
+    return results[_output.node][_output.port].to(at::kFloat); // bf16の出力をfp32に戻して返す
 }
 
 at::Tensor TorchModel::trainStep(at::Tensor &input, at::Tensor &target, ILoss &loss, IOptimizer &optimizer)

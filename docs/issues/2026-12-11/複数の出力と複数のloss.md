@@ -184,7 +184,7 @@ std::vector<LossTerm> losses;
 | `training/sql/sql_recorder.rs` / `sql_model_reader.rs` | 新しいテーブルに読み書きする |
 | `openapi` | `loss` を `losses` の配列に。モデルの履歴(`model_history`)で返す設定も同じく |
 
-#### DB(migration `0007_training_loss_terms.sql`)
+#### DB(migration `0009_training_loss_terms.sql`)
 
 ```sql
 CREATE TABLE training_config_losses (

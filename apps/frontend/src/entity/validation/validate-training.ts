@@ -49,6 +49,12 @@ export type TrainingValidationInput = {
    * 書式だけを確かめる。
    */
   readonly availableDevices?: readonly string[]
+  /**
+   * bf16 を使えるデバイス名の一覧(capabilities の bf16Supported が true のもの。例 ['cuda:0'])。
+   * 判定は C++ が行い、ここではその結果を見るだけにする。まだ取得できていなければ undefined にし、
+   * そのときは確かめない(学習の開始前に C++ が確かめる)
+   */
+  readonly bf16Devices?: readonly string[]
 }
 
 export type TrainingValidationRule = (input: TrainingValidationInput) => readonly Issue[]
@@ -190,6 +196,29 @@ export const validateDevice: TrainingValidationRule = ({ settings, availableDevi
       'training/invalid-format',
       `デバイスは cpu / cuda / cuda:0 のような形で指定してください(${settings.device})。`,
       { field: 'device' },
+    ),
+  ]
+}
+
+/**
+ * float_precision: bf16 は、bf16 を使えるデバイスでだけ選べる。
+ *
+ * 一覧(bf16Devices)がまだなければ確かめない。デバイスが未選択なら validateDevice が知らせるので、
+ * ここでは重ねて報告しない。
+ */
+export const validateFloatPrecision: TrainingValidationRule = ({ settings, bf16Devices }) => {
+  if (settings.floatPrecision !== 'bf16') return []
+  if (bf16Devices === undefined || settings.device.trim() === '') return []
+  if (bf16Devices.includes(settings.device)) return []
+  const hint =
+    bf16Devices.length > 0
+      ? `bf16 を使えるのは次のデバイスです: ${bf16Devices.join(' / ')}`
+      : 'このサーバーには bf16 を使えるデバイスがありません'
+  return [
+    issueError(
+      'training/precision-unsupported',
+      `デバイス ${settings.device} は bf16 に対応していません。fp32 にするか、デバイスを変えてください(${hint})。`,
+      { field: 'float_precision' },
     ),
   ]
 }
@@ -355,6 +384,7 @@ export const TRAINING_RULES: readonly TrainingValidationRule[] = [
   validateTrainingNumbers,
   validateDataset,
   validateDevice,
+  validateFloatPrecision,
   validateDataSpec,
   validateTaskAvailability,
   validateLossTask,

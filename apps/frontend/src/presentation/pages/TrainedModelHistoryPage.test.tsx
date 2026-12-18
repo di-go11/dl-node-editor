@@ -38,6 +38,7 @@ function renderHistory(epochs: readonly HistoryEpoch[]) {
         failureReason: null,
         startedAt: 't1',
         finishedAt: 't2',
+        floatPrecision: 'bf16',
       },
     ],
     epochs,
@@ -57,6 +58,15 @@ function renderHistory(epochs: readonly HistoryEpoch[]) {
     </DependenciesContext>,
   )
 }
+
+describe('学習の回', () => {
+  it('run ごとの計算精度を表に出す(再開で変えられるため)', async () => {
+    renderHistory([])
+    const header = await screen.findByRole('columnheader', { name: '計算精度' })
+    expect(header).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'bf16' })).toBeInTheDocument()
+  })
+})
 
 describe('mIoU とクラスごとの IoU の推移', () => {
   it('segmentation の記録では、グラフの見出しと SVG で保存のボタンを出す', async () => {

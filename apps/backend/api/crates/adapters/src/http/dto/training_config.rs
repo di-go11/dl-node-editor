@@ -3,7 +3,7 @@ use entities::training::config::Loss as LossConfig;
 use entities::training::config::Optimizer as OptimizerConfig;
 use entities::training::config::TrainingConfig;
 use entities::training::config::{
-    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
+    FloatPrecision, LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
 };
 use entities::training::JobId;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,9 @@ pub struct TrainingConfigDto {
     pub save_last_every: u32,
     // 任意。省略したら none(スケジューラなし。学習率は optimizer の値のまま。古いクライアントもそのまま動く)
     pub lr_scheduler: Option<LearningRateSchedulerDto>,
+    // 任意。省略したら fp32(bf16 を足す前と同じ動作。古いクライアントもそのまま動く)
+    #[serde(default)]
+    pub float_precision: FloatPrecisionDto,
 }
 
 // Dto->ユースケースの入力。dataset_id が空ならエラー(ハンドラが 422 にする)
@@ -51,6 +54,7 @@ impl TryFrom<TrainingConfigDto> for StartTrainingConfig {
             lr_scheduler: value
                 .lr_scheduler
                 .map_or_else(LearningRateScheduler::none, Into::into),
+            float_precision: value.float_precision.into(),
         })
     }
 }
@@ -71,6 +75,7 @@ pub struct SavedTrainingConfigDto {
     pub save_last_every: u32,
     // 再開では変えられない(保存した設定で再開する)。画面に表示するために返す
     pub lr_scheduler: LearningRateSchedulerDto,
+    pub float_precision: FloatPrecisionDto,
 }
 
 // entity->Dto(dataset_path はここで落とす)
@@ -88,6 +93,7 @@ impl From<TrainingConfig> for SavedTrainingConfigDto {
             data_spec: value.data_spec.into(),
             save_last_every: value.save_last_every,
             lr_scheduler: value.lr_scheduler.into(),
+            float_precision: value.float_precision.into(),
         }
     }
 }
@@ -113,6 +119,9 @@ pub struct ResumeTrainingConfigDto {
     pub optimizer: OptimizerConfigDto,
     pub loss: LossConfigDto,
     pub save_last_every: u32,
+    // 任意。省略したら fp32。再開で変えてよい(重みと optimizer の状態は fp32 で保存されるため)
+    #[serde(default)]
+    pub float_precision: FloatPrecisionDto,
 }
 
 impl From<ResumeTrainingConfigDto> for ResumeTrainingConfig {
@@ -124,6 +133,7 @@ impl From<ResumeTrainingConfigDto> for ResumeTrainingConfig {
             optimizer: value.optimizer.into(),
             loss: value.loss.into(),
             save_last_every: value.save_last_every,
+            float_precision: value.float_precision.into(),
         }
     }
 }
@@ -319,6 +329,33 @@ pub enum LearningRateUpdateIntervalDto {
     PerEpoch,
 }
 
+// 順伝播の計算精度。JSON は "fp32" / "bf16"
+#[derive(Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FloatPrecisionDto {
+    #[default]
+    Fp32,
+    Bf16,
+}
+
+impl From<FloatPrecisionDto> for FloatPrecision {
+    fn from(value: FloatPrecisionDto) -> Self {
+        match value {
+            FloatPrecisionDto::Fp32 => FloatPrecision::Fp32,
+            FloatPrecisionDto::Bf16 => FloatPrecision::Bf16,
+        }
+    }
+}
+
+impl From<FloatPrecision> for FloatPrecisionDto {
+    fn from(value: FloatPrecision) -> Self {
+        match value {
+            FloatPrecision::Fp32 => FloatPrecisionDto::Fp32,
+            FloatPrecision::Bf16 => FloatPrecisionDto::Bf16,
+        }
+    }
+}
+
 impl From<LearningRateSchedulerDto> for LearningRateScheduler {
     fn from(value: LearningRateSchedulerDto) -> Self {
         LearningRateScheduler {
@@ -381,6 +418,7 @@ mod tests {
     fn gen_saved_config() -> TrainingConfig {
         TrainingConfig {
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
+            float_precision: FloatPrecision::Bf16,
             model_name: "test_model".to_string(),
             model_graph: ModelGraph {
                 nodes: vec![],
@@ -468,7 +506,8 @@ mod tests {
                     "image_annotation_config": { "type": "pascal_voc", "include_difficult": false }
                 },
                 "save_last_every": 1,
-                "lr_scheduler": { "type": "none", "update_interval": "per_batch", "warmup_epochs": 0 }
+                "lr_scheduler": { "type": "none", "update_interval": "per_batch", "warmup_epochs": 0 },
+                "float_precision": "bf16"
             })
         );
     }
@@ -480,6 +519,33 @@ mod tests {
         let dto: TrainingConfigDto = serde_json::from_value(json).unwrap();
         let config = StartTrainingConfig::try_from(dto).unwrap();
         assert_eq!(config.lr_scheduler, LearningRateScheduler::none());
+    }
+
+    // float_precision を省略したリクエスト(古いクライアント)は fp32 になる
+    #[test]
+    fn start_request_without_float_precision_is_fp32() {
+        let json = gen_start_request(serde_json::json!({ "dataset_id": "dataset-1" }));
+        let dto: TrainingConfigDto = serde_json::from_value(json).unwrap();
+        let config = StartTrainingConfig::try_from(dto).unwrap();
+        assert_eq!(config.float_precision, FloatPrecision::Fp32);
+    }
+
+    #[test]
+    fn start_request_with_bf16_is_bf16() {
+        let json = gen_start_request(
+            serde_json::json!({ "dataset_id": "dataset-1", "float_precision": "bf16" }),
+        );
+        let dto: TrainingConfigDto = serde_json::from_value(json).unwrap();
+        let config = StartTrainingConfig::try_from(dto).unwrap();
+        assert_eq!(config.float_precision, FloatPrecision::Bf16);
+    }
+
+    #[test]
+    fn unknown_float_precision_is_rejected() {
+        let json = gen_start_request(
+            serde_json::json!({ "dataset_id": "dataset-1", "float_precision": "fp16" }),
+        );
+        assert!(serde_json::from_value::<TrainingConfigDto>(json).is_err());
     }
 
     // 種類ごとのパラメータは "type" と同じ階層に並ぶ
@@ -543,7 +609,8 @@ mod tests {
             "dataset_path": "/etc",
             "optimizer": { "type": "adam", "learning_rate": 0.001, "weight_decay": 0.0, "beta1": 0.9, "beta2": 0.999, "eps": 1e-8 },
             "loss": { "type": "dice" },
-            "save_last_every": 5
+            "save_last_every": 5,
+            "float_precision": "bf16"
         });
 
         let dto: ResumeTrainingConfigDto = serde_json::from_value(json).unwrap();
@@ -563,6 +630,7 @@ mod tests {
                 },
                 loss: LossConfig::Dice,
                 save_last_every: 5,
+                float_precision: FloatPrecision::Bf16,
             }
         );
     }

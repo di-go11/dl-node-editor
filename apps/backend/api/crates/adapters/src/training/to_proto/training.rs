@@ -2,7 +2,8 @@ use crate::pb::training::v1::{self as training_pb};
 
 use entities::training::config::TrainingConfig;
 use entities::training::config::{
-    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss, Optimizer,
+    FloatPrecision, LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
+    Loss, Optimizer,
 };
 use entities::training::JobId;
 
@@ -40,6 +41,18 @@ impl From<&TrainingConfig> for training_pb::StartTrainingRequest {
             resume: false,
             // 再開でも保存した設定をそのまま送る(送らないと再開後が none になり、学習率が optimizer の値に跳ね上がる)
             lr_scheduler: Some((&value.lr_scheduler).into()),
+            // 再開でも今回の要求の精度を送る(再開で精度を変えてよい)
+            float_precision: training_pb::FloatPrecision::from(value.float_precision) as i32,
+        }
+    }
+}
+
+// 計算精度のドメインを proto に変換する
+impl From<FloatPrecision> for training_pb::FloatPrecision {
+    fn from(value: FloatPrecision) -> Self {
+        match value {
+            FloatPrecision::Fp32 => training_pb::FloatPrecision::Fp32,
+            FloatPrecision::Bf16 => training_pb::FloatPrecision::Bf16,
         }
     }
 }

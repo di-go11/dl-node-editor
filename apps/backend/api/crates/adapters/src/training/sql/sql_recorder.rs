@@ -4,7 +4,7 @@ use chrono::Utc;
 use entities::model::ModelGraph;
 use entities::model::ModelId;
 use entities::training::config::{
-    DataSpec, ImageAnnotationConfig, ImageTaskSpec, LearningRateSchedulerConfig,
+    DataSpec, FloatPrecision, ImageAnnotationConfig, ImageTaskSpec, LearningRateSchedulerConfig,
     LearningRateUpdateInterval, Loss, Optimizer, TrainingConfig,
 };
 use entities::training::JobId;
@@ -145,10 +145,14 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
             LearningRateUpdateInterval::PerBatch => "per_batch",
             LearningRateUpdateInterval::PerEpoch => "per_epoch",
         };
+        let float_precision = match config.float_precision {
+            FloatPrecision::Fp32 => "fp32",
+            FloatPrecision::Bf16 => "bf16",
+        };
 
         // training_configはtraining_runsを外部キーで参照するため、後にinsertする
         sqlx::query(
-            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs,float_precision)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(config.epoch)
@@ -189,6 +193,8 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(lr_gamma)
         .bind(lr_update_interval)
         .bind(scheduler.warmup_epochs)
+        // 計算精度(0007)
+        .bind(float_precision)
         .execute(&mut *connect)
         .await
         .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;

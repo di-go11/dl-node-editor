@@ -215,13 +215,14 @@ describe('createHttpTrainedModelApi', () => {
 })
 
 describe('toRustResumeTrainingRequest', () => {
-  it('固定項目(model_name・data_spec・seed・データセット)を含めない', () => {
+  it('固定項目(model_name・data_spec・seed・データセット)を含めない(計算精度は含める)', () => {
     const result = toRustResumeTrainingRequest({ ...settingsNamed('x'), seed: 42 })
     if (!result.ok) throw new Error(result.message)
     expect(Object.keys(result.value).sort()).toEqual([
       'batch',
       'device',
       'epoch',
+      'float_precision',
       'loss',
       'optimizer',
       'save_last_every',

@@ -50,6 +50,7 @@ mod tests {
 
     fn device(device_type: DeviceType, index: u32) -> Device {
         Device {
+            bf16_supported: false,
             name: "test-device".to_string(),
             index,
             device_type,

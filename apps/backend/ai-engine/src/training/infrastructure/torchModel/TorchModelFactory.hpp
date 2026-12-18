@@ -2,6 +2,7 @@
 
 #include "training/adapters/interfaces/IModelFactory.hpp"
 #include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
+#include "training/entities/domain-objects/FloatPrecision.hpp"
 
 #include <memory>
 
@@ -10,7 +11,7 @@
 class TorchModelFactory : public IModelFactory
 {
 public:
-    std::shared_ptr<IModel> create(const ValidatedModelGraph &graph, const ComputeDevice &device) override;
+    std::shared_ptr<IModel> create(const ValidatedModelGraph &graph, const ComputeDevice &device, const FloatPrecision &precision) override;
 
 private:
     TorchLayerBuilder _builder;

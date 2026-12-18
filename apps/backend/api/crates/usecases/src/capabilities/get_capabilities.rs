@@ -35,6 +35,7 @@ mod tests {
 
     fn cpu_only() -> Capabilities {
         Capabilities::new(vec![Device {
+            bf16_supported: false,
             name: "cpu".to_string(),
             index: 0,
             device_type: DeviceType::Cpu,

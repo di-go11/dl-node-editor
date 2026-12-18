@@ -495,7 +495,7 @@ components:
 
     DeviceInfo:
       type: object
-      required: [id, name]
+      required: [id, name, bf16_supported]
       properties:
         id:
           type: string
@@ -503,6 +503,11 @@ components:
         name:
           type: string
           description: 表示用の名前。製品名とは限らない(例 cuda:0)
+        bf16_supported:
+          type: boolean
+          description: |
+            float_precision に bf16 を選べるか。CPU は false、CUDA は compute capability 8.0 以上(Ampere 以降)なら true。
+            false のデバイスで bf16 を選んで学習を始めると、学習の開始前に失敗する
 
     CapabilitiesResponse:
       type: object
@@ -1156,6 +1161,18 @@ components:
           description: 乱数シード。0 も有効な値である。固定しない場合はキーごと省略する
         lr_scheduler:
           $ref: "#/components/schemas/LearningRateScheduler"
+        float_precision:
+          $ref: "#/components/schemas/FloatPrecision"
+
+    FloatPrecision:
+      description: |
+        順伝播の計算精度。学習開始・再開のリクエストでは省略でき、省略すると fp32。
+        保存済みの設定の応答(ModelTrainingConfig)と学習の記録(RunRecord)では必ず返す。再開で変えてよい。
+        - fp32: すべて fp32 で計算する
+        - bf16: 順伝播を bf16 の混合精度(autocast)で行う。中間出力のメモリがおよそ半分になり、多くの場合速くなる。
+          結果は fp32 とわずかに変わる。/capabilities の bf16_supported が true のデバイスでのみ使える
+      type: string
+      enum: [fp32, bf16]
 
     # ------------------------------------------------------------
     # 学習率スケジューラ
@@ -1353,7 +1370,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TrainingStatusResponse"
         - type: object
-          required: [job_id, started_at, finished_at]
+          required: [job_id, started_at, finished_at, float_precision]
           properties:
             job_id:
               type: string
@@ -1364,6 +1381,9 @@ components:
             finished_at:
               type: [string, "null"]
               description: 学習が終わった日時(UTC)。学習中、または終了を記録できていなければ null
+            float_precision:
+              $ref: "#/components/schemas/FloatPrecision"
+              description: この run の計算精度(再開で変えられるので run ごとに返す)
 
     EpochRecord:
       type: object
@@ -1420,7 +1440,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TrainingConfigBase"
         - type: object
-          required: [model_id, lr_scheduler]
+          required: [model_id, lr_scheduler, float_precision]
           properties:
             model_id:
               type: string
@@ -1463,6 +1483,9 @@ components:
           format: int32
           minimum: 0
           description: checkpoint を保存する間隔(エポック)。0 なら毎エポック
+        float_precision:
+          $ref: "#/components/schemas/FloatPrecision"
+          description: 省略すると fp32。前回と違う精度で再開してよい(重みと optimizer の状態は fp32 で保存される)
 
     # ------------------------------------------------------------
     # データセット

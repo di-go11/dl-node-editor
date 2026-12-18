@@ -12,6 +12,11 @@ export type DeviceInfo = {
   /** 同じ種類のデバイスの通し番号。cuda:0 の 0 */
   readonly index: number
   readonly type: DeviceType
+  /**
+   * bf16 の計算ができるか。判定は C++ が行う(CPU は false、CUDA は compute capability 8.0 以上)。
+   * false のデバイスでは、学習設定の計算精度に bf16 を選べなくする
+   */
+  readonly bf16Supported: boolean
 }
 
 export type Capabilities = {
@@ -52,4 +57,15 @@ export function primaryDevice(capabilities: Capabilities): DeviceInfo | null {
     capabilities.devices.find((device) => device.type === 'cpu') ??
     null
   )
+}
+
+/**
+ * bf16 を使えるデバイスの device の文字列の一覧(selectableDeviceIds のうち bf16Supported のもの)。
+ * 計算精度に bf16 を選べるかの判定と、その検証(validateFloatPrecision)に使う。
+ */
+export function bf16DeviceIds(capabilities: Capabilities): readonly string[] {
+  return capabilities.devices
+    .filter((device) => device.bf16Supported)
+    .map(deviceIdOf)
+    .filter((id): id is string => id !== null)
 }

@@ -21,6 +21,8 @@ impl From<Capabilities> for CapabilitiesDto {
 pub struct DeviceDto {
     pub id: String,
     pub name: String,
+    // bf16 の計算ができるか。フロントはこれを見て、非対応のデバイスでは bf16 を選べなくする
+    pub bf16_supported: bool,
 }
 
 impl From<&Device> for DeviceDto {
@@ -32,6 +34,7 @@ impl From<&Device> for DeviceDto {
         DeviceDto {
             id,
             name: device.name.clone(),
+            bf16_supported: device.bf16_supported,
         }
     }
 }

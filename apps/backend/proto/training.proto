@@ -150,6 +150,7 @@ message StartTrainingRequest {
     string model_id = 13; // モデル保存用のモデルid
     bool resume = 14; // 再開するかしないか
     LearningRateSchedulerConfig lr_scheduler = 15;
+    FloatPrecision float_precision = 16;
 }
 
 message StartTrainingResponse {
@@ -230,4 +231,10 @@ message GraphViolation {
 
 message ValidateModelGraphResponse {
     repeated GraphViolation violations = 1; // 空なら問題なし
+}
+
+// 順伝播の計算精度
+enum FloatPrecision {
+    FLOAT_PRECISION_FP32 = 0; // 既定
+    FLOAT_PRECISION_BF16 = 1; // 順伝播を bf16 の autocast で行う。CUDA の bf16 対応 GPU のみ
 }

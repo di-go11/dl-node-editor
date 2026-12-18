@@ -57,7 +57,10 @@ function issueLocationText(issue: Issue): string {
   return issue.field === undefined ? '' : `${issue.field}: `
 }
 
-export function useTrainingRun(availableDevices: readonly string[] | undefined): TrainingRun {
+export function useTrainingRun(
+  availableDevices: readonly string[] | undefined,
+  bf16Devices: readonly string[] | undefined,
+): TrainingRun {
   const store = useEditorStoreApi()
   const { trainingApi } = useDependencies()
   const navigate = useNavigate()
@@ -85,11 +88,12 @@ export function useTrainingRun(availableDevices: readonly string[] | undefined):
         catalog: before.catalog,
         settings: checkTarget.training,
         ...(availableDevices === undefined ? {} : { availableDevices }),
+        ...(bf16Devices === undefined ? {} : { bf16Devices }),
       },
     )
     const after = store.getState()
     after.setRunState(finishCheck(after.runState, checkTarget, result))
-  }, [store, trainingApi, availableDevices])
+  }, [store, trainingApi, availableDevices, bf16Devices])
 
   const start = useCallback(async () => {
     const before = store.getState()
