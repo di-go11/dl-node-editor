@@ -1,3 +1,4 @@
+import type { GroupId } from '../../entity/document/node-group'
 import type { EditorConnection } from '../../entity/graph-editing/endpoint'
 
 /**
@@ -29,4 +30,21 @@ export function edgeIdsOf(connections: readonly EditorConnection[]): readonly st
     seen.set(key, occurrence + 1)
     return edgeIdOf(connection, occurrence)
   })
+}
+
+/**
+ * グループの枠(React Flow の Node)の ID。
+ *
+ * 枠はモデルのノードと同じ Node の並びに入るので、ノード ID と衝突しない形にする。
+ * ノード ID とグループ ID は英数字と - _ だけなので、':' を含む ID はノードにはなりえない。
+ */
+const GROUP_FLOW_ID_PREFIX = 'group:'
+
+export function groupFlowId(groupId: GroupId): string {
+  return `${GROUP_FLOW_ID_PREFIX}${groupId}`
+}
+
+/** グループの枠の ID ならグループ ID を、そうでなければ null を返す */
+export function parseGroupFlowId(flowId: string): GroupId | null {
+  return flowId.startsWith(GROUP_FLOW_ID_PREFIX) ? flowId.slice(GROUP_FLOW_ID_PREFIX.length) : null
 }

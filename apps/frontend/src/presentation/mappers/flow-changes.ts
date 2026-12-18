@@ -1,5 +1,6 @@
 import type { Connection, Dimensions, EdgeChange, NodeChange, XYPosition } from '@xyflow/react'
 
+import type { GroupId } from '../../entity/document/node-group'
 import type {
   EditorNodeId,
   SourceEndpoint,
@@ -14,7 +15,8 @@ import {
 import { parseNodeId } from '../../entity/model-graph/node-id'
 import type { EditorSelection } from '../stores/editor-store'
 
-import type { ModelFlowNode } from './graph-to-flow'
+import { parseGroupFlowId } from './flow-ids'
+import type { CanvasFlowNode, ModelFlowNode } from './graph-to-flow'
 
 /**
  * React Flow → ドメイン の向きの変換(graph-to-flow.ts の逆向き)。
@@ -34,6 +36,11 @@ import type { ModelFlowNode } from './graph-to-flow'
 export type NodeChangeEffects = {
   /** ドメインに書き込む座標の変更 */
   readonly moves: readonly { readonly id: EditorNodeId; readonly position: XYPosition }[]
+  /**
+   * グループの枠の移動(新しい左上の座標)。枠の座標は文書に持たないので、
+   * メンバーの移動に読み替えてから書き込む(group-to-flow.ts の expandGroupMoves)
+   */
+  readonly groupMoves: readonly { readonly id: GroupId; readonly position: XYPosition }[]
   /** 選択の変更。変更がなければ null */
   readonly selection: EditorSelection | null
   /** React Flow が測ったノードの大きさ。表示だけの情報なので、ストアには入れない */
@@ -60,14 +67,27 @@ function applySelectChanges<T extends string>(
 }
 
 export function interpretNodeChanges(
-  changes: readonly NodeChange<ModelFlowNode>[],
+  changes: readonly NodeChange<CanvasFlowNode>[],
   selection: EditorSelection,
 ): NodeChangeEffects {
   const moves: { id: EditorNodeId; position: XYPosition }[] = []
+  const groupMoves: { id: GroupId; position: XYPosition }[] = []
   const selects: { id: EditorNodeId; selected: boolean }[] = []
+  const groupSelects: { id: GroupId; selected: boolean }[] = []
   const measurements: { id: string; dimensions: Dimensions }[] = []
 
   for (const change of changes) {
+    // グループの枠。移動と選択だけを扱う(大きさはこちらで決めているので、測った値は使わない)
+    const groupId = change.type === 'add' ? null : parseGroupFlowId(change.id)
+    if (groupId !== null) {
+      if (change.type === 'position' && change.position !== undefined) {
+        groupMoves.push({ id: groupId, position: change.position })
+      } else if (change.type === 'select') {
+        groupSelects.push({ id: groupId, selected: change.selected })
+      }
+      continue
+    }
+
     switch (change.type) {
       case 'position': {
         const id = toEditorNodeId(change.id)
@@ -95,10 +115,15 @@ export function interpretNodeChanges(
 
   return {
     moves,
+    groupMoves,
     selection:
-      selects.length === 0
+      selects.length === 0 && groupSelects.length === 0
         ? null
-        : { ...selection, nodeIds: applySelectChanges(selection.nodeIds, selects) },
+        : {
+            ...selection,
+            nodeIds: applySelectChanges(selection.nodeIds, selects),
+            groupIds: applySelectChanges(selection.groupIds, groupSelects),
+          },
     measurements,
   }
 }

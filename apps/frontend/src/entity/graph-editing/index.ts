@@ -1,4 +1,5 @@
 export * from './connect'
 export * from './create-node'
+export * from './duplicate'
 export * from './endpoint'
 export * from './rename'

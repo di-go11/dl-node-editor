@@ -4,7 +4,7 @@ import { trainingSettingsToJson } from '../training/proto-json/convert'
 import type { EditorDocument } from './document'
 import { DOCUMENT_FORMAT } from './document'
 import { CURRENT_DOCUMENT_VERSION } from './migrate'
-import type { DocumentJson, PositionJson } from './schema'
+import type { DocumentJson, GroupJson, PositionJson } from './schema'
 
 /**
  * 保存ファイルの書き出し:EditorDocument → JSON 表記(最新の版)。
@@ -20,13 +20,24 @@ export function buildDocumentJson(document: EditorDocument, savedAt: Date): Docu
   )
 
   const viewport = document.layout.viewport
+  const groups: GroupJson[] = document.layout.groups.map((group) => ({
+    id: group.id,
+    title: group.title,
+    node_ids: [...group.nodeIds],
+  }))
+  // グループがなければキーごと省く(グループを使わない人の保存ファイルを増やさない)
+  const editor: DocumentJson['editor'] = {
+    positions,
+    ...(viewport === null ? {} : { viewport: { ...viewport } }),
+    ...(groups.length === 0 ? {} : { groups }),
+  }
   const json: DocumentJson = {
     format: DOCUMENT_FORMAT,
     version: CURRENT_DOCUMENT_VERSION,
     meta: { name: document.meta.name, saved_at: savedAt.toISOString() },
     context: { data_dim: document.context.dataDim, method: document.context.method },
     model: { model_graph: toProtoJson(document.graph) },
-    editor: viewport === null ? { positions } : { positions, viewport: { ...viewport } },
+    editor,
   }
 
   // 学習設定が未設定なら、キーごと省く(指示書 7.2)

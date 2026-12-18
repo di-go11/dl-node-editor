@@ -40,6 +40,7 @@ function renderPanel(selection?: EditorSelection, graph: ModelGraph = validSegne
 const select = (...ids: string[]): EditorSelection => ({
   nodeIds: ids.map((id) => (id === GRAPH_OUTPUT_NODE ? GRAPH_OUTPUT_NODE : nodeId(id))),
   edgeIds: [],
+  groupIds: [],
 })
 
 describe('PropertyPanel - 何も選んでいないとき', () => {

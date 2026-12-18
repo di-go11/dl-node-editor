@@ -51,7 +51,12 @@ function isUpdateInterval(value: string): value is LrUpdateInterval {
   return (LR_UPDATE_INTERVALS as readonly string[]).includes(value)
 }
 
-export function LrSchedulerField({ value, onChange, messages, readOnly = false }: LrSchedulerFieldProps) {
+export function LrSchedulerField({
+  value,
+  onChange,
+  messages,
+  readOnly = false,
+}: LrSchedulerFieldProps) {
   const intervalId = useId()
 
   if (readOnly) {
@@ -86,7 +91,8 @@ export function LrSchedulerField({ value, onChange, messages, readOnly = false }
           value={value.updateInterval}
           onChange={(event) => {
             const next = event.target.value
-            if (isUpdateInterval(next)) onChange((current) => ({ ...current, updateInterval: next }))
+            if (isUpdateInterval(next))
+              onChange((current) => ({ ...current, updateInterval: next }))
           }}
         >
           {LR_UPDATE_INTERVALS.map((interval) => (
@@ -129,7 +135,8 @@ export function LrSchedulerField({ value, onChange, messages, readOnly = false }
       hint={
         <>
           <p className={styles.hint}>
-            基準の学習率は optimizer の学習率です。進捗の画面で、エポックごとの学習率をグラフで確かめられます。
+            基準の学習率は optimizer
+            の学習率です。進捗の画面で、エポックごとの学習率をグラフで確かめられます。
           </p>
           {extraFields}
         </>

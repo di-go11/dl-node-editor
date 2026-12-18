@@ -223,7 +223,9 @@ function toRustLrScheduler(json: LrSchedulerJson): Record<string, unknown> {
   return {
     ...tagged(json.scheduler),
     update_interval:
-      json.update_interval === 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH' ? 'per_epoch' : 'per_batch',
+      json.update_interval === 'LEARNING_RATE_UPDATE_INTERVAL_PER_EPOCH'
+        ? 'per_epoch'
+        : 'per_batch',
     warmup_epochs: json.warmup_epochs,
   }
 }
@@ -285,7 +287,9 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
     save_last_every: json.save_last_every,
     // 固定しないときは、キーごと省く
     ...(json.seed === undefined ? {} : { seed: json.seed.value }),
-    ...(json.lr_scheduler === undefined ? {} : { lr_scheduler: toRustLrScheduler(json.lr_scheduler) }),
+    ...(json.lr_scheduler === undefined
+      ? {}
+      : { lr_scheduler: toRustLrScheduler(json.lr_scheduler) }),
     ...(json.float_precision === undefined
       ? {}
       : { float_precision: toRustFloatPrecision(json.float_precision) }),

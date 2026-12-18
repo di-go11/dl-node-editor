@@ -179,7 +179,9 @@ export function historyToCsv(history: TrainingHistory): string {
           ...range(segClasses).map((i) => `iou_class_${i}`),
         ]
       : []),
-    ...(hasCls ? ['accuracy', 'macro_f1', ...range(clsClasses).map((i) => `accuracy_class_${i}`)] : []),
+    ...(hasCls
+      ? ['accuracy', 'macro_f1', ...range(clsClasses).map((i) => `accuracy_class_${i}`)]
+      : []),
   ]
 
   const rows = history.epochs.map((epoch) => {

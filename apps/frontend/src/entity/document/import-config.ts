@@ -47,7 +47,7 @@ export function documentFromTrainingConfig(raw: unknown): ParseDocumentResult {
       // 設定ファイルは条件を持たない。今あるノードはすべて 2D / CNN 用なので既定値にする
       context: DEFAULT_EDITOR_CONTEXT,
       graph,
-      layout: { positions: new Map(), viewport: null },
+      layout: { positions: new Map(), viewport: null, groups: [] },
       training: settings,
     },
   }

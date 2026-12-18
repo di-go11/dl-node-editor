@@ -1,6 +1,11 @@
 import type { Edge, Node } from '@xyflow/react'
 
 import type { EditorDocument, Position } from '../../entity/document/document'
+import {
+  DEFAULT_GRAPH_IO_POSITIONS,
+  editorNodePositions,
+  fallbackPosition,
+} from '../../entity/document/node-position'
 import type { EditorConnection, EditorNodeId } from '../../entity/graph-editing/endpoint'
 import {
   GRAPH_INPUT_NODE,
@@ -21,6 +26,7 @@ import { resolveOutputKind } from '../../entity/validation/port-kind-resolution'
 import type { EditorSelection } from '../stores/editor-store'
 
 import { edgeIdsOf } from './flow-ids'
+import type { GroupFlowNode } from './group-to-flow'
 
 /**
  * ドメイン(EditorDocument)→ React Flow(Node[] / Edge[])の変換。
@@ -61,6 +67,9 @@ export type ModelNodeData = {
 
 export type ModelFlowNode = Node<ModelNodeData, typeof MODEL_NODE_TYPE>
 
+/** キャンバスに描くノードの全種類(モデルのノードと、グループの枠) */
+export type CanvasFlowNode = ModelFlowNode | GroupFlowNode
+
 export type ConnectionEdgeData = {
   /** この線を外すときに使う、ModelGraph の中の位置 */
   readonly ref: ConnectionRef
@@ -83,19 +92,8 @@ export type FlowElements = {
   readonly edges: readonly ConnectionFlowEdge[]
 }
 
-/** 座標が保存されていない Input / Output の置き場所 */
-export const DEFAULT_GRAPH_IO_POSITIONS: Readonly<Record<string, Position>> = {
-  [GRAPH_INPUT_NODE]: { x: 0, y: 0 },
-  [GRAPH_OUTPUT_NODE]: { x: 900, y: 0 },
-}
-
-/**
- * 座標が保存されていないノードの仮の置き場所。
- * 重ならないよう、並び順に少しずつずらす。きちんとした自動配置はフェーズ 4 で作る。
- */
-export function fallbackPosition(index: number): Position {
-  return { x: 200 + index * 40, y: 160 + index * 40 }
-}
+// 座標の既定値は、編集操作(複製など)と共有するためエンティティ層に置いている
+export { DEFAULT_GRAPH_IO_POSITIONS, fallbackPosition }
 
 type IssueSummary = { readonly severity: Severity; readonly count: number }
 
@@ -146,6 +144,9 @@ function toFlowNode(
     position,
     data,
     selected,
+    // 選んだノードを手前に出す。React Flow の elevateNodesOnSelect は、選んだグループの枠まで
+    // メンバーより手前に出してしまうので切っており、代わりにここで決める
+    zIndex: selected ? 1 : 0,
     // Input / Output はグラフに必ず 1 つずつ要る。Delete キーで消せないようにする
     deletable: !isGraphIo,
   }
@@ -153,24 +154,25 @@ function toFlowNode(
 
 export function graphToFlow(input: GraphToFlowInput): FlowElements {
   const { document, catalog, selection } = input
-  const { graph, layout } = document
+  const { graph } = document
   const issuesByNode = summarizeIssues(input.issues)
   const isSelected = (id: string): boolean => selection.nodeIds.includes(id as EditorNodeId)
-  const positionOf = (id: string, fallback: Position): Position =>
-    layout.positions.get(id) ?? fallback
+  // グループの枠の計算と同じ座標を使う(保存された座標がなければ仮の置き場所)
+  const positions = editorNodePositions(document)
+  const positionOf = (id: string): Position => positions.get(id) ?? { x: 0, y: 0 }
 
   const graphIo = (id: typeof GRAPH_INPUT_NODE | typeof GRAPH_OUTPUT_NODE): ModelFlowNode =>
     toFlowNode(
       id,
-      positionOf(id, DEFAULT_GRAPH_IO_POSITIONS[id] ?? { x: 0, y: 0 }),
+      positionOf(id),
       nodeData(findNodeType(catalog, id), id, {}, input, issuesByNode.get(id)),
       isSelected(id),
     )
 
-  const modelNodes = graph.nodes.map((node, index) =>
+  const modelNodes = graph.nodes.map((node) =>
     toFlowNode(
       node.id,
-      positionOf(node.id, fallbackPosition(index)),
+      positionOf(node.id),
       nodeData(
         findNodeType(catalog, node.spec.kind),
         node.spec.kind,

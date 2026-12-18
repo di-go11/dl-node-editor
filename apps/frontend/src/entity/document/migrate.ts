@@ -21,6 +21,7 @@ import { DOCUMENT_FORMAT } from './document'
  *
  * - 版 1 → 2: 学習設定のデータセットを、サーバー上のパス(dataset_path)から
  *   登録済みデータセットの ID(dataset_id)に変えた(migrateV1toV2)。
+ * - 版 2 → 3: editor にノードのグループ(groups)を足した(migrateV2toV3)。
  *
  * 版を上げるときは、CURRENT_DOCUMENT_VERSION を上げ、DOCUMENT_MIGRATIONS に変換を足し、
  * schema.ts のスキーマを新しい版の形にする。
@@ -29,7 +30,7 @@ import { DOCUMENT_FORMAT } from './document'
  * 古い版のスキーマを全部残しておくより、変換の中で必要な項目だけを扱うほうが軽い。
  */
 
-export const CURRENT_DOCUMENT_VERSION = 2
+export const CURRENT_DOCUMENT_VERSION = 3
 
 export type RawDocument = Readonly<Record<string, unknown>>
 
@@ -56,7 +57,16 @@ export const migrateV1toV2: DocumentMigration = (document) => {
   return { ...document, training: rest }
 }
 
-export const DOCUMENT_MIGRATIONS: DocumentMigrations = { 1: migrateV1toV2 }
+/**
+ * 版 2 → 3: 形は変えない(版 2 のファイルはグループを持たないだけで、そのまま版 3 として読める)。
+ *
+ * それでも版を上げたのは、グループを持つファイルを古いエディタで開かせないためである。
+ * 版 2 のエディタは知らない項目(editor.groups)を黙って捨てて読むので、
+ * 保存し直すとグループが消えてしまう。版が新しければ、古いエディタは読むのを断る。
+ */
+export const migrateV2toV3: DocumentMigration = (document) => document
+
+export const DOCUMENT_MIGRATIONS: DocumentMigrations = { 1: migrateV1toV2, 2: migrateV2toV3 }
 
 export type MigrationResult =
   | { readonly ok: true; readonly document: RawDocument }

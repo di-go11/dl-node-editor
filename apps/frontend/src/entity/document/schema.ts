@@ -7,19 +7,20 @@ import { trainingSettingsJsonSchema } from '../training/proto-json/schema'
 
 import { DOCUMENT_FORMAT } from './document'
 import { CURRENT_DOCUMENT_VERSION } from './migrate'
+import { GROUP_ID_PATTERN } from './node-group'
 
 /**
- * 保存ファイル(版 2)の JSON 表記を検証する Zod スキーマ(指示書 7.2)。
- * 古い版のファイルは、migrate.ts で版 2 の形に変換してからこのスキーマで検証する。
+ * 保存ファイル(版 3)の JSON 表記を検証する Zod スキーマ(指示書 7.2)。
+ * 古い版のファイルは、migrate.ts で版 3 の形に変換してからこのスキーマで検証する。
  *
  * ```jsonc
  * {
  *   "format": "model-editor-document",
- *   "version": 2,
+ *   "version": 3,
  *   "meta":    { "name": "segnet", "saved_at": "2026-10-22T10:00:00Z" },
  *   "context": { "data_dim": "2d", "method": "cnn" },
  *   "model":   { "model_graph": { ... } },          // model_graph.proto の JSON 表記そのもの
- *   "editor":  { "positions": { ... }, "viewport": { ... } },
+ *   "editor":  { "positions": { ... }, "viewport": { ... }, "groups": [ ... ] },
  *   "training": { ... }                             // 省略可
  * }
  * ```
@@ -45,6 +46,15 @@ import { CURRENT_DOCUMENT_VERSION } from './migrate'
 const positionJsonSchema = z.object({
   x: z.number(),
   y: z.number(),
+})
+
+const groupJsonSchema = z.object({
+  id: z.string().regex(GROUP_ID_PATTERN, 'グループ ID に使えるのは英数字と - _ だけです'),
+  title: z.string(),
+  // メンバーは座標の表のキーと同じ文字種(予約 ID も含む)
+  node_ids: z.array(
+    z.string().regex(NODE_ID_PATTERN, 'ノード ID に使えるのは英数字と - _ だけです'),
+  ),
 })
 
 const viewportJsonSchema = z.object({
@@ -76,6 +86,8 @@ export const documentJsonSchema = z.object({
         positionJsonSchema,
       ),
       viewport: viewportJsonSchema.optional(),
+      // グループ(版 3 から)。なければグループなし
+      groups: z.array(groupJsonSchema).optional(),
     })
     .optional(),
   training: trainingSettingsJsonSchema.optional(),
@@ -83,4 +95,5 @@ export const documentJsonSchema = z.object({
 
 export type PositionJson = z.infer<typeof positionJsonSchema>
 export type ViewportJson = z.infer<typeof viewportJsonSchema>
+export type GroupJson = z.infer<typeof groupJsonSchema>
 export type DocumentJson = z.infer<typeof documentJsonSchema>
