@@ -2,7 +2,7 @@
 
 #include "training/adapters/interfaces/ILayer.hpp"
 #include "training/adapters/interfaces/IActivation.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationSpec.hpp"
 
 #include <memory>
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "training/application/interfaces/parallelProcessFn/IParallelExecutor.hpp"
+#include "training/application/interfaces/parallel_process_fn/IParallelExecutor.hpp"
 
 #include <functional>
 

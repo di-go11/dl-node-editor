@@ -7,10 +7,10 @@
 //   - ブロードキャストが効く入力(C=1 と C=3)では、libtorch は計算してしまうが、形状推論は拒否すること
 //     (形状のチェックはドメインの責務で、forward は検証済みの入力を前提にしている、という取り決めの記録)
 
-#include "training/entities/domain-objects/ModelGraph/Layers/AddSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeShapeRules.hpp"
-#include "training/entities/domain-objects/ModelGraph/PortShape.hpp"
-#include "training/infrastructure/torchFunc/TorchAddLayer.hpp"
+#include "training/entities/domain_objects/model_graph/layers/AddSpec.hpp"
+#include "training/entities/domain_objects/model_graph/NodeShapeRules.hpp"
+#include "training/entities/domain_objects/model_graph/PortShape.hpp"
+#include "training/infrastructure/torch_func/TorchAddLayer.hpp"
 
 #include <torch/torch.h>
 

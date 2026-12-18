@@ -1,12 +1,12 @@
-#include "training/infrastructure/readConfig/ConfigReader.hpp"
+#include "training/infrastructure/read_config/ConfigReader.hpp"
 
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
-#include "training/entities/domain-objects/ImageAnnotationType.hpp"
-#include "training/entities/domain-objects/LossConfig.hpp"
-#include "training/entities/domain-objects/OptimizerConfig.hpp"
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/ImageAnnotationType.hpp"
+#include "training/entities/domain_objects/LossConfig.hpp"
+#include "training/entities/domain_objects/OptimizerConfig.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
 #include "training/entities/image/RgbColor.hpp"
 
 #include <cstdint>

@@ -1,5 +1,5 @@
-#include "training/infrastructure/torchFunc/TorchConv2DLayer.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/TorchConv2DLayer.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 TorchConv2DLayer::TorchConv2DLayer(const Conv2DSpec &params) : _module(torch::nn::Conv2dOptions(params.inChannels, params.outChannels, params.kernelSize).stride(params.stride).padding(params.padding).dilation(params.dilation)) {}
 
@@ -20,5 +20,5 @@ void TorchConv2DLayer::setTrain(bool trainingMode)
 
 void TorchConv2DLayer::to(const ComputeDevice &device)
 {
-    _module->to(training::infrastructure::torchFunc::deviceToTorch(device));
+    _module->to(training::infrastructure::torch_func::deviceToTorch(device));
 }

@@ -816,7 +816,7 @@ public:
 };
 ```
 
-本プロジェクトの**オーバーロードセットイディオム**([TorchLayerBuilder.cpp](../src/training/infrastructure/torchFunc/TorchLayerBuilder.cpp))でも使用:
+本プロジェクトの**オーバーロードセットイディオム**([TorchLayerBuilder.cpp](../src/training/infrastructure/torch_func/TorchLayerBuilder.cpp))でも使用:
 
 ```c++
 template <class... Ts>
@@ -989,7 +989,7 @@ static void logInternal(const char *msg);  // 他の .cpp からは参照・リ�
 - 名前空間スコープ(グローバル)の関数・変数に付けると**内部リンケージ**になり、その翻訳単位限定になる
 - 目的: 他ファイルの同名シンボルとの衝突を防ぐ、実装詳細を外に漏らさない
 - **ヘッダには書かない**。include した各 `.cpp` がそれぞれ別の実体を持ってしまう
-- 現代C++では**無名名前空間**が推奨されることが多い(型にも使える、テンプレートと相性が良い)。本プロジェクトの [TorchLayerBuilder.cpp](../src/training/infrastructure/torchFunc/TorchLayerBuilder.cpp) の `Overloaded` は無名名前空間側に置かれている。関数・変数単体なら `static` でも実用上十分
+- 現代C++では**無名名前空間**が推奨されることが多い(型にも使える、テンプレートと相性が良い)。本プロジェクトの [TorchLayerBuilder.cpp](../src/training/infrastructure/torch_func/TorchLayerBuilder.cpp) の `Overloaded` は無名名前空間側に置かれている。関数・変数単体なら `static` でも実用上十分
 
 ### まとめ
 
@@ -1828,7 +1828,7 @@ std::unique_ptr<IBase> create(/* 実行時の値 */) {
 
 ### 5. 本プロジェクトの例 —— `TorchLayerBuilder`
 
-[TorchLayerBuilder.cpp](../src/training/infrastructure/torchFunc/TorchLayerBuilder.cpp) は `LayersConfig`(内部は `std::variant<Conv2DParams, PoolingParams, ...>`)を受け取り、`std::visit` + オーバーロードセットで分岐して具象レイヤーを生成する。
+[TorchLayerBuilder.cpp](../src/training/infrastructure/torch_func/TorchLayerBuilder.cpp) は `LayersConfig`(内部は `std::variant<Conv2DParams, PoolingParams, ...>`)を受け取り、`std::visit` + オーバーロードセットで分岐して具象レイヤーを生成する。
 
 ```c++
 std::shared_ptr<ILayer> TorchLayerBuilder::build(const LayersConfig &config)
@@ -1952,7 +1952,7 @@ int main() {
 ```c++
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
 
 #include <string>
 #include <vector>

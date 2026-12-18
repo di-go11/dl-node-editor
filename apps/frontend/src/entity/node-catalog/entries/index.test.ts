@@ -17,7 +17,7 @@ import { DEFAULT_NODE_TYPES, conv2dType, defaultNodeCatalog } from './index'
  * ## NodePorts.hpp との一致
  *
  * ポート定義の正本は C++ の
- * apps/backend/ai-engine/src/training/entities/domain-objects/ModelGraph/NodePorts.hpp である。
+ * apps/backend/ai-engine/src/training/entities/domain_objects/model_graph/NodePorts.hpp である。
  * ずれると「フロントでは組めるのに学習開始で失敗する」という、最も見つけにくい
  * 種類の不具合になる。そこで下の表に NodePorts.hpp の nodePortsOf から転記し、
  * カタログと一致することを検査する。**C++ 側を直したらこの表も直す。**

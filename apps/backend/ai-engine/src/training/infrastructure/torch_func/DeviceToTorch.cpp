@@ -1,10 +1,10 @@
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 #include <stdexcept>
 
 #include <torch/torch.h>
 
-namespace training::infrastructure::torchFunc
+namespace training::infrastructure::torch_func
 {
     torch::Device deviceToTorch(const ComputeDevice &device)
     {

@@ -1,5 +1,5 @@
-#include "training/infrastructure/torchFunc/TorchPoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/TorchPoolingLayer.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 namespace
 {
@@ -41,7 +41,7 @@ void TorchPoolingLayer::to(const ComputeDevice &device)
 {
     // Pooling は学習パラメータ・buffer を持たないため実質 no-op だが、
     // 一貫性のため module にも転送する。
-    const torch::Device torchDevice = training::infrastructure::torchFunc::deviceToTorch(device);
+    const torch::Device torchDevice = training::infrastructure::torch_func::deviceToTorch(device);
     std::visit([torchDevice](auto &module)
                { module->to(torchDevice); }, _module);
 }

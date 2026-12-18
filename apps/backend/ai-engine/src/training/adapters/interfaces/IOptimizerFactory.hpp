@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/OptimizerConfig.hpp"
+#include "training/entities/domain_objects/OptimizerConfig.hpp"
 
 #include <memory>
 #include <vector>

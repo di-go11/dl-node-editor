@@ -1,8 +1,8 @@
 #include "training/ModelGraphCheck.hpp"
 
 #include "training/application/interfaces/ITrainingJobManager.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphShapeInference.hpp"
-#include "training/entities/domain-objects/ModelGraph/PortShape.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphShapeInference.hpp"
+#include "training/entities/domain_objects/model_graph/PortShape.hpp"
 #include "training/infrastructure/dataset/DatasetLabelMap.hpp"
 
 #include <cstdint>

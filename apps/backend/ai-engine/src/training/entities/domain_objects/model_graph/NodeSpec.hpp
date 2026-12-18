@@ -1,20 +1,20 @@
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/Layers/Conv2DSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/PoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/BatchNormSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/LinearSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/IndexedPoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/UnpoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/UpsampleSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/AddSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ConcatSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/BatchNormSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/LinearSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/IndexedPoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/UnpoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/UpsampleSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/AddSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ConcatSpec.hpp"
 
 #include <variant>
 
 // ノードの仕様(そのノードが何をするか)。GraphNode::spec に入る。
-//   Layers/ : すべてのノードの *Spec(Conv2D、Add、Concat など。パラメータを持たないものも含む)
+//   layers/ : すべてのノードの *Spec(Conv2D、Add、Concat など。パラメータを持たないものも含む)
 // 検証・形状推論・モデルの組み立ては、variant にどの型が入っているかだけで分岐する。
 //
 // 種類を足すときは、必ず末尾に足す。並び順は NodeSpecFields.hpp の NodeKind と対応していて、

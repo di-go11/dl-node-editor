@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
+#include "training/infrastructure/torch_model/CheckpointModelLoader.hpp"
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/IModelFactory.hpp"

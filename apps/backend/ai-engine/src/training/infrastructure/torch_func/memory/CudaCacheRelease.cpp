@@ -5,7 +5,7 @@
 #include <exception>
 #include <iostream>
 
-namespace training::infrastructure::torchFunc::cudaProcess
+namespace training::infrastructure::torch_func::cuda_process
 {
     void releaseCudaCache()
     {

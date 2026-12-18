@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/ComboLoss.hpp"
+#include "training/infrastructure/torch_func/ComboLoss.hpp"
 
 #include <torch/torch.h>
 

@@ -1,6 +1,6 @@
-#include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraphFingerprint.hpp"
 
-#include "training/entities/domain-objects/ModelGraph/NodeSpecFields.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpecFields.hpp"
 
 #include <cstdint>
 #include <sstream>

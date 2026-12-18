@@ -10,8 +10,8 @@
 #include "training/ModelGraphCheck.hpp"
 
 #include "training/application/interfaces/ITrainingJobManager.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/Conv2DSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpec.hpp"
 
 #include <cstddef>
 #include <filesystem>

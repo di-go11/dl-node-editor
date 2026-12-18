@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/Tanh.hpp"
+#include "training/infrastructure/torch_func/Tanh.hpp"
 
 #include <torch/torch.h>
 

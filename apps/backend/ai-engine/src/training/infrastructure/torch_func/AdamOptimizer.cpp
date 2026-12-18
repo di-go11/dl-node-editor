@@ -1,7 +1,7 @@
-#include "training/infrastructure/torchFunc/AdamOptimizer.hpp"
-#include "training/infrastructure/torchFunc/OptimizerLoadKeepingOptions.hpp"
-#include "training/infrastructure/torchFunc/OptimizerStateDeviceSync.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
+#include "training/infrastructure/torch_func/AdamOptimizer.hpp"
+#include "training/infrastructure/torch_func/OptimizerLoadKeepingOptions.hpp"
+#include "training/infrastructure/torch_func/OptimizerStateDeviceSync.hpp"
+#include "training/infrastructure/torch_model/TorchCheckpointArchive.hpp"
 
 #include <torch/torch.h>
 
@@ -41,12 +41,12 @@ void AdamOptimizer::readFrom(ICheckpointReader &archive)
 {
     // 状態(exp_avg / exp_avg_sq / step)は checkpoint から引き継ぎ、lr などは今回の指定値のまま残す
     // (学習再開時にハイパーパラメータを変えられるようにするため)。
-    training::infrastructure::torchFunc::loadStateKeepingOptions<torch::optim::AdamOptions>(
+    training::infrastructure::torch_func::loadStateKeepingOptions<torch::optim::AdamOptions>(
         *_optim, toTorchArchive(archive));
 
     // load 直後は state が保存時の device 上にあるため、param の device へ揃える
     // (CPU 保存 → GPU 再開 などで step() が壊れるのを防ぐ)。
-    training::infrastructure::torchFunc::syncOptimizerStateToParamDevice<torch::optim::AdamParamState>(
+    training::infrastructure::torch_func::syncOptimizerStateToParamDevice<torch::optim::AdamParamState>(
         *_optim,
         [](torch::optim::AdamParamState &s, const torch::Device &dev)
         {

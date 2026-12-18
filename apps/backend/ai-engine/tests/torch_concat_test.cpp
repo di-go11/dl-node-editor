@@ -1,7 +1,7 @@
-#include "training/entities/domain-objects/ModelGraph/Layers/ConcatSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeShapeRules.hpp"
-#include "training/entities/domain-objects/ModelGraph/PortShape.hpp"
-#include "training/infrastructure/torchFunc/TorchConcatLayer.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ConcatSpec.hpp"
+#include "training/entities/domain_objects/model_graph/NodeShapeRules.hpp"
+#include "training/entities/domain_objects/model_graph/PortShape.hpp"
+#include "training/infrastructure/torch_func/TorchConcatLayer.hpp"
 
 #include <torch/torch.h>
 

@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/FocalLoss.hpp"
+#include "training/infrastructure/torch_func/FocalLoss.hpp"
 
 #include <torch/torch.h>
 

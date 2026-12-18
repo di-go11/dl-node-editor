@@ -2,10 +2,10 @@
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
-#include "training/entities/domain-objects/OptimizerTypeName.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraphFingerprint.hpp"
+#include "training/entities/domain_objects/OptimizerTypeName.hpp"
 #include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
+#include "training/infrastructure/torch_model/TorchCheckpointArchive.hpp"
 
 #include <ATen/CPUGeneratorImpl.h>
 #include <ATen/core/Generator.h>

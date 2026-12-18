@@ -1,7 +1,7 @@
 #pragma once
 
 #include "training/application/interfaces/IModelEvaluator.hpp"
-#include "training/entities/domain-objects/DataSpecs/ImageTaskSpecs.hpp"
+#include "training/entities/domain_objects/data_specs/ImageTaskSpecs.hpp"
 
 #include <cstdint>
 

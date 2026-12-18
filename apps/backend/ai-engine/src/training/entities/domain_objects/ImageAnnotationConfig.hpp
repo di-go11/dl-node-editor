@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/ImageAnnotationType.hpp"
+#include "training/entities/domain_objects/ImageAnnotationType.hpp"
 
 #include <variant>
 

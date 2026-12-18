@@ -1,7 +1,7 @@
 #pragma once
 
 #include "training/adapters/interfaces/ILayer.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/PoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PoolingSpec.hpp"
 
 #include <torch/nn/modules/pooling.h>
 #include <variant>

@@ -1,8 +1,8 @@
 // 層の型としての仕様(入力ポートと出力ポートの種類と数)を定義する。
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/NodeSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/PortKinds.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpec.hpp"
+#include "training/entities/domain_objects/model_graph/PortKinds.hpp"
 
 #include <string>
 #include <cstddef>
@@ -116,7 +116,7 @@ inline NodePortSpec nodePortsOf(const UpsampleSpec &)
 // ---- これから追加する層 ----
 //
 // *Spec の型はまだ定義していないので、名前だけを前方宣言している。
-// 層を実装するときは、Layers/ に *Spec.hpp を作って NodeSpec.hpp から include し、
+// 層を実装するときは、layers/ に *Spec.hpp を作って NodeSpec.hpp から include し、
 // NodeSpec(variant)に追加する。ここのポートの定義はそのまま使える。
 
 struct UpsampleSpec;

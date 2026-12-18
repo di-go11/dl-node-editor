@@ -1,9 +1,9 @@
 #pragma once
 
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
 
-namespace training::infrastructure::torchFunc
+namespace training::infrastructure::torch_func
 {
     // device で bf16 の計算ができるか。CPU は false、CUDA は compute capability 8.0 以上(Ampere 以降)なら true。
     // GetCapabilities(GUI に出す bf16_supported)と、学習開始前の検証の両方がこれを使う。

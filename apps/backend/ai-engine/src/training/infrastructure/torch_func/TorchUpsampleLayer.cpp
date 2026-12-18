@@ -44,6 +44,6 @@ void TorchUpsampleLayer::setTrain(bool trainingMode)
 
 void TorchUpsampleLayer::to(const ComputeDevice &device)
 {
-    const torch::Device torchDevice = training::infrastructure::torchFunc::deviceToTorch(device);
+    const torch::Device torchDevice = training::infrastructure::torch_func::deviceToTorch(device);
     _module->to(torchDevice);
 }

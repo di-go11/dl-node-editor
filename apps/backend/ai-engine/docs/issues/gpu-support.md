@@ -43,7 +43,7 @@ RPC + Rust ポリシーエンジン」と束ねていた。gRPC 層はまだ 1 �
 
 ### 1. `Device` entity
 
-`entities/domain-objects/Device.hpp`（libtorch 非依存）:
+`entities/domain_objects/Device.hpp`（libtorch 非依存）:
 
 ```cpp
 enum class Devicetype { Cpu, Cuda };
@@ -66,7 +66,7 @@ struct Device
 
 ### 3. infrastructure でのデバイス配置
 
-- `Device` → `torch::Device` 変換ヘルパ（`infrastructure/torchFunc` あたり）
+- `Device` → `torch::Device` 変換ヘルパ（`infrastructure/torch_func` あたり）
 - `TorchModelFactory::create(graph, device)` — 生成した各層のパラメータを
   `.to(device)`。`TorchLayerBuilder` にも device を通す
 - `TorchModelTrainer` / `TorchModelEvaluator` — `BatchTensorConverter` が
@@ -135,7 +135,7 @@ archive から読んだテンソルを**現行モデルの device に合わせ�
 - **B（配線、完了）**: B-0〜B-6 実装。CPU / CUDA(RTX 4070 SUPER) / クロスデバイス
   （CPU保存→CUDA再開）で全経路動作確認済み。実装が計画とずれた点:
   - **B-0**: ヘルパは新規 `TorchDevice.hpp` ではなく既存
-    `infrastructure/torchFunc/DeviceToTorch.{hpp,cpp}` に
+    `infrastructure/torch_func/DeviceToTorch.{hpp,cpp}` に
     `deviceToTorch` / `ensureComputeDeviceAvailable` として実装。
   - **B-1**: `ILayer` のメソッド名は `toDevice` ではなく `to(const ComputeDevice&)`
     （既存 `setTrain` と同じ「ラップした module へ状態変更を転送する」形）。
@@ -145,7 +145,7 @@ archive から読んだテンソルを**現行モデルの device に合わせ�
     `TorchModelTrainer` は `trainStep` を呼ぶだけなので無改修。
     `TorchModelEvaluator` は forward 戻り値を `.to(kCPU)` して既存の CPU 集計に接続。
   - **B-4**: optimizer state の device 移行は
-    `infrastructure/torchFunc/OptimizerStateDeviceSync.hpp`（共通テンプレート）を
+    `infrastructure/torch_func/OptimizerStateDeviceSync.hpp`（共通テンプレート）を
     追加し、`Adam` / `AdamW` / `SGD` の `readFrom` で `load()` 後に呼ぶ。
     `CheckpointModelLoader` / `TorchCheckpointStore::loadFrom` はどちらも
     `IOptimizer::readFrom` を通るため 1 箇所で両経路カバー。
@@ -157,7 +157,7 @@ archive から読んだテンソルを**現行モデルの device に合わせ�
 （doc の「明示的な配線」方針）。テスト側の追従は C フェーズでまとめて行う。
 
 - **B-0. 変換ヘルパ**
-  - 新規 `infrastructure/torchFunc/TorchDevice.hpp`:
+  - 新規 `infrastructure/torch_func/TorchDevice.hpp`:
     `inline torch::Device toTorchDevice(const Device&)`（Cuda→`{kCUDA, index}` /
     Cpu→`kCPU`）。以降 infra 内だけで使用。
 - **B-1. モデル生成経路に device を通す**

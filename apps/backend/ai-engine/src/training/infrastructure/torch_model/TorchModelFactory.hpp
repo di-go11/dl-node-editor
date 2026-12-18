@@ -1,8 +1,8 @@
 #pragma once
 
 #include "training/adapters/interfaces/IModelFactory.hpp"
-#include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
+#include "training/infrastructure/torch_func/TorchLayerBuilder.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
 
 #include <memory>
 

@@ -1,5 +1,5 @@
 #include "ScopedTimer.hpp"
-#include "training/entities/domain-objects/ProcessTimeSpan.hpp"
+#include "training/entities/domain_objects/ProcessTimeSpan.hpp"
 
 #include <chrono>
 #include <thread>

@@ -1,5 +1,5 @@
-#include "training/infrastructure/torchFunc/TorchIndexPoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/TorchIndexPoolingLayer.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 namespace
 {
@@ -33,5 +33,5 @@ void TorchIndexPoolingLayer::setTrain(bool trainingMode)
 
 void TorchIndexPoolingLayer::to(const ComputeDevice &device)
 {
-    _module->to(training::infrastructure::torchFunc::deviceToTorch(device));
+    _module->to(training::infrastructure::torch_func::deviceToTorch(device));
 }

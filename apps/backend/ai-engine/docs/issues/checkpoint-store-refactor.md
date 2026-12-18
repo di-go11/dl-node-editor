@@ -37,7 +37,7 @@ public:
 };
 ```
 
-### 新規: `infrastructure/torchModel/TorchCheckpointStore.{hpp,cpp}`
+### 新規: `infrastructure/torch_model/TorchCheckpointStore.{hpp,cpp}`
 
 - `std::shared_ptr<IModel>` / `std::shared_ptr<IOptimizer>` と出力先（dir, modelName）を保持
 - `saveBest()` で以下を書き出す:
@@ -79,7 +79,7 @@ public:
   ただし **resume ユースケース(学習再開のブートストラップ / GUI からの .pt 選択)は未配線** → training-resume.md
 - 旧 `IModelStore` / `TorchModelStore` は `ICheckpointStore` に置き換わり削除済み。
   推論時の重みのみロードが必要になったら、`IModel::readFrom` を使う軽量パスを別途用意する
-- `TorchCheckpointArchive.hpp` が `infrastructure/torchModel/` に置かれているが `torchFunc/` の Optimizer からも参照している。より中立な infra 位置への移動を検討
+- `TorchCheckpointArchive.hpp` が `infrastructure/torch_model/` に置かれているが `torch_func/` の Optimizer からも参照している。より中立な infra 位置への移動を検討
 
 ## 関連
 

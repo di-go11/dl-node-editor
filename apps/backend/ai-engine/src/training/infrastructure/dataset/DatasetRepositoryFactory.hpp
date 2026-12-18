@@ -5,13 +5,13 @@
 
 // 注入インターフェース
 #include "training/application/interfaces/ITimeRecorder.hpp"
-#include "training/application/interfaces/parallelProcessFn/IParallelExecutor.hpp"
+#include "training/application/interfaces/parallel_process_fn/IParallelExecutor.hpp"
 #include "training/application/interfaces/image/IImageDecoder.hpp"
 
 // 注入クラス
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
-#include "training/entities/domain-objects/TrainParam.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/TrainParam.hpp"
 #include "training/entities/image/AspectRatioPolicy.hpp"
 
 #include "training/entities/image/ColorLabelMap.hpp"

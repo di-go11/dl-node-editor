@@ -16,22 +16,22 @@
 
 #include <torch/torch.h>
 
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/Conv2DSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationType.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/ModelGraphBuilder.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
-#include "training/entities/domain-objects/OptimizerConfig.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationType.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpec.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/model_graph/dag/ModelGraphBuilder.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
+#include "training/entities/domain_objects/OptimizerConfig.hpp"
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
 
-#include "training/infrastructure/torchFunc/CrossEntropy.hpp"
-#include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
-#include "training/infrastructure/torchModel/TorchModelFactory.hpp"
+#include "training/infrastructure/torch_func/CrossEntropy.hpp"
+#include "training/infrastructure/torch_func/TorchOptimizerFactory.hpp"
+#include "training/infrastructure/torch_model/TorchModelFactory.hpp"
 
 namespace
 {

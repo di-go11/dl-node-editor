@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/MseLoss.hpp"
+#include "training/infrastructure/torch_func/MseLoss.hpp"
 
 #include <torch/torch.h>
 

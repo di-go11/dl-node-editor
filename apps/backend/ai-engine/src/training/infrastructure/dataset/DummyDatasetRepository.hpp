@@ -1,8 +1,8 @@
 #pragma once
 
 #include "training/application/interfaces/IDatasetRepository.hpp"
-#include "training/entities/domain-objects/TrainingBatch.hpp"
-#include "training/entities/domain-objects/BatchData.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/BatchData.hpp"
 #include "training/entities/image/ImageData.hpp"
 #include "training/entities/image/NormalizedImageData.hpp"
 

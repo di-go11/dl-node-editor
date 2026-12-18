@@ -1,7 +1,7 @@
 #pragma once
 
 #include "training/adapters/interfaces/ILayer.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/LinearSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/LinearSpec.hpp"
 
 #include <torch/nn/modules/linear.h>
 

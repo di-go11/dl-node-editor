@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/Sigmoid.hpp"
+#include "training/infrastructure/torch_func/Sigmoid.hpp"
 
 #include <torch/torch.h>
 

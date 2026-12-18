@@ -48,12 +48,12 @@ message NodeSpec {
 
 | ファイル | 変更 |
 |---|---|
-| `entities/.../ModelGraph/Layers/StopGradientSpec.hpp`(新規) | 空の構造体 |
+| `entities/.../model_graph/layers/StopGradientSpec.hpp`(新規) | 空の構造体 |
 | `NodeSpec.hpp` | variant に `StopGradientSpec` を足す |
 | `NodePorts.hpp` | `x` → `y` |
 | `NodeShapeRules.hpp` | 入力の形をそのまま返す |
 | `NodeSpecFields.hpp` | フィールドなし(fingerprint・archive で種類名だけ書く) |
-| `infrastructure/torchFunc/TorchStopGradientLayer.{hpp,cpp}`(新規) | `forward` は `inputs[0].detach()`。`parameters()` は空 |
+| `infrastructure/torch_func/TorchStopGradientLayer.{hpp,cpp}`(新規) | `forward` は `inputs[0].detach()`。`parameters()` は空 |
 | `TorchLayerBuilder.cpp` | `StopGradientSpec` → `TorchStopGradientLayer` |
 | `api/grpc/TrainingProtoMapper.cpp` | `kStopGradient` の写し |
 | `checkpoint/.../ModelGraphArchive.cpp` | 種類名の読み書き(フィールドなし) |

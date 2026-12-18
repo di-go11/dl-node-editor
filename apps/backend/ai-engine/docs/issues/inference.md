@@ -40,12 +40,12 @@ CLAUDE.md の目的は「研究の試行錯誤の効率を上げる」。構造�
 
 ```
 src/training/
-  entities/domain-objects/
+  entities/domain_objects/
     InferenceResult.hpp          # 予測の値型(セグメンテーションマスク / クラス別確信度)
   application/
     interfaces/IInferenceEngine.hpp   # ポート: ModelHandle + 入力 → InferenceResult
     impl/RunInferenceUsecase.{hpp,cpp}  # 前処理 → engine.infer → 後処理
-  infrastructure/torchModel/
+  infrastructure/torch_model/
     ResidentModelStore.{hpp,cpp}   # ★checkpoint パスをキーにモデルを常駐
     TorchInferenceEngine.{hpp,cpp} # IInferenceEngine の libtorch 実装
 src/api/grpc/

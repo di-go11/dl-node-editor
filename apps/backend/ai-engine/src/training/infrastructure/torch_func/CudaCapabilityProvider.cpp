@@ -1,10 +1,10 @@
-#include "training/infrastructure/torchFunc/CudaCapabilityProvider.hpp"
-#include "training/infrastructure/torchFunc/precision/BF16Support.hpp"
+#include "training/infrastructure/torch_func/CudaCapabilityProvider.hpp"
+#include "training/infrastructure/torch_func/precision/BF16Support.hpp"
 #include <torch/torch.h>
 
 CapabilitySnapshot CudaCapabilityProvider::snapshot() const
 {
-    using training::infrastructure::torchFunc::isBf16Supported;
+    using training::infrastructure::torch_func::isBf16Supported;
 
     CapabilitySnapshot snap;
     snap.cudaAvailable = torch::cuda::is_available();

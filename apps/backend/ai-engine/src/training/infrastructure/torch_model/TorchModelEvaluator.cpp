@@ -1,9 +1,9 @@
-#include "training/infrastructure/torchModel/TorchModelEvaluator.hpp"
+#include "training/infrastructure/torch_model/TorchModelEvaluator.hpp"
 
 #include "training/application/interfaces/IDatasetRepository.hpp"
 
-#include "training/entities/domain-objects/Metrics/EpochMetrics.hpp"
-#include "training/entities/domain-objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/metrics/EpochMetrics.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
 
 #include "training/adapters/interfaces/IModel.hpp"
 #include "training/adapters/interfaces/ILoss.hpp"

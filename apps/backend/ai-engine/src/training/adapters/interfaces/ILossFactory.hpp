@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/LossConfig.hpp"
+#include "training/entities/domain_objects/LossConfig.hpp"
 
 #include <cstdint>
 #include <memory>

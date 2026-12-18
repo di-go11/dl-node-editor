@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace training::infrastructure::torchFunc
+namespace training::infrastructure::torch_func
 {
     // checkpoint から optimizer の「状態」だけを復元し、ハイパーパラメータ(options)は
     // 構築時の値(= 今回の学習で指定された値)のまま残す。

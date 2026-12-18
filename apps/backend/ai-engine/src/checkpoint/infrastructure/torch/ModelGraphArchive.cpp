@@ -1,5 +1,5 @@
 #include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeSpecFields.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpecFields.hpp"
 
 #include <torch/torch.h>
 

@@ -2,7 +2,7 @@
 
 #include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 #include "training/application/interfaces/ICheckpointStore.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
 
 #include <memory>
 #include <string>

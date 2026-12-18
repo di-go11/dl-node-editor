@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/DatasetSplit.hpp"
+#include "training/entities/domain_objects/DatasetSplit.hpp"
 
 #include "training/application/interfaces/image/IImageDecoder.hpp"
 #include "training/entities/image/ColorLabelMap.hpp"

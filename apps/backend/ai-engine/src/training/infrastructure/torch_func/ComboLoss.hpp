@@ -1,8 +1,8 @@
 #pragma once
 
 #include "training/adapters/interfaces/ILoss.hpp"
-#include "training/infrastructure/torchFunc/DiceLoss.hpp"
-#include "training/infrastructure/torchFunc/FocalLoss.hpp"
+#include "training/infrastructure/torch_func/DiceLoss.hpp"
+#include "training/infrastructure/torch_func/FocalLoss.hpp"
 
 #include <cstdint>
 

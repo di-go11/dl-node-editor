@@ -2,7 +2,7 @@
 #include <string>
 #include "training/infrastructure/serve/TrainingRuntimeConfig.hpp"
 #include "training/application/impl/StartTrainingCommand.hpp"
-#include "training/entities/domain-objects/ModelArchitectureType.hpp"
+#include "training/entities/domain_objects/ModelArchitectureType.hpp"
 
 // .config の読み取り結果。1ファイルに実行環境の設定とジョブの依頼が同居しているため、両方を返す。
 struct TrainingConfigFile

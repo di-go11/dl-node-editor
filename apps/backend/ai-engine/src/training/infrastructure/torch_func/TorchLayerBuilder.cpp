@@ -1,17 +1,17 @@
-#include "training/infrastructure/torchFunc/TorchLayerBuilder.hpp"
+#include "training/infrastructure/torch_func/TorchLayerBuilder.hpp"
 #include "training/adapters/interfaces/ILayer.hpp"
 
 // 各Specに対応する具象Layerのヘッダをinclude
-#include "training/infrastructure/torchFunc/TorchConv2DLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchPoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchBatchNormLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchLinearLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchActivationLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchIndexPoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchUnpoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchUpsampleLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchAddLayer.hpp"
-#include "training/infrastructure/torchFunc/TorchConcatLayer.hpp"
+#include "training/infrastructure/torch_func/TorchConv2DLayer.hpp"
+#include "training/infrastructure/torch_func/TorchPoolingLayer.hpp"
+#include "training/infrastructure/torch_func/TorchBatchNormLayer.hpp"
+#include "training/infrastructure/torch_func/TorchLinearLayer.hpp"
+#include "training/infrastructure/torch_func/TorchActivationLayer.hpp"
+#include "training/infrastructure/torch_func/TorchIndexPoolingLayer.hpp"
+#include "training/infrastructure/torch_func/TorchUnpoolingLayer.hpp"
+#include "training/infrastructure/torch_func/TorchUpsampleLayer.hpp"
+#include "training/infrastructure/torch_func/TorchAddLayer.hpp"
+#include "training/infrastructure/torch_func/TorchConcatLayer.hpp"
 
 #include "training/entities/utils/Overloaded.hpp"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/LossType.hpp"
+#include "training/entities/domain_objects/LossType.hpp"
 
 #include <cstdint>
 #include <stdexcept>
@@ -10,7 +10,7 @@
 // Loss ごとの設定。OptimizerConfig と同じ std::variant 方式(種別ごとに
 // 必要なフィールドだけを持つ独立した構造体)に揃えてある。
 //
-// infrastructure/torchFunc/ にある同名の ILoss 実装クラス(CrossEntropy,
+// infrastructure/torch_func/ にある同名の ILoss 実装クラス(CrossEntropy,
 // MseLoss, DiceLoss, FocalLoss, ComboLoss, BoundaryLoss)とグローバル名前空間
 // で衝突しないよう、設定側は *Config サフィックスを付けている
 // (AdamOptimizer / AdamOptimizerConfig と同じ命名規則)。

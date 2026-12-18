@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "training/entities/domain-objects/CheckpointMeta.hpp"
+#include "training/entities/domain_objects/CheckpointMeta.hpp"
 
 // 学習チェックポイント(モデル重み + optimizer 状態 + epoch)の永続化 / 復元ポート。
 // application 層はこの口だけを知り、「何を・どこに・どの形式で」保存/読み込みするかは

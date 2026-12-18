@@ -1,8 +1,8 @@
 #pragma once
 
 #include "IDatasetRepository.hpp"
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/DatasetSplit.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/DatasetSplit.hpp"
 #include <memory>
 #include <string>
 

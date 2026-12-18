@@ -1,8 +1,8 @@
-#include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
+#include "training/infrastructure/torch_func/TorchOptimizerFactory.hpp"
 
-#include "training/infrastructure/torchFunc/AdamOptimizer.hpp"
-#include "training/infrastructure/torchFunc/AdamWOptimizer.hpp"
-#include "training/infrastructure/torchFunc/SGDOptimizer.hpp"
+#include "training/infrastructure/torch_func/AdamOptimizer.hpp"
+#include "training/infrastructure/torch_func/AdamWOptimizer.hpp"
+#include "training/infrastructure/torch_func/SGDOptimizer.hpp"
 
 // 各 Optimizer はデストラクタを .cpp 側に閉じ込めているため、
 // ここで <torch/torch.h> を include する必要はない(libtorch を知らずに生成できる)。

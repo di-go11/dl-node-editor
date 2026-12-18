@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
-#include "training/entities/domain-objects/DataSpecs/ImageTaskSpecs.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/data_specs/ImageTaskSpecs.hpp"
 
 #include <variant>
 #include <cstddef>

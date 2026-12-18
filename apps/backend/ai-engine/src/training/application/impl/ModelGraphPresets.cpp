@@ -1,13 +1,13 @@
 #include "ModelGraphPresets.hpp"
 
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/BatchNormSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ConcatSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/Conv2DSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/IndexedPoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/PoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/UnpoolingSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/UpsampleSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/BatchNormSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ConcatSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/IndexedPoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/UnpoolingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/UpsampleSpec.hpp"
 
 #include <string>
 

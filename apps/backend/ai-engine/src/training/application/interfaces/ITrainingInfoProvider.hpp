@@ -1,7 +1,7 @@
 #pragma once
 
-#include "training/entities/domain-objects/EpochReport.hpp"
-#include "training/entities/domain-objects/TrainingStatus.hpp"
+#include "training/entities/domain_objects/EpochReport.hpp"
+#include "training/entities/domain_objects/TrainingStatus.hpp"
 
 #include <chrono>
 #include <cstdint>

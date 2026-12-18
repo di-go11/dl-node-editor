@@ -11,7 +11,7 @@ description: src/training配下の変更が、クリーンアーキテクチャ�
 
 | 層 | ディレクトリ | 依存してよいもの | 依存してはいけないもの |
 |---|---|---|---|
-| entities | `entities/domain-objects`, `entities/interface` | 標準ライブラリ、同じentities内の他ファイル | `<torch/torch.h>`、adapters/application/infrastructureの具象クラス |
+| entities | `entities/domain_objects`, `entities/interface` | 標準ライブラリ、同じentities内の他ファイル | `<torch/torch.h>`、adapters/application/infrastructureの具象クラス |
 | application | `application/interfaces`, `application/impl` | entities、application/interfaces | adapters/impl、infrastructureの具象クラス、`<torch/torch.h>` |
 | adapters | `adapters/interfaces`, `adapters/impl` | entities、adapters/interfaces | infrastructureの具象クラス |
 | infrastructure | `infrastructure/*` | entities、adapters/interfaces、libtorch | (最外層なので基本的に制約なし。ただしinfrastructure間の不要な相互依存は避ける) |

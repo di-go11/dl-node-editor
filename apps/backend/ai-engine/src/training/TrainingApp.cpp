@@ -3,15 +3,15 @@
 #include "training/TrainingJob.hpp"
 
 // entities
-#include "training/entities/domain-objects/ModelArchitectureType.hpp"
+#include "training/entities/domain_objects/ModelArchitectureType.hpp"
 
 // application(具象クラス)
 #include "training/application/impl/ModelGraphPresets.hpp"
 
 // infrastructure(具象クラス)
-#include "training/infrastructure/readConfig/ConfigReader.hpp"
+#include "training/infrastructure/read_config/ConfigReader.hpp"
 #include "training/infrastructure/dataset/DatasetLabelMap.hpp"
-#include "training/infrastructure/torchFunc/SeedApplier.hpp"
+#include "training/infrastructure/torch_func/SeedApplier.hpp"
 
 // adapters(具象クラス)
 #include "training/adapters/impl/ConsoleProgressObserver.hpp"

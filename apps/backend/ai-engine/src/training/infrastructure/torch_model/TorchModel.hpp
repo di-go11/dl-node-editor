@@ -1,8 +1,8 @@
 #pragma once
 
 #include "training/adapters/interfaces/IModel.hpp"
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
 
 #include <memory>
 #include <vector>

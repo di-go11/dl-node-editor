@@ -3,9 +3,9 @@
 #include "./TorchModelTrainer.hpp"
 #include "./BatchTensorConverter.hpp"
 
-#include "training/entities/domain-objects/Metrics/EpochMetrics.hpp"
-#include "training/entities/domain-objects/TrainingBatch.hpp"
-#include "training/entities/domain-objects/BatchData.hpp"
+#include "training/entities/domain_objects/metrics/EpochMetrics.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/BatchData.hpp"
 #include "training/entities/image/ImageData.hpp"
 #include "training/entities/image/NormalizedImageData.hpp"
 

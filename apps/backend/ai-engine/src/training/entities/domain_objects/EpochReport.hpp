@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/Metrics/EpochMetrics.hpp"
+#include "training/entities/domain_objects/metrics/EpochMetrics.hpp"
 
 #include <cstdint>
 

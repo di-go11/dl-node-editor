@@ -95,14 +95,14 @@ optimizer はコンストラクタで「更新対象パラメータ」を受け�
 
 | ファイル | 層 | 役割 |
 |---|---|---|
-| `entities/domain-objects/ModelGraph/NodeSpecFields.hpp` | entities | 層パラメータのフィールド定義を集約（`NodeKind` / `visitSpecFields`）。ハッシュ・書き出し・読み込みの唯一の源（§5.6） |
-| `infrastructure/torchModel/ModelGraphArchive.{hpp,cpp}` | infrastructure | `ModelGraph` ⇄ torch archive。`format_version` |
+| `entities/domain_objects/model_graph/NodeSpecFields.hpp` | entities | 層パラメータのフィールド定義を集約（`NodeKind` / `visitSpecFields`）。ハッシュ・書き出し・読み込みの唯一の源（§5.6） |
+| `infrastructure/torch_model/ModelGraphArchive.{hpp,cpp}` | infrastructure | `ModelGraph` ⇄ torch archive。`format_version` |
 | `adapters/interfaces/IModelFactory.hpp` | adapters | `ModelGraph` → `IModel` のポート |
 | `adapters/interfaces/IOptimizerFactory.hpp` | adapters | `(parameters, OptimizerConfig)` → `IOptimizer` のポート |
-| `infrastructure/torchModel/TorchModelFactory.{hpp,cpp}` | infrastructure | `IModelFactory` の libtorch 実装（`TorchLayerBuilder` を内包） |
-| `infrastructure/torchFunc/TorchOptimizerFactory.{hpp,cpp}` | infrastructure | `IOptimizerFactory` の libtorch 実装（`OptimizerType` で分岐） |
-| `infrastructure/torchModel/CheckpointArchiveIO.{hpp,cpp}` | infrastructure | checkpoint レイアウトの読み書きを集約 |
-| `infrastructure/torchModel/CheckpointModelLoader.{hpp,cpp}` | infrastructure | 再構築フロー本体。`RestoredCheckpoint` を返す |
+| `infrastructure/torch_model/TorchModelFactory.{hpp,cpp}` | infrastructure | `IModelFactory` の libtorch 実装（`TorchLayerBuilder` を内包） |
+| `infrastructure/torch_func/TorchOptimizerFactory.{hpp,cpp}` | infrastructure | `IOptimizerFactory` の libtorch 実装（`OptimizerType` で分岐） |
+| `infrastructure/torch_model/CheckpointArchiveIO.{hpp,cpp}` | infrastructure | checkpoint レイアウトの読み書きを集約 |
+| `infrastructure/torch_model/CheckpointModelLoader.{hpp,cpp}` | infrastructure | 再構築フロー本体。`RestoredCheckpoint` を返す |
 | `tests/model_graph_archive_test.cpp` | test | `ModelGraph` ラウンドトリップ |
 | `tests/checkpoint_rebuild_test.cpp` | test | `.pt` 単体からの再構築 |
 
@@ -112,15 +112,15 @@ optimizer はコンストラクタで「更新対象パラメータ」を受け�
 |---|---|---|
 | `adapters/interfaces/IModel.hpp` | `virtual std::vector<at::Tensor> parameters() const = 0;` を追加 | Loader が `IModel` 越しに optimizer を組むために必要。`IModel` は既に `at::Tensor` を露出しているので新たな依存は増えない |
 | `adapters/interfaces/IOptimizer.hpp` | `virtual OptimizerType type() const = 0;` を追加 | checkpoint に種別を記録し、取り違えを検出するため（§5.4） |
-| `entities/domain-objects/OptimizerTypeName.hpp` | 新規。`optimizerTypeName()` | 種別の永続化・表示用の名前 |
-| `entities/domain-objects/OptimizerConfig.hpp` | 継承 → `std::variant` へ | スライシングで `beta1` / `momentum` が factory に届かなかった（§5.5） |
-| `infrastructure/readConfig/ConfigReader.cpp` | optimizer 設定を全行読了後に組み立て。`beta1` / `beta2` / `eps` / `momentum` / `nesterov` キーを追加 | 行順に依存せず variant を作るため |
-| `entities/domain-objects/ModelGraph/ModelGraphFingerprint.cpp` | フィールド列挙を `visitSpecFields` に委譲 | 3 か所の重複を解消（§5.6） |
-| `infrastructure/torchModel/CheckpointArchiveIO.{hpp,cpp}` | `rng_state_cpu` の読み書き、`restoreCpuRngStateIfPresent()` | 学習再開の再現性（§5.9） |
-| `infrastructure/torchModel/CheckpointModelLoader.{hpp,cpp}` | `RestoredCheckpoint::rngStateRestored`、load の最後で RNG 復元 | 再開経路でのみ乱数状態を戻す（§5.9） |
-| `infrastructure/torchModel/ModelGraphArchive.cpp` | `format_version` を新旧で分岐 | 移行ポリシーの明示（§5.10） |
-| `infrastructure/torchModel/TorchModel.hpp` | `parameters()` に `override` を付与 | 実装は既存のまま |
-| `infrastructure/torchModel/TorchCheckpointStore.cpp` | 読み書きを `CheckpointArchiveIO` に委譲。約 50 行 → 約 10 行 | Store と Loader でレイアウトを二重定義しないため |
+| `entities/domain_objects/OptimizerTypeName.hpp` | 新規。`optimizerTypeName()` | 種別の永続化・表示用の名前 |
+| `entities/domain_objects/OptimizerConfig.hpp` | 継承 → `std::variant` へ | スライシングで `beta1` / `momentum` が factory に届かなかった（§5.5） |
+| `infrastructure/read_config/ConfigReader.cpp` | optimizer 設定を全行読了後に組み立て。`beta1` / `beta2` / `eps` / `momentum` / `nesterov` キーを追加 | 行順に依存せず variant を作るため |
+| `entities/domain_objects/model_graph/ModelGraphFingerprint.cpp` | フィールド列挙を `visitSpecFields` に委譲 | 3 か所の重複を解消（§5.6） |
+| `infrastructure/torch_model/CheckpointArchiveIO.{hpp,cpp}` | `rng_state_cpu` の読み書き、`restoreCpuRngStateIfPresent()` | 学習再開の再現性（§5.9） |
+| `infrastructure/torch_model/CheckpointModelLoader.{hpp,cpp}` | `RestoredCheckpoint::rngStateRestored`、load の最後で RNG 復元 | 再開経路でのみ乱数状態を戻す（§5.9） |
+| `infrastructure/torch_model/ModelGraphArchive.cpp` | `format_version` を新旧で分岐 | 移行ポリシーの明示（§5.10） |
+| `infrastructure/torch_model/TorchModel.hpp` | `parameters()` に `override` を付与 | 実装は既存のまま |
+| `infrastructure/torch_model/TorchCheckpointStore.cpp` | 読み書きを `CheckpointArchiveIO` に委譲。約 50 行 → 約 10 行 | Store と Loader でレイアウトを二重定義しないため |
 | `main.cpp` | model / optimizer を factory 経由に。optimizer は `appConfig.optimizer` から生成 | cold start と再構築で同じ生成口を通す |
 | `tests/model_evaluator_test.cpp` | `FakeModel` に `parameters()` を追加 | `IModel` の純粋仮想関数追加への追従 |
 | `CMakeLists.txt` | テスト 2 つを追加 | — |

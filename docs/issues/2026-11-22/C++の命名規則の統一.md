@@ -75,7 +75,7 @@ C++ には、Python の PEP 8 や Rust の標準のような**言語全体で1�
 |---|---|---|
 | 1 | 規則を `/workspaces/CLAUDE.md` の「コーディング方針」に書く(Claude が新しいファイルを作るときにも従えるようにする) | ドキュメントのみ |
 | 2 | 「個別に直すもの」の 1〜5 | 小。学習率スケジューラの作業(feat/LearningRateScheduler)と一緒に入れてよい |
-| 3 | ディレクトリ名を snake_case にする(層ごとに PR を分ける) | 大。下の表 |
+| 3 | ディレクトリ名を snake_case にする(層ごとに PR を分ける) | 大。下の表。**2026-12-18 実施済み**(ブランチ `refactor/naming-convention`)。include が層をまたぐため、層ごとには分けず 1 つにまとめた。名前空間 `torchFunc` / `cudaProcess` も `torch_func` / `cuda_process` にした |
 | 4 | アクセサの書き方をそろえる(下の「決めること」で決めた方へ) | 中 |
 
 段階 3 で変えるディレクトリと、include を書き換えるファイル数(2026-11-22 時点):

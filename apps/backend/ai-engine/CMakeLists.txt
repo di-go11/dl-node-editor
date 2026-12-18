@@ -339,7 +339,7 @@ target_compile_definitions(training_smoke_test PRIVATE
 #       libtorch 非依存。ai_engine_lib には依存せず、ThreadExecutor.cpp だけをビルドする。
 add_executable(thread_executor_test
 	tests/thread_executor_test.cpp
-	src/training/adapters/impl/parallelProcessFn/ThreadExecutor.cpp)
+	src/training/adapters/impl/parallel_process_fn/ThreadExecutor.cpp)
 target_include_directories(thread_executor_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src
 	${CMAKE_CURRENT_SOURCE_DIR}
@@ -361,8 +361,8 @@ set_property(TARGET device_config_test PROPERTY CXX_STANDARD 17)
 #       libtorch 非依存(entities のみ)。ai_engine_lib には依存せず、必要な .cpp だけをビルドする。
 add_executable(graph_shape_inference_test
 	tests/graph_shape_inference_test.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphValidation.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphShapeInference.cpp
+	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp
+	src/training/entities/domain_objects/model_graph/dag/GraphShapeInference.cpp
 )
 target_include_directories(graph_shape_inference_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -424,7 +424,7 @@ set_property(TARGET training_job_manager_test PROPERTY CXX_STANDARD 17)
 # GraphValidation.cpp(entities のみ、torch 非依存)だけを直接ビルドする。
 add_executable(training_proto_mapper_test
 	tests/training_proto_mapper_test.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphValidation.cpp)
+	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp)
 target_include_directories(training_proto_mapper_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(training_proto_mapper_test PRIVATE ai_engine_grpc ai_engine_proto)

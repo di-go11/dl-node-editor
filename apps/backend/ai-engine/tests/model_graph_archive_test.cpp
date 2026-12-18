@@ -15,13 +15,13 @@
 
 #include <torch/torch.h>
 
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/ActivationType.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/ModelGraphBuilder.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/PoolingType.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ActivationType.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpec.hpp"
+#include "training/entities/domain_objects/model_graph/dag/ModelGraphBuilder.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraphFingerprint.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PoolingType.hpp"
 #include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
 using checkpoint::infrastructure::libtorch::writeModelGraph;
 using checkpoint::infrastructure::libtorch::readModelGraph;

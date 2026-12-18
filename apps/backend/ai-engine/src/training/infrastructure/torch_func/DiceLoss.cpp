@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/DiceLoss.hpp"
+#include "training/infrastructure/torch_func/DiceLoss.hpp"
 
 #include <torch/torch.h>
 

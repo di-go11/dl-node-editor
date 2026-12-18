@@ -200,7 +200,7 @@ cv::resize(src, dst, cv::Size(dstW, dstH), 0, 0, interp);
 
 ## 5. `ImageData`との対応関係
 
-[ImageData.hpp](../src/training/entities/domain-objects/ImageData.hpp)は`shape`(`{channels, height, width}`)と`values`(平坦化された`float`配列)を持つ、フレームワーク非依存のDTO。`cv::Mat`から変換する際は:
+[ImageData.hpp](../src/training/entities/domain_objects/ImageData.hpp)は`shape`(`{channels, height, width}`)と`values`(平坦化された`float`配列)を持つ、フレームワーク非依存のDTO。`cv::Mat`から変換する際は:
 
 1. `cv::cvtColor`でBGR→RGBに変換
 2. 必要に応じて`cv::Mat::convertTo`で`float`型・`0.0〜1.0`等の正規化スケールに変換

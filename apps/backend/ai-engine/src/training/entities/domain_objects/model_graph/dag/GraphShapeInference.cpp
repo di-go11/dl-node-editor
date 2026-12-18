@@ -1,7 +1,7 @@
 #include "GraphShapeInference.hpp"
 
-#include "training/entities/domain-objects/ModelGraph/NodeShapeRules.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodePorts.hpp"
+#include "training/entities/domain_objects/model_graph/NodeShapeRules.hpp"
+#include "training/entities/domain_objects/model_graph/NodePorts.hpp"
 
 #include <string>
 #include <unordered_map>

@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/Softmax.hpp"
+#include "training/infrastructure/torch_func/Softmax.hpp"
 
 #include <torch/torch.h>
 

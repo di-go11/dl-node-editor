@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/precision/BF16Support.hpp"
+#include "training/infrastructure/torch_func/precision/BF16Support.hpp"
 
 #include <ATen/cuda/CUDAContext.h>
 #include <torch/torch.h>
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace training::infrastructure::torchFunc
+namespace training::infrastructure::torch_func
 {
     bool isBf16Supported(const ComputeDevice &device)
     {

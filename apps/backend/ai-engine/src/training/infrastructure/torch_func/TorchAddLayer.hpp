@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/Layers/AddSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/AddSpec.hpp"
 #include "training/adapters/interfaces/ILayer.hpp"
 
 #include <torch/torch.h>

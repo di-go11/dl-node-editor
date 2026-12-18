@@ -4,10 +4,10 @@
 
 #include "training/application/impl/StartTrainingCommand.hpp"
 #include "training/application/interfaces/ITrainingInfoProvider.hpp"
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
-#include "training/entities/domain-objects/TrainingStatus.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
+#include "training/entities/domain_objects/TrainingStatus.hpp"
 
 #include <string>
 #include <vector>

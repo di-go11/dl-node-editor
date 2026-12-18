@@ -1,5 +1,5 @@
-#include "training/infrastructure/torchFunc/TorchLinearLayer.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/TorchLinearLayer.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 TorchLinearLayer::TorchLinearLayer(const LinearSpec &params) : _module(torch::nn::LinearOptions(params.inFeatures, params.outFeatures).bias(params.bias)) {}
 
@@ -20,5 +20,5 @@ void TorchLinearLayer::setTrain(bool trainingMode)
 
 void TorchLinearLayer::to(const ComputeDevice &device)
 {
-    _module->to(training::infrastructure::torchFunc::deviceToTorch(device));
+    _module->to(training::infrastructure::torch_func::deviceToTorch(device));
 }

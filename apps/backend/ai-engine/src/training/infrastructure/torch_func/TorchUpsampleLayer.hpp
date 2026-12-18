@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/Layers/UpsampleSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/UpsampleSpec.hpp"
 #include "training/adapters/interfaces/ILayer.hpp"
 
 #include <torch/nn/modules/upsampling.h>

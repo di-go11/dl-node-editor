@@ -1,5 +1,5 @@
-#include "training/infrastructure/torchFunc/TorchUnpoolingLayer.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/TorchUnpoolingLayer.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 namespace
 {
@@ -32,5 +32,5 @@ void TorchUnpoolingLayer::setTrain(bool trainingMode)
 
 void TorchUnpoolingLayer::to(const ComputeDevice &device)
 {
-    _module->to(training::infrastructure::torchFunc::deviceToTorch(device));
+    _module->to(training::infrastructure::torch_func::deviceToTorch(device));
 }

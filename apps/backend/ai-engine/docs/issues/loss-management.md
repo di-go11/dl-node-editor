@@ -2,19 +2,19 @@
 
 ## 背景
 
-`Dice_loss` / `Focal_loss` / `Combo_loss` / `Boundary_loss`(いずれも`ILoss`実装、`infrastructure/torchFunc/`配下)とテスト(`tests/loss_function_test.cpp`)は実装済み。既存の`CrossEntropy`を含め5種類の損失関数が揃っている。
+`Dice_loss` / `Focal_loss` / `Combo_loss` / `Boundary_loss`(いずれも`ILoss`実装、`infrastructure/torch_func/`配下)とテスト(`tests/loss_function_test.cpp`)は実装済み。既存の`CrossEntropy`を含め5種類の損失関数が揃っている。
 
 しかし現状、`TrainingApp.cpp`では`auto loss = std::make_shared<CrossEntropy>();`と決め打ちになっており、`.config`から損失関数を選ぶ手段がない。`OptimizerConfig` / `IOptimizerFactory` / `TorchOptimizerFactory`(Optimizerの選択機構)と全く同じパターンで、Loss側にも同様の設定駆動の仕組みを作る。
 
-`LossConfig`(`entities/domain-objects/LossConfig.hpp`)は実装済み。`OptimizerConfig`と同じ`std::variant`方式で、`CrossEntropyConfig` / `MseLossConfig` / `DiceLossConfig` / `FocalLossConfig` / `ComboLossConfig` / `BoundaryLossConfig`を種別ごとに持つ。infrastructure側の同名`ILoss`実装クラスとグローバル名前空間で衝突しないよう、設定側は`*Config`サフィックスを付けている(`AdamOptimizer` / `AdamOptimizerConfig`と同じ命名規則)。
+`LossConfig`(`entities/domain_objects/LossConfig.hpp`)は実装済み。`OptimizerConfig`と同じ`std::variant`方式で、`CrossEntropyConfig` / `MseLossConfig` / `DiceLossConfig` / `FocalLossConfig` / `ComboLossConfig` / `BoundaryLossConfig`を種別ごとに持つ。infrastructure側の同名`ILoss`実装クラスとグローバル名前空間で衝突しないよう、設定側は`*Config`サフィックスを付けている(`AdamOptimizer` / `AdamOptimizerConfig`と同じ命名規則)。
 
 ## やること
 
 - [x] `ILossFactory`(`adapters/interfaces/ILossFactory.hpp`)を追加する
   - 当初案は`create(const LossConfig &config)`だったが、実装では`create(config, int numClasses, int64_t ignoreIndex)`とした(下の「決定事項」参照)
-- [x] `TorchLossFactory`(`infrastructure/torchFunc/TorchLossFactory.hpp/.cpp`)を追加する
+- [x] `TorchLossFactory`(`infrastructure/torch_func/TorchLossFactory.hpp/.cpp`)を追加する
   - `TorchOptimizerFactory`と同じく`std::visit` + `Overloaded`で`LossConfig`の各alternativeを対応する`ILoss`実装に変換する
-- [x] `AppConfig`(`entities/domain-objects/AppConfig.hpp`)に`LossConfig loss`を追加する(あわせて`int64_t ignoreIndex`も追加)
+- [x] `AppConfig`(`entities/domain_objects/AppConfig.hpp`)に`LossConfig loss`を追加する(あわせて`int64_t ignoreIndex`も追加)
 - [x] `ConfigReader.cpp`に`.config`からの`LossConfig`組み立てを追加する(`loss_type` / `gamma` / `alpha` / `ignore_index`。`num_classes`は廃止、下の「決定事項」参照)
 - [x] `TrainingApp.cpp`の決め打ち箇所を`lossFactory->create(appConfig.loss, numClasses, appConfig.ignoreIndex)`に置き換える
 - [x] `CheckpointModelLoader`など、checkpointから再構築する経路がある場合はそちらにも同様の配線が必要か確認する
@@ -38,9 +38,9 @@
 ## 影響範囲
 
 - 新規: `adapters/interfaces/ILossFactory.hpp`
-- 新規: `infrastructure/torchFunc/TorchLossFactory.hpp/.cpp`
-- `entities/domain-objects/AppConfig.hpp`
-- `infrastructure/readConfig/ConfigReader.cpp`
+- 新規: `infrastructure/torch_func/TorchLossFactory.hpp/.cpp`
+- `entities/domain_objects/AppConfig.hpp`
+- `infrastructure/read_config/ConfigReader.cpp`
 - `TrainingApp.cpp`
 - (未決定事項次第で)モデルグラフ構築処理、`ModelGraph`関連
 

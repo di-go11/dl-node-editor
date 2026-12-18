@@ -1,8 +1,8 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
 #include "checkpoint/entities/ModelId.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
 #include "training/entities/utils/Overloaded.hpp"
 
 #include <cmath>

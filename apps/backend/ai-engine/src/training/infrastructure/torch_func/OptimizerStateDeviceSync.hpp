@@ -2,7 +2,7 @@
 
 #include <torch/torch.h>
 
-namespace training::infrastructure::torchFunc
+namespace training::infrastructure::torch_func
 {
     // optimizer->load() 直後、optimizer state のテンソル(Adam の exp_avg /
     // exp_avg_sq、SGD の momentum_buffer など)は checkpoint 保存時の device 上に

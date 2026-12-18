@@ -1,8 +1,8 @@
-#include "training/infrastructure/torchFunc/TorchActivationLayer.hpp"
-#include "training/infrastructure/torchFunc/ReLU.hpp"
-#include "training/infrastructure/torchFunc/Sigmoid.hpp"
-#include "training/infrastructure/torchFunc/Softmax.hpp"
-#include "training/infrastructure/torchFunc/Tanh.hpp"
+#include "training/infrastructure/torch_func/TorchActivationLayer.hpp"
+#include "training/infrastructure/torch_func/ReLU.hpp"
+#include "training/infrastructure/torch_func/Sigmoid.hpp"
+#include "training/infrastructure/torch_func/Softmax.hpp"
+#include "training/infrastructure/torch_func/Tanh.hpp"
 
 #include <torch/torch.h>
 

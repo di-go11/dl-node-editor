@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "training/entities/domain-objects/CheckpointMeta.hpp"
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
-#include "training/entities/domain-objects/OptimizerConfig.hpp"
+#include "training/entities/domain_objects/CheckpointMeta.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
+#include "training/entities/domain_objects/OptimizerConfig.hpp"
 
 class IModel;
 class IModelFactory;

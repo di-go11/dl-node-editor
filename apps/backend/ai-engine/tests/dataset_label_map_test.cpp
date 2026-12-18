@@ -12,8 +12,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "training/entities/domain-objects/DatasetSplit.hpp"
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/DatasetSplit.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
 #include "training/entities/image/ColorLabelMap.hpp"
 #include "training/entities/image/RgbColor.hpp"
 #include "training/infrastructure/dataset/DatasetLabelMap.hpp"

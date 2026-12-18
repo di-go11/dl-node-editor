@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/CrossEntropy.hpp"
+#include "training/infrastructure/torch_func/CrossEntropy.hpp"
 
 #include <torch/torch.h>
 

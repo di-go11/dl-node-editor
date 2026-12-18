@@ -1,7 +1,7 @@
-#include "training/infrastructure/torchFunc/SGDOptimizer.hpp"
-#include "training/infrastructure/torchFunc/OptimizerLoadKeepingOptions.hpp"
-#include "training/infrastructure/torchFunc/OptimizerStateDeviceSync.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
+#include "training/infrastructure/torch_func/SGDOptimizer.hpp"
+#include "training/infrastructure/torch_func/OptimizerLoadKeepingOptions.hpp"
+#include "training/infrastructure/torch_func/OptimizerStateDeviceSync.hpp"
+#include "training/infrastructure/torch_model/TorchCheckpointArchive.hpp"
 
 #include <torch/torch.h>
 
@@ -41,12 +41,12 @@ void SGDOptimizer::readFrom(ICheckpointReader &archive)
 {
     // 状態(momentum_buffer)は checkpoint から引き継ぎ、lr などは今回の指定値のまま残す
     // (学習再開時にハイパーパラメータを変えられるようにするため)。
-    training::infrastructure::torchFunc::loadStateKeepingOptions<torch::optim::SGDOptions>(
+    training::infrastructure::torch_func::loadStateKeepingOptions<torch::optim::SGDOptions>(
         *_optim, toTorchArchive(archive));
 
     // load 直後は state(momentum_buffer)が保存時の device 上にあるため、
     // param の device へ揃える(CPU 保存 → GPU 再開 などで step() が壊れるのを防ぐ)。
-    training::infrastructure::torchFunc::syncOptimizerStateToParamDevice<torch::optim::SGDParamState>(
+    training::infrastructure::torch_func::syncOptimizerStateToParamDevice<torch::optim::SGDParamState>(
         *_optim,
         [](torch::optim::SGDParamState &s, const torch::Device &dev)
         {

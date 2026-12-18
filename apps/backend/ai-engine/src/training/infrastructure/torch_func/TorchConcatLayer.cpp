@@ -1,6 +1,6 @@
 #include "TorchConcatLayer.hpp"
 
-#include "training/entities/domain-objects/ModelGraph/Layers/ConcatSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/ConcatSpec.hpp"
 
 #include <cstdint>
 

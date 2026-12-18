@@ -15,7 +15,7 @@
 | `/workspaces/apps/backend/proto/model_graph.proto` | **モデル構造の表現(DAG)**。エディタの保存形式と API の中心になる |
 | `/workspaces/apps/backend/proto/training.proto` | 学習の開始・進捗・停止。optimizer / loss / データ設定の選択肢 |
 | `/workspaces/apps/backend/proto/capabilities.proto` | 使えるデバイス(CPU / CUDA)の取得 |
-| `/workspaces/apps/backend/ai-engine/src/training/entities/domain-objects/ModelGraph/NodePorts.hpp` | **層ごとのポート定義の正本**(ポート名、ポートの種類、複数接続の可否) |
+| `/workspaces/apps/backend/ai-engine/src/training/entities/domain_objects/model_graph/NodePorts.hpp` | **層ごとのポート定義の正本**(ポート名、ポートの種類、複数接続の可否) |
 | `/workspaces/apps/backend/ai-engine/modelconfigs/test_segnet_dag.json` | 学習開始リクエストの実例(JSON の表記の手本) |
 
 ---

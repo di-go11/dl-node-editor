@@ -35,7 +35,7 @@ resume は **方針**(config / GUI トグル / ファイル選択)であって�
 ### 2. `CheckpointMeta` で復元メタを返す
 
 ```cpp
-// entities/domain-objects/CheckpointMeta.hpp
+// entities/domain_objects/CheckpointMeta.hpp
 struct CheckpointMeta
 {
     unsigned int epoch = 0;      // 保存時の epoch(解釈は呼び出し側)
@@ -94,7 +94,7 @@ cold start と resume を明示的に分ける。現状の規模なら `main.cpp
 
 ### store 層(完了)
 
-- [x] `CheckpointMeta.hpp`(`entities/domain-objects`)を追加(`epoch` + `bestMetric`、`#pragma once`)
+- [x] `CheckpointMeta.hpp`(`entities/domain_objects`)を追加(`epoch` + `bestMetric`、`#pragma once`)
 - [x] `ICheckpointStore`: `saveLast(const CheckpointMeta&)` 追加、`save*` は `CheckpointMeta` 受け取り、
       `loadBest` / `loadLast` / `loadFrom` を `CheckpointMeta` 返却に統一
 - [x] `TorchCheckpointStore`:

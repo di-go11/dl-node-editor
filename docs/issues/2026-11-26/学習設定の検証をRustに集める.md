@@ -166,7 +166,7 @@ message ValidateModelGraphResponse {
 | `src/training/ModelGraphCheck.{hpp,cpp}`(新規) | `checkModelGraph(graph, dataSpec, datasetPath)`。1. `validateGraphStructure()`。問題があればそれだけを返す(閉路などがあると形を計算できないため)<br>2. segmentation なら `validateGraphShapes(graph, {3, input_height, input_width}, クラス数)`、それ以外は `inferGraphShapes()` の問題だけ<br>3. クラス数は `loadDatasetLabelMap(annotation, dataset_path).entryCount()`。読めなければ `DatasetUnreadableError`<br>`loadDatasetLabelMap`(infrastructure)を使うので、`TrainingJob` と同じ合成の層に置いた。段階 4 でも使う |
 | `api/grpc/TrainingProtoMapper.{hpp,cpp}` | `toModelGraphCheckRequest()`(層のパラメータの確認は StartTraining と同じ。構造は確かめない)、`fillValidateModelGraphResponse()` |
 | `api/grpc/TrainingServiceImpl.{hpp,cpp}` | `ValidateModelGraph`。`_jobManager` には触らない(学習中でも動く) |
-| `entities/.../DAG/GraphShapeInference.cpp` | 形の問題にノードの添字(`nodeIndex`)を入れる。これまではノード ID だけで、Rust が `model_graph.nodes[i]` にできなかった。最終出力の問題(チャンネル数 ≠ クラス数など)は、その出力を出しているノードの添字にする |
+| `entities/.../dag/GraphShapeInference.cpp` | 形の問題にノードの添字(`nodeIndex`)を入れる。これまではノード ID だけで、Rust が `model_graph.nodes[i]` にできなかった。最終出力の問題(チャンネル数 ≠ クラス数など)は、その出力を出しているノードの添字にする |
 
 失敗の扱い:
 

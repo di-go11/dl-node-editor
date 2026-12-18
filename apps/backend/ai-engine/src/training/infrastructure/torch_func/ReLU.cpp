@@ -1,4 +1,4 @@
-#include "training/infrastructure/torchFunc/ReLU.hpp"
+#include "training/infrastructure/torch_func/ReLU.hpp"
 
 #include <torch/torch.h>
 

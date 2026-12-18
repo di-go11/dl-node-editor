@@ -1,7 +1,7 @@
 #pragma once
 
 #include "training/adapters/interfaces/ILayer.hpp"
-#include "training/entities/domain-objects/ModelGraph/Layers/Conv2DSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
 
 #include <torch/nn/modules/conv.h>
 

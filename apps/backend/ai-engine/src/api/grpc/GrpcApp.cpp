@@ -6,10 +6,10 @@
 #include "api/grpc/CheckpointServiceImpl.hpp"
 #include "training/TrainingJob.hpp"
 #include "training/adapters/impl/TrainingJobManager.hpp"
-#include "training/infrastructure/torchFunc/CudaCapabilityProvider.hpp"
-#include "training/infrastructure/torchFunc/SeedApplier.hpp"
+#include "training/infrastructure/torch_func/CudaCapabilityProvider.hpp"
+#include "training/infrastructure/torch_func/SeedApplier.hpp"
 #include "training/infrastructure/serve/TrainingRuntimeConfig.hpp"
-#include "training/infrastructure/torchFunc/memory/CudaCacheRelease.hpp"
+#include "training/infrastructure/torch_func/memory/CudaCacheRelease.hpp"
 
 #include <iostream>
 
@@ -47,7 +47,7 @@ namespace
     {
         return device == ComputeDeviceType::Cuda;
     }
-    namespace cudaProcess = training::infrastructure::torchFunc::cudaProcess;
+    namespace cuda_process = training::infrastructure::torch_func::cuda_process;
 }
 
 void runGrpcServer()
@@ -63,7 +63,7 @@ void runGrpcServer()
             {
                 if (isCuda(command.device.type))
                 {
-                    cudaProcess::releaseCudaCache();
+                    cuda_process::releaseCudaCache();
                 }
             };
 

@@ -2,7 +2,7 @@
 
 #include "training/application/impl/StartTrainingCommand.hpp"
 #include "training/application/interfaces/ITrainingInfoProvider.hpp"
-#include "training/entities/domain-objects/TrainingStatus.hpp"
+#include "training/entities/domain_objects/TrainingStatus.hpp"
 
 #include <memory>
 #include <stdexcept>

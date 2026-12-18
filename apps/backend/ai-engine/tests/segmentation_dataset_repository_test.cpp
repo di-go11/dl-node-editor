@@ -23,16 +23,16 @@
 #include <utility>
 #include <vector>
 
-#include "training/adapters/impl/parallelProcessFn/SequentialExecutor.hpp"
-#include "training/adapters/impl/parallelProcessFn/ThreadExecutor.hpp"
+#include "training/adapters/impl/parallel_process_fn/SequentialExecutor.hpp"
+#include "training/adapters/impl/parallel_process_fn/ThreadExecutor.hpp"
 #include "training/adapters/impl/timer/NullTimeRecorder.hpp"
 #include "training/application/interfaces/image/IImagePreprocessor.hpp"
 #include "training/application/interfaces/image/ISegmentationAugmenter.hpp"
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/DatasetSplit.hpp"
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
-#include "training/entities/domain-objects/TrainingBatch.hpp"
-#include "training/entities/domain-objects/TrainParam.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/DatasetSplit.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/TrainParam.hpp"
 #include "training/entities/image/ImageData.hpp"
 #include "training/entities/image/LetterboxPolicy.hpp"
 #include "training/infrastructure/dataset/DatasetRepositoryFactory.hpp"

@@ -1,14 +1,14 @@
-#include "training/infrastructure/torchModel/TorchModel.hpp"
+#include "training/infrastructure/torch_model/TorchModel.hpp"
 
 #include "training/adapters/interfaces/ILayer.hpp"
 #include "training/adapters/interfaces/ILayerBuilders.hpp"
 #include "training/adapters/interfaces/ILoss.hpp"
 #include "training/adapters/interfaces/IOptimizer.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodePorts.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
-#include "training/infrastructure/torchFunc/precision/AutocastGuard.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/model_graph/NodePorts.hpp"
+#include "training/infrastructure/torch_model/TorchCheckpointArchive.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/precision/AutocastGuard.hpp"
 
 #include <torch/torch.h>
 
@@ -91,7 +91,7 @@ TorchModel::TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder,
 at::Tensor TorchModel::forward(const at::Tensor &input)
 {
     AutocastGuard autocast(_precision == FloatPrecision::BF16);
-    const at::Tensor graphInput = input.to(training::infrastructure::torchFunc::deviceToTorch(_device));
+    const at::Tensor graphInput = input.to(training::infrastructure::torch_func::deviceToTorch(_device));
 
     // results[i] = ノード i の出力(出力ポートの順)。後続のノードがここから引く。
     std::vector<std::vector<at::Tensor>> results(_layers.size());
@@ -114,7 +114,7 @@ at::Tensor TorchModel::trainStep(at::Tensor &input, at::Tensor &target, ILoss &l
 {
     at::Tensor prediction = forward(input); // forwardの再利用(入力の device 合わせも forward 内で実施)
 
-    at::Tensor targetOnDevice = target.to(training::infrastructure::torchFunc::deviceToTorch(_device));
+    at::Tensor targetOnDevice = target.to(training::infrastructure::torch_func::deviceToTorch(_device));
 
     at::Tensor lossValue;
     loss.lossOut(prediction, targetOnDevice, lossValue); // 損失計算

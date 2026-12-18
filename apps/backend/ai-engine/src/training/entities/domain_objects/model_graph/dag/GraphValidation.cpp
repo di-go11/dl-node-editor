@@ -1,7 +1,7 @@
 #include "GraphValidation.hpp"
 
 #include "NodeChecker.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodePorts.hpp"
+#include "training/entities/domain_objects/model_graph/NodePorts.hpp"
 
 #include <optional>
 #include <set>
