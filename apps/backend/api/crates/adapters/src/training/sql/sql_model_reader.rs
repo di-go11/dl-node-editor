@@ -6,8 +6,8 @@ use entities::model::{
 };
 use entities::training::config::{
     DataSpec, FloatPrecision, ImageAnnotationConfig, ImageSpec, ImageTaskSpec,
-    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss, Optimizer,
-    PascalVocConfig, RgbColor, SegmentationSpec, TrainingConfig,
+    LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss,
+    Optimizer, PascalVocConfig, RgbColor, SegmentationSpec, TrainingConfig,
 };
 use entities::training::TrainingJobStatus;
 use entities::training::{ClassificationMetrics, JobId, Metrics, SegmentationMetrics};
