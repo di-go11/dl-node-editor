@@ -295,8 +295,9 @@ namespace
 
     // ---- CNN + Transformer のグラフ ----
 
-    // Conv → PatchEmbedding → PositionalEncoding → TransformerEncoderLayer ─┬→ Add → LayerNorm → TokensToFeatureMap → Upsample → Conv
+    // Conv → PatchEmbedding → PositionalEncoding → TransformerEncoderLayer ─┬→ Add → LayerNorm → Linear → TokensToFeatureMap → Upsample → Conv
     //                                     └──────── SelfAttention ─────────┘
+    // (Linear はトークン列の D に作用する。ポートの種類が Any なので、トークン列もつなげる)
     ModelGraph makeHybridGraph(int64_t numClasses)
     {
         ModelGraphBuilder graph;
@@ -313,6 +314,7 @@ namespace
         const std::string attention = graph.add(NodeSpec{SelfAttentionSpec{16, 2, 0.0, true}});
         graph.add(NodeSpec{AddSpec{}}, {NodeInput{"x", PortRef{encoder, "y"}}, NodeInput{"x", PortRef{attention, "y"}}});
         graph.add(NodeSpec{LayerNormSpec{16, 1e-5}});
+        graph.add(NodeSpec{LinearSpec{16, 16, true}});
         graph.add(NodeSpec{TokensToFeatureMapSpec{4, 4}});
         UpsampleSpec upsample;
         upsample.upsampleMode = UpsampleMode::Bilinear;

@@ -35,6 +35,7 @@ input → [Conv …] → [PatchEmbedding] → [PositionalEncoding] → [Transfor
 
 - **`ActivationType` に GELU を足す**(Transformer で標準の活性化関数)
 - **Add をトークン列にも使えるようにする**(残差接続 `x + Attention(x)` を、個別の層から組めるようにする)。ポートはもともと `any` だが、形状の規則が特徴マップしか受け付けていなかった
+- **Linear のポートを `any` にする**: 形状の規則はもともとトークン列(D に作用する)を受け付けていたが、ポートの種類が `feature` だったため、トークン列をつなぐと種類の検証で拒否されていた。fingerprint にポートの種類は含まれないので、既存の checkpoint には影響しない
 
 ### 決めたこと
 

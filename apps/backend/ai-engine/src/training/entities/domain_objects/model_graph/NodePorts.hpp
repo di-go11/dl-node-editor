@@ -52,12 +52,13 @@ inline NodePortSpec nodePortsOf(const BatchNormSpec &)
         {InputPortSpec{"x"}},
         {OutputPortSpec{"y"}}};
 }
-// Linearは入力1つ(x)と出力1つ(y)
+// Linearは入力1つ(x)と出力1つ(y)。最後の次元(特徴マップなら W、トークン列なら D)に作用するので、
+// 種類は Any(出力は入力と同じ種類になる)。
 inline NodePortSpec nodePortsOf(const LinearSpec &)
 {
     return {
-        {InputPortSpec{"x"}},
-        {OutputPortSpec{"y"}}};
+        {InputPortSpec{"x", PortKind::Any}},
+        {OutputPortSpec{"y", PortKind::Any}}};
 }
 
 // Poolingは入力1つ(x)と出力1つ(y)とインデックス(indices)
