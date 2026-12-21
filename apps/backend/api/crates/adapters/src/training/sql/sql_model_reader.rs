@@ -24,7 +24,8 @@ impl ModelSummaryProvider for SqliteTrainingRepository {
         // 各モデルの最新の run(ModelTrainingConfigProvider と同じ順で選ぶ)と、その設定のタスクを結合する。
         // run が 1 件もないモデルは JOIN で落ちる
         // (insert_model の後に C++ の学習開始が失敗した場合などにできる。issue doc 作業8)。
-        // 完了エポック数は、そのモデルの全 run の training_epochs.epoch の最大値(0 始まり)から求める。
+        // 完了エポック数は、そのモデルの全 run の training_epochs.epoch の最大値。
+        // epoch は C++ から届く「終了したエポック数」(1 始まり。proto の EpochProgress.epoch)なので、最大値がそのまま完了エポック数になる。
         // 最近学習したモデルほど上に出す。
         let rows = sqlx::query(
             "SELECT m.model_id, m.model_name, m.created_at, \
@@ -65,11 +66,8 @@ fn read_summary(row: &SqliteRow) -> Result<ModelSummary, FetchModelError> {
         started_at: get(row, "started_at")?,
         finished_at: get(row, "finished_at")?,
     };
-    // epoch は 0 始まりなので、記録があれば最大値 + 1 が完了したエポック数
-    let completed_epochs = match get::<Option<u32>>(row, "last_epoch")? {
-        Some(last_epoch) => last_epoch + 1,
-        None => 0,
-    };
+    // エポックの記録が 1 件もなければ 0
+    let completed_epochs = get::<Option<u32>>(row, "last_epoch")?.unwrap_or(0);
     Ok(ModelSummary::new(
         model_id,
         get::<String>(row, "model_name")?,
@@ -860,18 +858,18 @@ mod tests {
         repo.insert_training_run(&first, &config, &model_id())
             .await
             .unwrap();
-        for epoch in 0..3 {
+        for epoch in 1..=3 {
             insert_epoch_row(&repo, "job-1", epoch).await;
         }
         repo.update_training_run(&first, &TrainingJobStatus::Stopped)
             .await
             .unwrap();
-        // 再開した run(epoch 3, 4 を記録して失敗)
+        // 再開した run(4, 5 エポック目を記録して失敗)
         repo.insert_training_run(&second, &config, &model_id())
             .await
             .unwrap();
-        insert_epoch_row(&repo, "job-2", 3).await;
         insert_epoch_row(&repo, "job-2", 4).await;
+        insert_epoch_row(&repo, "job-2", 5).await;
         repo.update_training_run(
             &second,
             &TrainingJobStatus::Failed {
@@ -894,7 +892,7 @@ mod tests {
             }
         );
         assert!(summary.last_run().finished_at.is_some());
-        // epoch 0〜4 を記録したので 5 エポック完了
+        // epoch 1〜5 を記録したので 5 エポック完了
         assert_eq!(summary.completed_epochs(), 5);
         assert!(summary.resumable());
     }
