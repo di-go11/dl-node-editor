@@ -17,6 +17,13 @@ pub enum NodeSpec {
     Upsample(UpsampleSpec),
     Add(AddSpec),
     Concat(ConcatSpec),
+    PatchEmbedding(PatchEmbeddingSpec),
+    TokensToFeatureMap(TokensToFeatureMapSpec),
+    PositionalEncoding(PositionalEncodingSpec),
+    LayerNorm(LayerNormSpec),
+    SelfAttention(SelfAttentionSpec),
+    MultiHeadAttention(MultiHeadAttentionSpec),
+    TransformerEncoderLayer(TransformerEncoderLayerSpec),
 }
 
 // Conv2D
@@ -70,6 +77,7 @@ pub enum ActivationType {
     Sigmoid,
     Softmax,
     Tanh,
+    Gelu,
 }
 // Activation
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +130,82 @@ pub struct AddSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConcatSpec;
 
+// ===== Self-Attention / Transformer =====
+// トークン列 (N, L, D) を扱う層。embed_dim はつながっているトークン列の D と一致していること
+// (形の整合は C++ が学習の開始時に確かめる)。
+
+// PatchEmbedding
+// 特徴マップをパッチに分けてトークン列にする。H と W は patch_size で割り切れること。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchEmbeddingSpec {
+    pub in_channels: i64,
+    pub embed_dim: i64,
+    pub patch_size: i64,
+}
+
+// TokensToFeatureMap
+// トークン列を特徴マップ (D, height, width) に並べ直す。height * width = L であること。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokensToFeatureMapSpec {
+    pub height: i64,
+    pub width: i64,
+}
+
+// PositionalEncodingType
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PositionalEncodingType {
+    Unspecified,
+    Learned,
+    Sinusoidal,
+}
+// PositionalEncoding
+// learned では入力のトークン数 L = num_tokens であること。sinusoidal では num_tokens を使わない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionalEncodingSpec {
+    pub encoding_type: PositionalEncodingType,
+    pub num_tokens: i64,
+    pub embed_dim: i64,
+}
+
+// LayerNorm
+// トークン列では D、特徴マップでは C の方向で正規化する。num_features はその次元の大きさ。
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerNormSpec {
+    pub num_features: i64,
+    pub eps: f64,
+}
+
+// SelfAttention
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelfAttentionSpec {
+    pub embed_dim: i64,
+    pub num_heads: i64,
+    pub dropout: f64,
+    pub bias: bool,
+}
+
+// MultiHeadAttention
+// 入力ポートは query, key, value。
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiHeadAttentionSpec {
+    pub embed_dim: i64,
+    pub num_heads: i64,
+    pub dropout: f64,
+    pub bias: bool,
+}
+
+// TransformerEncoderLayer
+// activation_type は Relu か Gelu。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransformerEncoderLayerSpec {
+    pub embed_dim: i64,
+    pub num_heads: i64,
+    pub feedforward_dim: i64,
+    pub dropout: f64,
+    pub activation_type: ActivationType,
+    pub norm_first: bool,
+}
+
 impl NodeSpec {
     // 層のパラメータの範囲を確認する(C++ の TrainingProtoMapper.cpp の toNodeSpec() と同じ規則)。
     // at は違反の位置の前半(例: "model_graph.nodes[3].spec")。
@@ -169,7 +253,63 @@ impl NodeSpec {
             }
             NodeSpec::Add(add) => v.finite(&field("alpha"), add.alpha),
             NodeSpec::Concat(_) => {}
+            NodeSpec::PatchEmbedding(patch) => {
+                v.at_least(&field("in_channels"), patch.in_channels, 1);
+                v.at_least(&field("embed_dim"), patch.embed_dim, 1);
+                v.at_least(&field("patch_size"), patch.patch_size, 1);
+            }
+            NodeSpec::TokensToFeatureMap(to_map) => {
+                v.at_least(&field("height"), to_map.height, 1);
+                v.at_least(&field("width"), to_map.width, 1);
+            }
+            NodeSpec::PositionalEncoding(encoding) => {
+                if encoding.encoding_type == PositionalEncodingType::Unspecified {
+                    v.push(field("encoding_type"), "種類を指定してください");
+                }
+                v.at_least(&field("num_tokens"), encoding.num_tokens, 1);
+                v.at_least(&field("embed_dim"), encoding.embed_dim, 1);
+            }
+            NodeSpec::LayerNorm(norm) => {
+                v.at_least(&field("num_features"), norm.num_features, 1);
+                v.greater_than_zero(&field("eps"), norm.eps);
+            }
+            NodeSpec::SelfAttention(attention) => {
+                validate_heads(v, &field, attention.embed_dim, attention.num_heads);
+                v.probability(&field("dropout"), attention.dropout);
+            }
+            NodeSpec::MultiHeadAttention(attention) => {
+                validate_heads(v, &field, attention.embed_dim, attention.num_heads);
+                v.probability(&field("dropout"), attention.dropout);
+            }
+            NodeSpec::TransformerEncoderLayer(encoder) => {
+                validate_heads(v, &field, encoder.embed_dim, encoder.num_heads);
+                v.at_least(&field("feedforward_dim"), encoder.feedforward_dim, 1);
+                v.probability(&field("dropout"), encoder.dropout);
+                if !matches!(
+                    encoder.activation_type,
+                    ActivationType::Relu | ActivationType::Gelu
+                ) {
+                    v.push(field("activation_type"), "relu か gelu にしてください");
+                }
+            }
         }
+    }
+}
+
+// multi-head attention では embed_dim をヘッドの数で等分する
+fn validate_heads(
+    v: &mut Violations,
+    field: &impl Fn(&str) -> String,
+    embed_dim: i64,
+    num_heads: i64,
+) {
+    v.at_least(&field("embed_dim"), embed_dim, 1);
+    v.at_least(&field("num_heads"), num_heads, 1);
+    if embed_dim >= 1 && num_heads >= 1 && embed_dim % num_heads != 0 {
+        v.push(
+            field("num_heads"),
+            format!("embed_dim({embed_dim})を割り切れる値にしてください({num_heads})"),
+        );
     }
 }
 
@@ -321,5 +461,91 @@ mod tests {
             alpha: f64::INFINITY,
         });
         assert_eq!(violated_fields(&ng), vec!["n.alpha"]);
+    }
+
+    #[test]
+    fn attention_heads_must_divide_embed_dim() {
+        let ok = NodeSpec::SelfAttention(SelfAttentionSpec {
+            embed_dim: 16,
+            num_heads: 4,
+            dropout: 0.0,
+            bias: true,
+        });
+        assert_eq!(violated_fields(&ok), Vec::<String>::new());
+
+        let ng = NodeSpec::MultiHeadAttention(MultiHeadAttentionSpec {
+            embed_dim: 16,
+            num_heads: 3,
+            dropout: 1.0,
+            bias: true,
+        });
+        assert_eq!(violated_fields(&ng), vec!["n.num_heads", "n.dropout"]);
+    }
+
+    #[test]
+    fn transformer_encoder_layer_ranges() {
+        let ng = NodeSpec::TransformerEncoderLayer(TransformerEncoderLayerSpec {
+            embed_dim: 0,
+            num_heads: 0,
+            feedforward_dim: 0,
+            dropout: -0.1,
+            activation_type: ActivationType::Tanh,
+            norm_first: true,
+        });
+        assert_eq!(
+            violated_fields(&ng),
+            vec![
+                "n.embed_dim",
+                "n.num_heads",
+                "n.feedforward_dim",
+                "n.dropout",
+                "n.activation_type"
+            ]
+        );
+
+        let ok = NodeSpec::TransformerEncoderLayer(TransformerEncoderLayerSpec {
+            embed_dim: 64,
+            num_heads: 8,
+            feedforward_dim: 256,
+            dropout: 0.1,
+            activation_type: ActivationType::Gelu,
+            norm_first: false,
+        });
+        assert_eq!(violated_fields(&ok), Vec::<String>::new());
+    }
+
+    #[test]
+    fn token_layers_ranges() {
+        let patch = NodeSpec::PatchEmbedding(PatchEmbeddingSpec {
+            in_channels: 0,
+            embed_dim: 0,
+            patch_size: 0,
+        });
+        assert_eq!(
+            violated_fields(&patch),
+            vec!["n.in_channels", "n.embed_dim", "n.patch_size"]
+        );
+
+        let to_map = NodeSpec::TokensToFeatureMap(TokensToFeatureMapSpec {
+            height: 0,
+            width: 0,
+        });
+        assert_eq!(violated_fields(&to_map), vec!["n.height", "n.width"]);
+
+        let encoding = NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+            encoding_type: PositionalEncodingType::Unspecified,
+            num_tokens: 0,
+            embed_dim: 0,
+        });
+        assert_eq!(
+            violated_fields(&encoding),
+            vec!["n.encoding_type", "n.num_tokens", "n.embed_dim"]
+        );
+
+        let norm = NodeSpec::LayerNorm(LayerNormSpec {
+            num_features: 0,
+            eps: 0.0,
+        });
+        assert_eq!(violated_fields(&norm), vec!["n.num_features", "n.eps"]);
     }
 }
