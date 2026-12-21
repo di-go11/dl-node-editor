@@ -124,12 +124,26 @@ describe('条件の切り替え(フェーズ 3 の完了条件)', () => {
     expect(unavailableLogRows()).toHaveLength(0)
   })
 
-  it('Transformer に切り替えても同じように扱う(手法の切り替え)', async () => {
+  it('Transformer に切り替えても、CNN の層はそのまま使える(手法の切り替え)', async () => {
     renderEditor()
     await userEvent.selectOptions(screen.getByLabelText('特徴抽出手法'), 'transformer')
-    expect(screen.getByTestId('model-node-conv1').className).toMatch(/unavailable/)
+    for (const id of MODEL_NODE_IDS) {
+      expect(screen.getByTestId(`model-node-${id}`).className).not.toMatch(/unavailable/)
+    }
+    expect(unavailableLogRows()).toHaveLength(0)
+    const sidebar = screen.getByRole('navigation', { name: 'ノードの一覧' })
+    expect(within(sidebar).getByRole('button', { name: /SelfAttention/ })).toBeInTheDocument()
+  })
+
+  it('Attention 系の層を置いたまま CNN に戻すと、使えない層として知らせる', async () => {
+    renderEditor()
+    const select = screen.getByLabelText('特徴抽出手法')
+    await userEvent.selectOptions(select, 'transformer')
+    const sidebar = screen.getByRole('navigation', { name: 'ノードの一覧' })
+    await userEvent.click(within(sidebar).getByRole('button', { name: /SelfAttention/ }))
+    await userEvent.selectOptions(select, 'cnn')
     const log = screen.getByRole('region', { name: 'ログ' })
-    expect(log).toHaveTextContent('現在の条件(2D / Transformer)では使えません')
+    expect(log).toHaveTextContent('このノード(SelfAttention)は現在の条件(2D / CNN)では使えません')
   })
 })
 

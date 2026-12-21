@@ -1,11 +1,12 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Linear(全結合)。
  *
  * proto: LinearSpec
- * ポート: NodePorts.hpp の nodePortsOf(const LinearSpec&) - 入力 x / 出力 y
+ * ポート: NodePorts.hpp の nodePortsOf(const LinearSpec&) - 入力 x / 出力 y。**どちらも種類は Any**
+ *         (最後の次元に作用するので、特徴マップにもトークン列にも使える)
  *
  * 分類の出力層などで使う。特徴マップ (N, C, H, W) をそのまま受けられないため、
  * 本来は前段に Flatten が必要だが、Flatten は MVP の範囲外である
@@ -17,8 +18,8 @@ export const linearType = {
   label: 'Linear',
   category: 'fully-connected',
   description: '入力のすべての要素に重みをかけて足す。分類の出力層などで使う。',
-  inputs: [inputPort('x')],
-  outputs: [outputPort('y')],
+  inputs: [inputPort('x', { kind: 'any' })],
+  outputs: [outputPort('y', 'any')],
   params: {
     in_features: {
       kind: 'int',
@@ -41,6 +42,6 @@ export const linearType = {
       help: '直後に BatchNorm を置く場合は、打ち消されるため false にすることが多い。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: '{in_features}→{out_features}',
 } satisfies NodeTypeDef

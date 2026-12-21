@@ -78,7 +78,13 @@ describe('unavailableNotesOf', () => {
     ])
   })
 
-  it('両方が未実装なら 2 件返す', () => {
-    expect(unavailableNotesOf({ dataDim: '1d', method: 'transformer' })).toHaveLength(2)
+  it('Transformer は実装済みなので、1D / Transformer の注意書きは 1D の 1 件だけ', () => {
+    expect(unavailableNotesOf({ dataDim: '1d', method: 'transformer' })).toEqual([
+      '1D 用のノードは近日実装予定です',
+    ])
+  })
+
+  it('2D / Transformer は実装済みの組み合わせである', () => {
+    expect(unavailableNotesOf({ dataDim: '2d', method: 'transformer' })).toEqual([])
   })
 })

@@ -37,8 +37,8 @@ const EXPECTED_PORTS: Readonly<
   pooling2d: { inputs: ['x:feature:1'], outputs: ['y:feature'] },
   // nodePortsOf(const BatchNormSpec&)
   batch_norm: { inputs: ['x:feature:1'], outputs: ['y:feature'] },
-  // nodePortsOf(const LinearSpec&)
-  linear: { inputs: ['x:feature:1'], outputs: ['y:feature'] },
+  // nodePortsOf(const LinearSpec&) ... 種類は Any(最後の次元に作用する)
+  linear: { inputs: ['x:any:1'], outputs: ['y:any'] },
   // nodePortsOf(const IndexedPoolingSpec&) ... 出力が 2 つ
   indexed_pooling: { inputs: ['x:feature:1'], outputs: ['y:feature', 'indices:indices'] },
   // nodePortsOf(const UnpoolingSpec&) ... 入力が 2 つ
@@ -51,6 +51,23 @@ const EXPECTED_PORTS: Readonly<
   concat: { inputs: ['x:any:2*'], outputs: ['y:any'] },
   // nodePortsOf(const UpsampleSpec&)
   upsample: { inputs: ['x:feature:1'], outputs: ['y:feature'] },
+  // nodePortsOf(const PatchEmbeddingSpec&) ... 特徴マップ → トークン列
+  patch_embedding: { inputs: ['x:feature:1'], outputs: ['y:tokens'] },
+  // nodePortsOf(const TokensToFeatureMapSpec&) ... トークン列 → 特徴マップ
+  tokens_to_feature_map: { inputs: ['x:tokens:1'], outputs: ['y:feature'] },
+  // nodePortsOf(const PositionalEncodingSpec&)
+  positional_encoding: { inputs: ['x:tokens:1'], outputs: ['y:tokens'] },
+  // nodePortsOf(const LayerNormSpec&) ... 種類は Any
+  layer_norm: { inputs: ['x:any:1'], outputs: ['y:any'] },
+  // nodePortsOf(const SelfAttentionSpec&)
+  self_attention: { inputs: ['x:tokens:1'], outputs: ['y:tokens'] },
+  // nodePortsOf(const MultiHeadAttentionSpec&) ... 入力が 3 つ
+  multi_head_attention: {
+    inputs: ['query:tokens:1', 'key:tokens:1', 'value:tokens:1'],
+    outputs: ['y:tokens'],
+  },
+  // nodePortsOf(const TransformerEncoderLayerSpec&)
+  transformer_encoder_layer: { inputs: ['x:tokens:1'], outputs: ['y:tokens'] },
 
   // --- エディタ専用(C++ には対応する定義がない) ---
   __input__: { inputs: [], outputs: ['y:feature'] },

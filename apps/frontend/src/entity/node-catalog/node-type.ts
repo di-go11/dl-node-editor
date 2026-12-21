@@ -32,6 +32,7 @@ export const NODE_CATEGORIES = [
   'fully-connected',
   'upsample',
   'merge',
+  'attention',
   'graph-io',
 ] as const
 
@@ -45,6 +46,7 @@ export const NODE_CATEGORY_LABELS: Readonly<Record<NodeCategory, string>> = {
   'fully-connected': '全結合',
   upsample: '拡大',
   merge: '結合',
+  attention: 'Attention / Transformer',
   'graph-io': 'グラフの入出力',
 }
 
@@ -100,6 +102,23 @@ export type NodeTypeDef = NodeTypeDefBase &
     | { readonly editorOnly: false; readonly typeId: NodeKind }
     | { readonly editorOnly: true; readonly typeId: ReservedNodeId }
   )
+
+/**
+ * 2D の CNN と Transformer のどちらの条件でも使える層の contexts。
+ *
+ * Transformer の条件では、Attention 系の層に加えて CNN の層も使える
+ * (CNN の特徴マップを PatchEmbedding でトークン列にする構成や、Transformer の出力を
+ * TokensToFeatureMap で戻して Conv で分類する構成が主な使い道のため)。
+ */
+export const CONTEXTS_2D: readonly EditorContext[] = [
+  { dataDim: '2d', method: 'cnn' },
+  { dataDim: '2d', method: 'transformer' },
+]
+
+/** Transformer の条件でだけ使える層(トークン列を扱う層)の contexts */
+export const CONTEXTS_2D_TRANSFORMER: readonly EditorContext[] = [
+  { dataDim: '2d', method: 'transformer' },
+]
 
 /** NodePorts.hpp の既定値(kind=Feature, variadic=false, minCount=1)に合わせた作成関数 */
 export function inputPort(

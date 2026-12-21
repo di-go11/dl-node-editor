@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Pooling2D(縮小。最大値または平均)。
@@ -40,6 +40,6 @@ export const pooling2dType = {
     },
     padding: { kind: 'int', label: 'パディング', default: 0, min: 0 },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: '{pooling_type} k{kernel_size}',
 } satisfies NodeTypeDef

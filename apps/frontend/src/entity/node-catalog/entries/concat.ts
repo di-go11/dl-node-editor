@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Concat(チャンネル方向の結合)。U-Net の skip connection で使う。
@@ -21,5 +21,5 @@ export const concatType = {
   inputs: [inputPort('x', { kind: 'any', variadic: true, minCount: 2 })],
   outputs: [outputPort('y', 'any')],
   params: {},
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
 } satisfies NodeTypeDef
