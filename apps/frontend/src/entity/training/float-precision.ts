@@ -19,7 +19,10 @@ export const FLOAT_PRECISIONS = {
     label: 'bf16 混合精度',
     description: 'メモリが約半分になり、多くの場合速くなります。結果は fp32 とわずかに変わります。',
   },
-} as const satisfies Record<FloatPrecision, { readonly label: string; readonly description: string }>
+} as const satisfies Record<
+  FloatPrecision,
+  { readonly label: string; readonly description: string }
+>
 
 export const DEFAULT_FLOAT_PRECISION: FloatPrecision = 'fp32'
 
