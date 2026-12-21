@@ -166,19 +166,15 @@ inline NodePortSpec nodePortsOf(const GroupNormSpec &)
         {OutputPortSpec{"y"}}};
 }
 
-// ---- これから追加する層(Self-Attention / Transformer) ----
+// ---- Self-Attention / Transformer ----
 //
 // これらの層は、特徴マップ (N, C, H, W) ではなく、トークン列 (N, L, D) を扱う
 // (L = トークン数、D = 埋め込みの次元)。畳み込み系の層とつなぐときは、
 // PatchEmbedding(特徴マップ → トークン列)と TokensToFeatureMap(トークン列 → 特徴マップ)で変換する。
+//
+// TransformerDecoderLayer だけはまだ実装していない(decoder に入れる query を作るノードと、
+// 複数の出力が先に要るため)。*Spec の型は前方宣言のみ。
 
-struct PatchEmbeddingSpec;
-struct TokensToFeatureMapSpec;
-struct PositionalEncodingSpec;
-struct LayerNormSpec;
-struct SelfAttentionSpec;
-struct MultiHeadAttentionSpec;
-struct TransformerEncoderLayerSpec;
 struct TransformerDecoderLayerSpec;
 
 // PatchEmbedding(画像や特徴マップをパッチに分け、トークン列にする。ViT の入口)は入力1つ(x)と出力1つ(y)

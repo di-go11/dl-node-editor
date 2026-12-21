@@ -12,6 +12,13 @@
 #include "training/infrastructure/torch_func/TorchUpsampleLayer.hpp"
 #include "training/infrastructure/torch_func/TorchAddLayer.hpp"
 #include "training/infrastructure/torch_func/TorchConcatLayer.hpp"
+#include "training/infrastructure/torch_func/TorchPatchEmbeddingLayer.hpp"
+#include "training/infrastructure/torch_func/TorchTokensToFeatureMapLayer.hpp"
+#include "training/infrastructure/torch_func/TorchPositionalEncodingLayer.hpp"
+#include "training/infrastructure/torch_func/TorchLayerNormLayer.hpp"
+#include "training/infrastructure/torch_func/TorchSelfAttentionLayer.hpp"
+#include "training/infrastructure/torch_func/TorchMultiHeadAttentionLayer.hpp"
+#include "training/infrastructure/torch_func/TorchTransformerEncoderLayer.hpp"
 
 #include "training/entities/utils/Overloaded.hpp"
 
@@ -62,6 +69,34 @@ std::shared_ptr<ILayer> TorchLayerBuilder::build(const NodeSpec &config)
             [](const ConcatSpec &p) -> std::shared_ptr<ILayer>
             {
                 return std::make_shared<TorchConcatLayer>(p);
+            },
+            [](const PatchEmbeddingSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchPatchEmbeddingLayer>(p);
+            },
+            [](const TokensToFeatureMapSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchTokensToFeatureMapLayer>(p);
+            },
+            [](const PositionalEncodingSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchPositionalEncodingLayer>(p);
+            },
+            [](const LayerNormSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchLayerNormLayer>(p);
+            },
+            [](const SelfAttentionSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchSelfAttentionLayer>(p);
+            },
+            [](const MultiHeadAttentionSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchMultiHeadAttentionLayer>(p);
+            },
+            [](const TransformerEncoderLayerSpec &p) -> std::shared_ptr<ILayer>
+            {
+                return std::make_shared<TorchTransformerEncoderLayer>(p);
             }},
         config);
 }

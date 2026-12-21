@@ -10,6 +10,13 @@
 #include "training/entities/domain_objects/model_graph/layers/UpsampleSpec.hpp"
 #include "training/entities/domain_objects/model_graph/layers/AddSpec.hpp"
 #include "training/entities/domain_objects/model_graph/layers/ConcatSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PatchEmbeddingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/TokensToFeatureMapSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/PositionalEncodingSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/LayerNormSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/SelfAttentionSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/MultiHeadAttentionSpec.hpp"
+#include "training/entities/domain_objects/model_graph/layers/TransformerEncoderLayerSpec.hpp"
 
 #include <variant>
 
@@ -19,4 +26,6 @@
 //
 // 種類を足すときは、必ず末尾に足す。並び順は NodeSpecFields.hpp の NodeKind と対応していて、
 // NodeKind の数値は checkpoint に保存される。
-using NodeSpec = std::variant<Conv2DSpec, PoolingSpec, BatchNormSpec, LinearSpec, ActivationSpec, IndexedPoolingSpec, UnpoolingSpec, UpsampleSpec, AddSpec, ConcatSpec>;
+using NodeSpec = std::variant<Conv2DSpec, PoolingSpec, BatchNormSpec, LinearSpec, ActivationSpec, IndexedPoolingSpec, UnpoolingSpec, UpsampleSpec, AddSpec, ConcatSpec,
+                              PatchEmbeddingSpec, TokensToFeatureMapSpec, PositionalEncodingSpec, LayerNormSpec,
+                              SelfAttentionSpec, MultiHeadAttentionSpec, TransformerEncoderLayerSpec>;

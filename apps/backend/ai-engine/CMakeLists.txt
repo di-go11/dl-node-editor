@@ -497,6 +497,19 @@ target_include_directories(optimizer_resume_options_test PRIVATE
 target_link_libraries(optimizer_resume_options_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}")
 target_link_options(optimizer_resume_options_test PRIVATE "-Wl,--allow-shlib-undefined")
 set_property(TARGET optimizer_resume_options_test PROPERTY CXX_STANDARD 17)
+
+## 7. Self-Attention / Transformer の層(形状推論との一致、CNN + Transformer のグラフの学習と checkpoint の往復)
+add_executable(attention_layers_test tests/attention_layers_test.cpp)
+target_include_directories(attention_layers_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${TORCH_INCLUDE_DIRS}
+)
+target_link_libraries(attention_layers_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}")
+target_link_options(attention_layers_test PRIVATE "-Wl,--allow-shlib-undefined")
+set_property(TARGET attention_layers_test PROPERTY CXX_STANDARD 17)
+target_compile_definitions(attention_layers_test PRIVATE
+	ATTENTION_LAYERS_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/attention_layers_tmp")
 # =====CIテスト用の設定=====
 enable_testing()
 
@@ -520,6 +533,7 @@ add_test(NAME device_parity_test COMMAND device_parity_test)
 add_test(NAME loss_function_test COMMAND loss_function_test)
 add_test(NAME torch_add_test COMMAND torch_add_test)
 add_test(NAME torch_concat_test COMMAND torch_concat_test)
+add_test(NAME attention_layers_test COMMAND attention_layers_test)
 add_test(NAME optimizer_resume_options_test COMMAND optimizer_resume_options_test)
 add_test(NAME thread_executor_test COMMAND thread_executor_test)
 add_test(NAME dataset_label_map_test COMMAND dataset_label_map_test)
@@ -548,6 +562,7 @@ set_tests_properties(device_parity_test PROPERTIES LABELS "cpu")
 set_tests_properties(loss_function_test PROPERTIES LABELS "cpu")
 set_tests_properties(torch_add_test PROPERTIES LABELS "cpu")
 set_tests_properties(torch_concat_test PROPERTIES LABELS "cpu")
+set_tests_properties(attention_layers_test PROPERTIES LABELS "cpu")
 set_tests_properties(optimizer_resume_options_test PROPERTIES LABELS "cpu")
 set_tests_properties(thread_executor_test PROPERTIES LABELS "cpu")
 set_tests_properties(dataset_label_map_test PROPERTIES LABELS "cpu")
