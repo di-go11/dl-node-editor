@@ -135,9 +135,9 @@ message Seed { uint64 value = 1; }
 // エポックは「終了したエポック数」(1 始まり)。学習開始前の初期の重みは 0。
 
 enum SnapshotPolicy {
-    SNAPSHOT_POLICY_FIXED = 0;          // 既定。0(初期の重み)、2 の累乗のエポック、最終エポック
+    SNAPSHOT_POLICY_FIXED = 0;          // 既定。0(初期の重み)、2 の累乗のエポック、最終エポック、学習でいちばん良かったエポック
     SNAPSHOT_POLICY_NONE = 1;           // 保存しない
-    SNAPSHOT_POLICY_FIXED_AND_BEST = 2; // FIXED に加えて、best が更新されたエポック(best_min_interval で間引く)
+    SNAPSHOT_POLICY_FIXED_AND_BEST = 2; // FIXED に加えて、best が更新されたエポック(best_min_interval で間引く。最後の best は間引かない)
 }
 
 enum SnapshotPrecision {

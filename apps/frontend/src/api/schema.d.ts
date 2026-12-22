@@ -852,9 +852,10 @@ export interface components {
          */
         SnapshotConfig: {
             /**
-             * @description - fixed: 初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポック
+             * @description - fixed: 初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポック、学習でいちばん良かったエポック(最後の best)
              *     - none: 保存しない
-             *     - fixed_and_best: fixed に加えて、best が更新されたエポック(前の best の保存から best_min_interval 未満なら保存しない)
+             *     - fixed_and_best: fixed に加えて、best が更新されたエポック(前の best の保存から best_min_interval 未満なら保存しない。
+             *       ただし学習でいちばん良かったエポックは、間引いていても学習の終わり(最終エポック・停止)に保存する)
              * @enum {string}
              */
             policy?: "fixed" | "none" | "fixed_and_best";
@@ -1148,7 +1149,7 @@ export interface components {
             is_init: boolean;
             /** @description 固定のエポック(2 の累乗・最終)として保存した */
             is_fixed: boolean;
-            /** @description best が更新されたエポックとして保存した */
+            /** @description best が更新されたエポック(固定のエポックと重なったときも付く) */
             is_best: boolean;
             /** @enum {string} */
             precision: "fp32" | "fp16";

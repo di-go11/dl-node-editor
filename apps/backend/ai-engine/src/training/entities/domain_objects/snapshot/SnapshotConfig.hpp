@@ -6,7 +6,7 @@
 enum class SnapshotPolicy
 {
     None,         // 保存しない
-    Fixed,        // 0(初期の重み)、2 の累乗のエポック、最終エポック(既定)
+    Fixed,        // 0(初期の重み)、2 の累乗のエポック、最終エポック、学習でいちばん良かったエポック(既定)
     FixedAndBest, // Fixed に加えて、best が更新されたエポック(bestMinInterval で間引く)
 };
 

@@ -20,6 +20,8 @@ struct SnapshotReasons
 //   FixedAndBest: Fixed に加えて、best が更新されたエポック。ただし前の best のスナップショットから
 //                 bestMinInterval エポック以上空いたときだけ(0 なら毎回)
 //   None:         保存しない
+// Fixed と FixedAndBest では、学習でいちばん良かったエポック(最後の best)も必ず残す。
+// その判断(保存しなかった best の重みを持っておき、学習の終わりに書く)は TrainModelUsecase が行う。
 class SnapshotSchedule
 {
 public:
@@ -31,7 +33,7 @@ public:
     // epoch 番目のエポックが終わったとき。bestUpdated はこのエポックで best が更新されたか
     SnapshotReasons afterEpoch(unsigned int epoch, bool bestUpdated) const;
 
-    // best の理由でスナップショットを保存できたら呼ぶ(次の間引きの基準になる)
+    // best を更新したエポックのスナップショットを保存できたら呼ぶ(次の間引きの基準になる)
     void markBestSaved(unsigned int epoch);
 
     static bool isPowerOfTwo(unsigned int value);

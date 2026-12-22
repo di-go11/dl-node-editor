@@ -200,6 +200,9 @@ public:
     std::vector<std::pair<unsigned int, SnapshotPrecision>> saved;
     bool full = false; // true ならディスクの空きが足りないふりをする
 
+    std::optional<unsigned int> held;
+    std::vector<unsigned int> holdCalls;
+
     std::optional<std::uint64_t> save(unsigned int epoch, SnapshotPrecision precision) override
     {
         if (full)
@@ -209,6 +212,23 @@ public:
         saved.emplace_back(epoch, precision);
         return 1000u + epoch;
     }
+
+    void hold(unsigned int epoch) override
+    {
+        held = epoch;
+        holdCalls.push_back(epoch);
+    }
+
+    std::optional<std::uint64_t> saveHeld(SnapshotPrecision precision) override
+    {
+        if (!held.has_value())
+        {
+            return std::nullopt;
+        }
+        return save(*held, precision);
+    }
+
+    void releaseHeld() override { held.reset(); }
 };
 
 struct UsecaseRun
@@ -317,6 +337,33 @@ int main()
         check(params.has_value() && allClose(*params, model->parameters(), 0.0), "readSnapshotParameters: パラメータを読める");
         check(!readSnapshotParameters((dir / "missing.pt").string()).has_value(), "readSnapshotParameters: ファイルがなければ nullopt");
 
+        // hold した重みは、そのあとモデルが変わっても、hold したときの値で書く
+        const std::vector<at::Tensor> beforeHold = [&] {
+            std::vector<at::Tensor> copies;
+            for (const at::Tensor &p : model->parameters())
+            {
+                copies.push_back(p.detach().clone());
+            }
+            return copies;
+        }();
+        check(!store.saveHeld(SnapshotPrecision::FP32).has_value(), "saveHeld: hold していなければ nullopt");
+        store.hold(3);
+        {
+            torch::NoGradGuard noGrad;
+            for (const at::Tensor &p : model->parameters())
+            {
+                p.add_(1.0);
+            }
+        }
+        const std::optional<std::uint64_t> heldBytes = store.saveHeld(SnapshotPrecision::FP32);
+        auto restoredHeld = makeModel(graph);
+        readModelFrom(*restoredHeld, snapshotFilePath(dir.string(), "snap", 3));
+        check(heldBytes.has_value() && allClose(restoredHeld->parameters(), beforeHold, 0.0) &&
+                  !allClose(restoredHeld->parameters(), model->parameters(), 1e-3),
+              "saveHeld: hold したときの重みを、hold したエポック(e00003.pt)として書く");
+        store.releaseHeld();
+        check(!store.saveHeld(SnapshotPrecision::FP32).has_value(), "releaseHeld: 捨てたら saveHeld は nullopt");
+
         SnapshotStore fullStore(model, dir.string(), "full", graph, /*minFreeBytes=*/~0ull / 2);
         check(!fullStore.save(1, SnapshotPrecision::FP32).has_value() &&
                   !std::filesystem::exists(snapshotFilePath(dir.string(), "full", 1)),
@@ -343,27 +390,55 @@ int main()
               "usecase: 学習器の層ごとの統計が報告に載る");
     }
     {
+        // Fixed でも、学習でいちばん良かったエポック(最後の best)は残す。best の更新: 1, 2, 3(4・5 は悪化)
+        const UsecaseRun run = runUsecase({0.1, 0.2, 0.9, 0.3, 0.4}, 5u, SnapshotConfig{});
+        std::vector<unsigned int> epochs = savedEpochs(*run.store);
+        check(epochs == std::vector<unsigned int>{0, 1, 2, 4, 5, 3},
+              "usecase Fixed: 固定のエポックでない best(3)は持っておき、学習の終わりに書く");
+        const auto &reports = run.observer->reports;
+        check(reports.size() == 5u && reports[4].snapshots.size() == 2u && reports[4].snapshots[0].epoch == 3u &&
+                  reports[4].snapshots[0].isBest && !reports[4].snapshots[0].isFixed && reports[4].snapshots[1].epoch == 5u,
+              "usecase Fixed: 学習の終わりに書いた best は、最終エポックの報告にエポックの順で載る");
+        check(reports.size() == 5u && reports[1].snapshots.size() == 1u && reports[1].snapshots[0].isBest &&
+                  reports[1].snapshots[0].isFixed,
+              "usecase Fixed: best を更新した固定のエポックには best の印も付く");
+        check(!run.store->held.has_value(), "usecase: 書いたあとは持っている重みを捨てる");
+
+        // 最後の best が固定のエポックなら、余分には書かない(best の更新: 1, 2, 4)
+        const UsecaseRun onFixed = runUsecase({0.1, 0.2, 0.1, 0.3, 0.2}, 5u, SnapshotConfig{});
+        check(savedEpochs(*onFixed.store) == std::vector<unsigned int>{0, 1, 2, 4, 5},
+              "usecase Fixed: 最後の best を固定のエポックとして保存したら、学習の終わりには書かない");
+    }
+    {
         SnapshotConfig best;
         best.policy = SnapshotPolicy::FixedAndBest;
         best.bestMinInterval = 2;
         // best の更新: 1, 2, 3, 6(4・5 は悪化)、7
         const UsecaseRun run = runUsecase({0.1, 0.2, 0.3, 0.1, 0.1, 0.4, 0.5}, 7u, best);
-        // 固定: 0, 1, 2, 4, 7。best: 1(保存), 2(間隔 1 < 2 で保存しない), 3(間隔 2 で保存), 6(保存), 7(間隔 1)
-        check(savedEpochs(*run.store) == std::vector<unsigned int>{0, 1, 2, 3, 4, 6, 7}, "usecase FixedAndBest: 固定と、間引いた best");
+        // 固定: 0, 1, 2, 4, 7。best: 1(固定), 2(固定。best の保存として数える), 3(2 から間隔 1 < 2 で保存しない),
+        // 6(4 空いたので保存), 7(固定)。3 の重みは 6 を保存した時点で捨てる
+        check(savedEpochs(*run.store) == std::vector<unsigned int>{0, 1, 2, 4, 6, 7}, "usecase FixedAndBest: 固定と、間引いた best");
         bool reasonsOk = false;
         for (const EpochReport &r : run.observer->reports)
         {
-            if (r.epoch + 1u == 3u)
+            if (r.epoch + 1u == 6u)
             {
                 reasonsOk = r.snapshots.size() == 1u && r.snapshots[0].isBest && !r.snapshots[0].isFixed;
             }
         }
         check(reasonsOk, "usecase FixedAndBest: best だけのエポックは is_best だけ");
+        check(run.store->holdCalls == std::vector<unsigned int>{3}, "usecase FixedAndBest: 保存しなかった best(3)の重みだけを持つ");
+
+        // 最後の best を間引いた場合(best の更新: 1, 2, 3。3 は 2 から間隔 1)、学習の終わりに書く
+        const UsecaseRun thinned = runUsecase({0.1, 0.2, 0.3, 0.1, 0.1, 0.1, 0.1}, 7u, best);
+        check(savedEpochs(*thinned.store) == std::vector<unsigned int>{0, 1, 2, 4, 7, 3},
+              "usecase FixedAndBest: 間引いた最後の best(3)を学習の終わりに書く");
     }
     {
         SnapshotConfig none;
         none.policy = SnapshotPolicy::None;
-        check(runUsecase({0.1, 0.2}, 2u, none).store->saved.empty(), "usecase None: 何も保存しない");
+        const UsecaseRun noneRun = runUsecase({0.1, 0.2, 0.9}, 3u, none);
+        check(noneRun.store->saved.empty() && noneRun.store->holdCalls.empty(), "usecase None: 何も保存せず、best の重みも持たない");
 
         TrainingResumeState resume;
         resume.startEpoch = 2;

@@ -33,6 +33,9 @@ namespace checkpoint::infrastructure::libtorch
                       std::uint64_t minFreeBytes = kDefaultMinFreeBytes);
 
         std::optional<std::uint64_t> save(unsigned int epoch, SnapshotPrecision precision) override;
+        void hold(unsigned int epoch) override;
+        std::optional<std::uint64_t> saveHeld(SnapshotPrecision precision) override;
+        void releaseHeld() override;
 
         static constexpr std::uint64_t kDefaultMinFreeBytes = 5ull * 1024ull * 1024ull * 1024ull;
 
@@ -42,6 +45,18 @@ namespace checkpoint::infrastructure::libtorch
         std::string _modelId;
         ModelGraph _modelGraph;
         std::uint64_t _minFreeBytes;
+
+        // hold した重み(CPU・元の型の複製)
+        struct Held
+        {
+            unsigned int epoch = 0;
+            std::vector<at::Tensor> params;
+            std::vector<at::Tensor> buffers;
+        };
+        std::optional<Held> _held;
+
+        std::optional<std::uint64_t> write(unsigned int epoch, const std::vector<at::Tensor> &params,
+                                           const std::vector<at::Tensor> &buffers, SnapshotPrecision precision) const;
     };
 
     // スナップショットのパラメータを、CPU・fp32 のテンソルとして読む(model.parameters() と同じ並び)。

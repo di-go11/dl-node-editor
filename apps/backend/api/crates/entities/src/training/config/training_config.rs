@@ -254,7 +254,7 @@ pub enum FloatPrecision {
 // training.proto の SnapshotConfig と対応させる。エポックは「終了したエポック数」で、初期の重みは 0。
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum SnapshotPolicy {
-    // 0(初期の重み)、2 の累乗のエポック、最終エポック(既定)
+    // 0(初期の重み)、2 の累乗のエポック、最終エポック、学習でいちばん良かったエポック(既定)
     #[default]
     Fixed,
     // 保存しない

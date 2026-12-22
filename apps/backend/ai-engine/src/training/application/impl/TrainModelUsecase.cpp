@@ -14,8 +14,10 @@
 #include "training/application/interfaces/ICheckpointStore.hpp"
 #include "training/application/interfaces/ITrainingProgressObserver.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <exception>
 #include <iostream>
 #include <optional>
@@ -29,14 +31,14 @@ namespace
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count());
     }
 
-    // スナップショットを書き、書けたら記録を pending に足す。失敗しても学習は続ける(checkpoint の保存の失敗と同じ扱い)。
+    // スナップショットを書き(write)、書けたら記録を pending に足す。失敗しても学習は続ける(checkpoint の保存の失敗と同じ扱い)。
     // 書けたら true
-    bool saveSnapshot(ISnapshotStore &store, unsigned int epoch, const SnapshotReasons &reasons,
-                      SnapshotPrecision precision, std::vector<SnapshotRecord> &pending)
+    bool recordSnapshot(const std::function<std::optional<uint64_t>()> &write, unsigned int epoch,
+                        const SnapshotReasons &reasons, SnapshotPrecision precision, std::vector<SnapshotRecord> &pending)
     {
         try
         {
-            const std::optional<uint64_t> bytes = store.save(epoch, precision);
+            const std::optional<uint64_t> bytes = write();
             if (!bytes.has_value())
             {
                 return false; // ディスクの空きが足りない(警告は store が出す)
@@ -57,6 +59,12 @@ namespace
             std::cerr << "  -> snapshot save failed (epoch " << epoch << "): " << e.what() << std::endl;
             return false;
         }
+    }
+
+    bool saveSnapshot(ISnapshotStore &store, unsigned int epoch, const SnapshotReasons &reasons,
+                      SnapshotPrecision precision, std::vector<SnapshotRecord> &pending)
+    {
+        return recordSnapshot([&] { return store.save(epoch, precision); }, epoch, reasons, precision, pending);
     }
 }
 
@@ -123,6 +131,8 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
     // 保存した記録は、最初のエポックの報告に載せて送る。
     std::optional<SnapshotSchedule> snapshotSchedule;
     std::vector<SnapshotRecord> pendingSnapshots;
+    // best を更新したのに保存しなかったエポック(重みは store が持っている)。学習の終わりに書く
+    std::optional<unsigned int> heldBestEpoch;
     if (_snapshotStore && _snapshotConfig.policy != SnapshotPolicy::None)
     {
         snapshotSchedule.emplace(_snapshotConfig, totalEpochs);
@@ -166,16 +176,62 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
             }
         }
 
+        // 停止要求はエポックの区切りで確認する(エポックの途中では止めない)。
+        // 学習の最後の best のスナップショットを、このエポックの報告に載せるため、報告の前に 1 回だけ確かめる
+        const bool stopRequested = isStopRequested();
+        const bool isLastEpoch = (epoch + 1u == totalEpochs);
+
         // スナップショットのエポックは「終了したエポック数」(DB のエポックと同じ数え方)
         const unsigned int completedEpochs = epoch + 1u;
         if (snapshotSchedule.has_value())
         {
-            const SnapshotReasons reasons = snapshotSchedule->afterEpoch(completedEpochs, bestUpdated);
-            if (reasons.any() &&
-                saveSnapshot(*_snapshotStore, completedEpochs, reasons, _snapshotConfig.precision, pendingSnapshots) &&
-                reasons.isBest)
+            SnapshotReasons reasons = snapshotSchedule->afterEpoch(completedEpochs, bestUpdated);
+            // best を更新したエポックを固定のエポックとして保存するときも、best の印を付ける(そのエポックの重みが残るので)
+            reasons.isBest = reasons.isBest || (reasons.any() && bestUpdated);
+            const bool saved = reasons.any() &&
+                               saveSnapshot(*_snapshotStore, completedEpochs, reasons, _snapshotConfig.precision, pendingSnapshots);
+            if (saved && reasons.isBest)
             {
                 snapshotSchedule->markBestSaved(completedEpochs);
+            }
+
+            // 学習でいちばん良かったエポック(最後の best)は必ず残す。保存しなかった best の重みは持っておき、
+            // そのあとの best を保存したら捨て、学習の終わり(最終エポック・停止)まで残っていたら書く
+            if (bestUpdated)
+            {
+                try
+                {
+                    if (saved)
+                    {
+                        _snapshotStore->releaseHeld();
+                        heldBestEpoch.reset();
+                    }
+                    else
+                    {
+                        _snapshotStore->hold(completedEpochs);
+                        heldBestEpoch = completedEpochs;
+                    }
+                }
+                catch (const std::exception &e)
+                {
+                    std::cerr << "  -> best weights hold failed (epoch " << completedEpochs << "): " << e.what() << std::endl;
+                    heldBestEpoch.reset();
+                }
+            }
+            if (heldBestEpoch.has_value() && (isLastEpoch || stopRequested))
+            {
+                SnapshotReasons heldReasons;
+                heldReasons.isBest = true;
+                const SnapshotPrecision precision = _snapshotConfig.precision;
+                if (recordSnapshot([&] { return _snapshotStore->saveHeld(precision); }, *heldBestEpoch, heldReasons,
+                                   precision, pendingSnapshots))
+                {
+                    std::cout << "  -> (best のエポック " << *heldBestEpoch << " の重みを、学習の終わりに保存しました)" << std::endl;
+                }
+                _snapshotStore->releaseHeld();
+                heldBestEpoch.reset();
+                std::sort(pendingSnapshots.begin(), pendingSnapshots.end(),
+                          [](const SnapshotRecord &a, const SnapshotRecord &b) { return a.epoch < b.epoch; });
             }
         }
 
@@ -192,14 +248,10 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
         pendingSnapshots.clear();
         _progressObserver->onEpochCompleted(report);
 
-        // 停止要求はエポックの区切りで確認する(エポックの途中では止めない)。
-        const bool stopRequested = isStopRequested();
-
         // 中断・再開用の「直近」チェックポイント。best と違い指標に関係なく書く。
         // meta.epoch は「最後に完了したエポック」なので、再開側は epoch + 1 から始める。
         // 最終エポックと、停止要求で抜けるエポックは、頻度設定にかかわらず必ず保存する(末尾の進捗を捨てないため)。
         const unsigned int interval = _saveLastEvery == 0u ? 1u : _saveLastEvery;
-        const bool isLastEpoch = (epoch + 1u == totalEpochs);
         if (((epoch + 1u) % interval == 0u) || isLastEpoch || stopRequested)
         {
             try

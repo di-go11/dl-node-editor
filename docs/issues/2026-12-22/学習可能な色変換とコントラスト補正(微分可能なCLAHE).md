@@ -1,6 +1,6 @@
-# feat:色空間の変換と、clip limit を学習できる CLAHE のノードを足す
+# feat:色空間の変換と、clip limit を学習できる CLAHE と、γ を学習できるガンマ補正のノードを足す
 
-前提: 「[Attention(Self-Attention・Transformer)の層の追加](../2026-12-21/Attention(Self-Attention・Transformer)の層の追加.md)」の後に入れる(proto の番号を 18・19 から使うため)。
+前提: 「[Attention(Self-Attention・Transformer)の層の追加](../2026-12-21/Attention(Self-Attention・Transformer)の層の追加.md)」の後に入れる(proto の番号を 18〜20 で使うため)。
 
 [パラメータグループごとの学習率](../2026-12-11/パラメータグループごとの学習率.md)・[stop-gradientノード](../2026-12-11/stop-gradientノード.md)・[複数の出力と複数のloss](../2026-12-11/複数の出力と複数のloss.md)は、まだ実装されていない。この issue はそれらがなくても入れられるように設計する。それらと関わる点は「(…が入った後)」と書いておく。
 
@@ -13,18 +13,21 @@
 
 ## 方針
 
-**微分可能な前処理のノードを 2 種類足し、検出器・セグメンテーションのモデルとつないで、loss の逆伝播で前処理のパラメータも学習する。**
+**微分可能な前処理のノードを 3 種類足し、検出器・セグメンテーションのモデルとつないで、loss の逆伝播で前処理のパラメータも学習する。**
 
 | 層 | ポート | パラメータ | 中身 |
 |---|---|---|---|
 | ColorSpaceConvert | x(特徴マップ, C = 3)→ y(特徴マップ, C = 3) | target(当面は LAB だけ) | sRGB(0〜1)を Lab に変換する。学習するパラメータはない |
-| Clahe | x(特徴マップ)→ y(特徴マップ, 同じ形) | channel, tile_grid_rows, tile_grid_cols, num_bins, clip_limit, learnable, clip_limit_mode | 指定した 1 チャンネルに CLAHE をかける。`learnable = true` なら clip limit を学習する |
+| Clahe | x(特徴マップ)→ y(特徴マップ, 同じ形) | channel, tile_grid_rows, tile_grid_cols, num_bins, clip_limit, learnable, clip_limit_mode, smoothness_weight | 指定した 1 チャンネルに CLAHE をかける。`learnable = true` なら clip limit を学習する(局所的な補正) |
+| Gamma | x(特徴マップ)→ y(特徴マップ, 同じ形) | channel, gamma, learnable | 指定した 1 チャンネルを `x^γ` にする。`learnable = true` なら γ(1 個)を学習する(画像全体の明るさのカーブ) |
 
 ```
-input → [ColorSpaceConvert(LAB)] → [Clahe(channel = 0, learnable)] → [Conv …] → output
+input → [ColorSpaceConvert(LAB)] → [Clahe(channel = 0, learnable)] → [Gamma(channel = 0, learnable)] → [Conv …] → output
 ```
 
-固定の CLAHE(`learnable = false`)も同じノードで表せるので、比べたい構成をすべてグラフの組み替えで作れる(下の「実験の組み方」)。
+固定の CLAHE・ガンマ(`learnable = false`)も同じノードで表せるので、比べたい構成をすべてグラフの組み替えで作れる(下の「実験の組み方」)。
+
+Clahe と Gamma は役割が違う。Clahe はタイルごとに「その場所でよく出る明るさの範囲」を引き伸ばす。Gamma は画像全体で「暗い所をどれだけ持ち上げるか(γ < 1 で持ち上げ、γ > 1 で沈める)」を決める。
 
 ### 先行研究との関係
 
@@ -35,7 +38,7 @@ input → [ColorSpaceConvert(LAB)] → [Clahe(channel = 0, learnable)] → [Conv
 - **Zero-DCE**(CVPR 2020): ピクセルごとの輝度カーブを推定する低照度補正
 - **HDRNet**: bilateral grid を使って、場所ごとに変わる色変換を軽い計算で学習する
 
-この issue の位置づけは「**局所的なヒストグラム平坦化(CLAHE)を Lab の L に対して微分可能にしたもの**」。上の手法はどれも大域的なフィルタか、ピクセルごとのカーブであり、タイルごとのヒストグラムに基づく変換は扱っていない。
+この issue の位置づけは「**局所的なヒストグラム平坦化(CLAHE)を Lab の L に対して微分可能にしたもの**」。上の手法はどれも大域的なフィルタか、ピクセルごとのカーブであり、タイルごとのヒストグラムに基づく変換は扱っていない。Gamma ノードは IA-YOLO のガンマフィルタと同じもの(画像ごとに変えない版)なので、新しさではなく比較の対象として使う(下の構成 7)。
 
 ### 決めたこと
 
@@ -52,12 +55,18 @@ input → [ColorSpaceConvert(LAB)] → [Clahe(channel = 0, learnable)] → [Conv
 8. **Lab の出力は 0〜1 前後にそろえる**: `L / 100`、`a / 128`、`b / 128` を出力する。CLAHE は 0〜1 の値を受け付けるので、L はそのまま渡せる
 9. **ノード名は `Clahe`**: 学習しない場合(`learnable = false`)も同じノードで表すので、OpenCV と同じ名前にする。カタログの説明文に「clip limit を学習できる」と書く
 10. **タイルごとの clip limit には、隣のタイルとの差に正則化をかける**(下の「正則化」): タイルごとに独立に学習すると、隣り合うタイルで値が大きく違い、補間しても境目に明るさの段差が出るおそれがあるため。重みは spec の `smoothness_weight` で指定する
+11. **ガンマ補正は ColorSpaceConvert のオプションにせず、独立したノード `Gamma` にする**。理由は 2 つある
+    - **Gamma の直後に同じチャンネルの Clahe を置くと、γ の効果がほぼ打ち消される**。ヒストグラム平坦化の出力は「タイルの中で何番目に明るいか(順位)」で決まり、値そのものによらない。`x^γ` は明るさの順番を変えない(単調増加)ので、順位も変わらない。γ が影響するのは「どのビンが clip limit で頭打ちになるか」だけになり、勾配も弱い。ColorSpaceConvert に入れると、必ず Clahe より前に来てしまう。独立したノードなら、Clahe の後(平坦化した分布をさらに曲げる)や、Clahe と並列の枝に置ける
+    - Lab の式の中の立方根の指数(1/3)を学習可能にすると、黒の近くの直線の区間とつながらなくなる。また a・b も同じ関数で計算しているので、a・b まで変わってしまう。Lab は標準のまま出し、その後で L だけにガンマをかける方が、意味がはっきりする
+12. **γ は `exp(raw + ln γ₀)` で表し、`raw` を学習する**(γ₀ = spec の `gamma`、`raw` の初期値は 0)。clip limit と同じく、weight decay が「初期値に戻す」向きに働く。exp にするのは、γ が常に正になり、「γ を 2 倍にする」と「γ を半分にする」が `raw` で対称(±ln 2)になるため
 
 ### 対象外
 
 - **画像ごと・場所ごとに clip limit を変える(入力に応じて変える)構成**: 下の「第 2 段」として別の issue にする。この issue の Clahe はパラメータを入力として受け取らない
 - **Lab → RGB の逆変換、HSV・YCbCr など他の色空間**: 必要になったら `ColorSpace` の enum に足す
-- **IA-YOLO にある他のフィルタ(ガンマ、ホワイトバランス、シャープネスなど)**: CLAHE の効果を確かめてから考える
+- **IA-YOLO にある他のフィルタ(ホワイトバランス、シャープネスなど)**: CLAHE とガンマの効果を確かめてから考える
+- **Lab の定数(白色点・RGB → XYZ の行列・立方根の指数)を学習可能にすること**: 上の「決めたこと」11 のとおり、明るさのカーブは Gamma ノードで扱う
+- **画像ごとに γ を変える構成**: clip limit と同じく第 2 段で扱う
 - **テクスチャ特徴(LBP・Gabor など)を取る層**: テクスチャを取る役割は、後ろの Conv が担う。手作りの特徴と比べたくなったら別の issue にする
 - **見えにくい箇所だけで精度を測る評価**: 下の「実験の組み方」に必要性を書いておく。評価(evaluator)の変更は別の issue にする
 
@@ -74,6 +83,7 @@ message NodeSpec {
         TransformerEncoderLayerSpec transformer_encoder_layer = 17;
         ColorSpaceConvertSpec color_space_convert = 18;
         ClaheSpec clahe = 19;
+        GammaSpec gamma = 20;
     }
 }
 
@@ -103,9 +113,18 @@ message ClaheSpec {
     double smoothness_weight = 8; // 隣り合うタイルの clip limit の差にかける正則化の重み。0 以上。
                                   // learnable かつ PER_TILE のときだけ 0 以外を指定できる(それ以外で 0 以外なら付け間違いとして拒否する)
 }
+
+// 1 チャンネルにガンマ補正 y = x^γ をかける。他のチャンネルはそのまま通す。
+// γ < 1 で暗い所を持ち上げ、γ > 1 で沈める。channel の値は 0〜1 であること(外れた値は [1e-3, 1] に切り詰める)。
+// Lab の a・b のように負の値をとるチャンネルには使えない。
+message GammaSpec {
+    int64 channel = 1;   // 補正するチャンネル(Lab の L なら 0)
+    double gamma = 2;    // 0 より大きいこと。learnable なら初期値。未指定(0)は付け間違いとして拒否する
+    bool learnable = 3;  // false なら gamma で固定(学習するパラメータを持たない)
+}
 ```
 
-ポート名の表は「それ以外: x → y」に含まれるので変えない。ポートの種類の表には「特徴マップだけ: ColorSpaceConvert, Clahe」を足す。
+ポート名の表は「それ以外: x → y」に含まれるので変えない。ポートの種類の表には「特徴マップだけ: ColorSpaceConvert, Clahe, Gamma」を足す。
 
 ### C++(ai-engine)
 
@@ -166,37 +185,51 @@ E = 上下左右に隣り合うタイルの組(横: gy × (gx − 1) 組、縦: 
 - 評価(`forward` だけ)では呼ばない
 - (複数の出力と複数の loss が入った後)R は出力ごとの loss の重み付き和に 1 回だけ足す。出力の数だけ足さない
 
+#### Gamma の forward
+
+1. `v = x[:, channel].clamp(ε, 1)`(ε = 1e-3)
+2. `γ = learnable ? exp(raw + ln γ₀) : γ₀`(γ₀ = spec の `gamma`、`raw` は (1)、初期値 0)
+3. 出力の `channel` を `v^γ` に置き換え、他のチャンネルは入力のまま返す。fp32 で計算する(Clahe と同じく autocast を切る)
+
+**ε で切り詰める理由**: `v^γ` は v = 0 で微分できない。
+- γ に対する勾配は `v^γ · ln v` で、v = 0 だと `0 × (−∞)` で NaN になる
+- v に対する勾配は `γ · v^(γ−1)` で、γ < 1 だと v → 0 で無限大になる。Gamma より前に Clahe(learnable)があると、この大きな勾配が clip limit に流れ込む
+
+ε = 1e-3 は、8 bit 画像の 1 段階(1/255 ≈ 0.004)より小さいので、見た目にはほぼ影響しない。ε 未満の画素は ε になり、勾配は流れない。そのため `learnable` の初期状態(γ = 1)でも、ε 未満の値だけは入力と変わる。
+
 #### ファイル
 
 | ファイル | 変更 |
 |---|---|
 | `entities/.../model_graph/layers/ColorSpaceConvertSpec.hpp`(新規) | `ColorSpace target` |
 | `entities/.../model_graph/layers/ClaheSpec.hpp`(新規) | 上の proto のフィールド |
-| `NodeSpec.hpp` | variant に 2 つを足す |
-| `NodePorts.hpp` | どちらも `x` → `y`。種類は特徴マップ |
-| `NodeShapeRules.hpp` | ColorSpaceConvert: C = 3 を確かめ、形をそのまま返す。Clahe: `channel < C`、`H % gy == 0`、`W % gx == 0` を確かめ、形をそのまま返す |
+| `entities/.../model_graph/layers/GammaSpec.hpp`(新規) | 上の proto のフィールド |
+| `NodeSpec.hpp` | variant に 3 つを足す |
+| `NodePorts.hpp` | どれも `x` → `y`。種類は特徴マップ |
+| `NodeShapeRules.hpp` | ColorSpaceConvert: C = 3 を確かめ、形をそのまま返す。Clahe: `channel < C`、`H % gy == 0`、`W % gx == 0` を確かめ、形をそのまま返す。Gamma: `channel < C` を確かめ、形をそのまま返す |
 | `NodeSpecFields.hpp` | fingerprint と archive のフィールド。既存の層(dropout・momentum も含めている)と同じく、すべてのフィールドを入れる。`clip_limit` は定数 `b` を決めるので、変えると同じ `raw` でも clip limit が変わる。別のモデルとして扱うのが正しい |
 | `infrastructure/torch_func/TorchColorSpaceConvertLayer.{hpp,cpp}`(新規) | 上の forward。`parameters()` は空 |
 | `infrastructure/torch_func/TorchClaheLayer.{hpp,cpp}`(新規) | 上の forward と正則化。`learnable` なら `raw`(GLOBAL は (1)、PER_TILE は (gy, gx)。初期値 0)を `register_parameter`。そうでなければ `parameters()` は空 |
-| `TorchLayerBuilder.cpp` | 2 つの spec から層を作る |
+| `infrastructure/torch_func/TorchGammaLayer.{hpp,cpp}`(新規) | 上の forward。`learnable` なら `raw`((1)、初期値 0)を `register_parameter`。そうでなければ `parameters()` は空 |
+| `TorchLayerBuilder.cpp` | 3 つの spec から層を作る |
 | `adapters/interfaces/ILayer.hpp` / `TorchModel.cpp` | 上の「ノードが loss に項を足す仕組み」 |
-| `api/grpc/TrainingProtoMapper.cpp` | 写しと検証(`num_bins ≥ 2`、`clip_limit > 1` で有限、`tile_grid_* ≥ 1`、`target` が UNSPECIFIED でない、`learnable` なら `clip_limit_mode` が UNSPECIFIED でない、`smoothness_weight` が有限で 0 以上、`learnable` かつ `PER_TILE` でないのに `smoothness_weight ≠ 0` なら拒否) |
+| `api/grpc/TrainingProtoMapper.cpp` | 写しと検証。Clahe: `num_bins ≥ 2`、`clip_limit > 1` で有限、`tile_grid_* ≥ 1`、`learnable` なら `clip_limit_mode` が UNSPECIFIED でない、`smoothness_weight` が有限で 0 以上、`learnable` かつ `PER_TILE` でないのに `smoothness_weight ≠ 0` なら拒否。ColorSpaceConvert: `target` が UNSPECIFIED でない。Gamma: `gamma > 0` で有限、`channel ≥ 0` |
 | `checkpoint/.../ModelGraphArchive.cpp` | 種類名とフィールドの読み書き |
 
 - `kModelGraphArchiveVersion` は上げない(種類を末尾に足すだけで、既存の読み書きの形は変わらない。Attention の issue と同じ)
-- `learnable = true` の Clahe は、パラメータを持つノードとして扱われる。checkpoint に `raw` が保存される。[学習済みの重みの行列・ベクトル表示](../2026-12-16/学習済みの重みの行列・ベクトル表示.md)でも、学習された値(`raw`)を見られる
-- (パラメータグループが入った後)Clahe のノードに、他の層と別の学習率を付けられる
+- `learnable = true` の Clahe・Gamma は、パラメータを持つノードとして扱われる。checkpoint に `raw` が保存される。[学習済みの重みの行列・ベクトル表示](../2026-12-16/学習済みの重みの行列・ベクトル表示.md)でも、学習された値(`raw`)を見られる
+- (パラメータグループが入った後)Clahe・Gamma のノードに、他の層と別の学習率を付けられる
 - **再現性**: CUDA の `scatter_add` は atomic な加算なので、足す順番によって結果の下位ビットが変わりうる。いまは `use_deterministic_algorithms` を使っていないので、Conv(cuDNN)と同じ扱いでよい。同じシードで結果が大きく変わるようなら、ヒストグラムを `one_hot` と和で計算する方法(メモリは増えるが決定的)に切り替える
 
 ### Rust(api)
 
 | ファイル | 変更 |
 |---|---|
-| `entities/src/model/layer.rs` | `ColorSpaceConvert`・`Clahe` の種類と検証(C++ の mapper と同じ規則) |
-| `adapters/src/http/dto/layer.rs` | DTO(`{"type": "color_space_convert", ...}`、`{"type": "clahe", ...}`) |
+| `entities/src/model/layer.rs` | `ColorSpaceConvert`・`Clahe`・`Gamma` の種類と検証(C++ の mapper と同じ規則) |
+| `adapters/src/http/dto/layer.rs` | DTO(`{"type": "color_space_convert", ...}`、`{"type": "clahe", ...}`、`{"type": "gamma", ...}`) |
 | `adapters/src/model/graph_json.rs` | DB に保存する JSON の `Stored*` |
 | `adapters/src/training/to_proto/layer.rs` | proto への写し |
-| `openapi/openapi.yaml` | 層の種類を 2 つ足す |
+| `openapi/openapi.yaml` | 層の種類を 3 つ足す |
 
 ### フロントエンド
 
@@ -204,15 +237,17 @@ E = 上下左右に隣り合うタイルの組(横: gy × (gx − 1) 組、縦: 
 |---|---|
 | `entity/node-catalog/entries/color-space-convert.ts`(新規) | カタログのエントリ。`contexts: CONTEXTS_2D`。説明文に「入力は RGB(0〜1)。出力は L/100, a/128, b/128」と書く |
 | `entity/node-catalog/entries/clahe.ts`(新規) | カタログのエントリ。既定値は channel 0、グリッド 8 × 8、num_bins 64、clip_limit 2.0、learnable true、GLOBAL、smoothness_weight 0.01(PER_TILE に切り替えたときに使う)。説明文に「clip_limit は OpenCV の clipLimit と同じ意味。learnable なら初期値」「smoothness_weight は隣り合うタイルの clip limit の差を抑える強さ」と書く |
+| `entity/node-catalog/entries/gamma.ts`(新規) | カタログのエントリ。既定値は channel 0、gamma 1.0、learnable true。説明文に「γ < 1 で暗い所を持ち上げ、γ > 1 で沈める。0〜1 のチャンネル(Lab の L、RGB)に使う」と書く |
 | `entity/node-catalog/entries/index.ts` | 登録 |
 | `entity/model-graph/node-spec.ts` | proto の JSON との変換 |
-| `entity/validation/rules/channel-consistency.ts` | ColorSpaceConvert は入力 3 チャンネルを要求し、3 を出す。Clahe はチャンネル数をそのまま通し、`channel` が範囲内かを確かめる |
+| `entity/validation/rules/channel-consistency.ts` | ColorSpaceConvert は入力 3 チャンネルを要求し、3 を出す。Clahe・Gamma はチャンネル数をそのまま通し、`channel` が範囲内かを確かめる |
+| `entity/validation/rules/gamma-before-clahe.ts`(新規) | Gamma の出力が直接 Clahe の入力につながり、両者の `channel` が同じなら **warning**: 「Gamma の直後に同じチャンネルの Clahe を置くと、γ の効果はほとんど打ち消されます(平坦化は明るさの順位で決まるため)。Gamma を Clahe の後ろに置くか、別の枝にしてください」。間に他のノードがある場合は調べない |
 | `entity/validation/rules/clahe-bins.ts`(新規) | 1 ビンあたりの平均画素数 `(H / gy) × (W / gx) / num_bins` を計算し、32 未満なら **warning**: 「1 ビンあたりの画素が少ないため、ヒストグラムがばらつきます。num_bins を減らすか、グリッドを粗くしてください」。H・W は data_spec の画像の大きさ(Clahe より前で大きさが変わるなら、形状推論の結果) |
 | `api/schema.d.ts` | openapi から作り直す |
 
 - `clip_limit_mode` の欄は、`learnable` が true のときだけ表示する。`smoothness_weight` の欄は、`learnable` が true で `PER_TILE` のときだけ表示する
 - 欄を表示しないとき、送る値は UNSPECIFIED・0 にする(隠れた欄の値が残ると、C++・Rust の検証で付け間違いとして拒否されるため)。欄に入力していた値はフロントの状態に残しておき、また表示したときに戻す
-- (パラメータグループ・StopGradient が入った後)Clahe は `learnable` のときだけ「パラメータを持つノード」として扱う(学習率のグループに入れられるか、「学習されない層」の警告の対象か)
+- (パラメータグループ・StopGradient が入った後)Clahe・Gamma は `learnable` のときだけ「パラメータを持つノード」として扱う(学習率のグループに入れられるか、「学習されない層」の警告の対象か)
 
 ## 実験の組み方(この issue で作れる構成)
 
@@ -224,8 +259,13 @@ E = 上下左右に隣り合うタイルの組(横: gy × (gx − 1) 組、縦: 
 | 4 | 学習する CLAHE(全タイル共通) | 2 の Clahe を learnable = true, GLOBAL |
 | 5 | 学習する CLAHE(タイルごと) | 2 の Clahe を learnable = true, PER_TILE |
 | 6 | 4 / 5 を concat で | 3 の Clahe を学習する |
+| 7 | 学習するガンマだけ | input → ColorSpaceConvert → Gamma(channel = 0, learnable) → [Conv …] |
+| 8 | 学習する CLAHE の後に学習するガンマ | input → ColorSpaceConvert → Clahe(learnable) → Gamma(channel = 0, learnable) → [Conv …] |
 
 - **3 は意外と強いことが多い**ので、必ず比べる。4〜6 が 3 に勝てるかどうかで、「clip limit を学習することに意味がある」と言えるかが決まる
+- **4 と 7 の比較で、局所的な補正(CLAHE)と画像全体のカーブ(ガンマ)のどちらが効くか**が分かる。8 が 4・7 の両方に勝てば、組み合わせに意味がある
+- **学習した γ の読み方**: γ < 1 に動けば「暗い所を持ち上げた方が精度が上がる」、γ > 1 なら「明るい所の差を広げた方がよい」とモデルが判断したことになる。8 では Clahe の出力(ほぼ一様な分布)に対するカーブなので、7 とは意味が違う
+- Gamma を Clahe の前に置く構成(Gamma → Clahe)は作らない。決めたこと 11 のとおり、γ の効果がほぼ打ち消される(フロントで warning を出す)
 - 4 で学習した clip limit が初期値からほとんど動かない、またはどの初期値からも同じ値に収束するなら、「全画像で共通の値」はグリッドサーチと変わらない。その場合は第 2 段(入力に応じて変える)に進む
 - **正則化の強さ**: 5 は `smoothness_weight` を 0・0.001・0.01・0.1 で比べる。0 のときに学習した clip limit の地図(タイルごとの値)が隣どうしで大きく違い、0.01 前後でそれがなだらかになって精度が落ちなければ、正則化に意味があると言える。大きすぎると全タイルが同じ値になり、4(GLOBAL)と同じになる
 - 学習率: `raw` はパラメータが 1 つ(または T 個)しかなく、Conv の重みと同じ学習率では動きにくい、または動きすぎることがある。(パラメータグループが入った後)Clahe のノードだけ倍率を変えて試す(たとえば 10 倍)。それまでは、学習率を変えずに `raw` がどれだけ動くかを確かめる
@@ -244,6 +284,7 @@ input ─┬→ ColorSpaceConvert → Clahe(clip ← 入力) → [Conv …] → 
 
 - Clahe に「clip limit を入力ポート `clip` から受け取る」モードを足す(または別の種類 `AdaptiveClahe` にする)。ポートの数が spec で変わるのを許すかは、そのときに決める
 - 入力された値に `1 + softplus` をかけて clip limit にする
+- Gamma も同じ形で、γ を入力ポートから受け取れるようにする(画像ごとに 1 個、または (N, 1, H, W) の地図で画素ごと。画素ごとにすると Zero-DCE に近くなる)
 - 枝の出力の大きさ (gy, gx) を作るには、いまの Pooling(kernel・stride を指定する)で足りるが、AdaptiveAvgPool があると楽
 
 ## テスト
@@ -257,14 +298,21 @@ input ─┬→ ColorSpaceConvert → Clahe(clip ← 入力) → [Conv …] → 
     - `learnable = true` で `y.sum().backward()` すると `raw` の勾配が定義され、有限である。PER_TILE なら `raw` の形が (gy, gx)
     - 初期状態(`raw = 0`)の clip limit が spec の `clip_limit` と一致する。`learnable = true` の初期出力が `learnable = false` の出力と一致する
     - 正則化: `raw` がすべて同じなら R = 0。値を 1 か所だけ変えると、そのタイルと隣のタイルの `raw` に逆向きの勾配が出る。グリッドが 1 × 1 なら R = 0。`smoothness_weight = 0` なら `regularizationLosses()` が空
-  - `TorchModel::trainStep`: 正則化を持つ層があるとき、`backward` に R が含まれる(R だけを大きくすると `raw` の差が縮む)。戻り値はタスクの loss だけ(R を含まない)
     - double の小さな画像で、`raw` と入力に対する勾配が、中心差分による数値微分と一致する(libtorch の C++ には `gradcheck` がないので、テストの中で差分を計算する。ビンの境目をまたぐと一致しないので、境目から離れた値を使う)
     - bf16 の autocast の中で呼んでも、出力が float で計算された結果と一致する
-  - 形の推論: C ≠ 3 の ColorSpaceConvert、`channel ≥ C`、H や W がグリッドで割り切れない Clahe を拒否する
-  - `TrainingProtoMapper` / `ModelGraphArchive`: 写しと読み書きの往復。`learnable` の Clahe の `raw` が checkpoint から復元される。GLOBAL や `learnable = false` で `smoothness_weight ≠ 0` を拒否する
-  - 小さなグラフ(ColorSpaceConvert → Clahe(learnable) → Conv)で数ステップ学習し、`raw` が変わる
+  - `TorchGammaLayer`
+    - γ = 1 で、ε 以上の値は入力と一致する。γ = 0.5 で `sqrt` と一致する
+    - 指定したチャンネル以外は、入力と完全に一致する
+    - 初期状態(`raw = 0`)の γ が spec の `gamma` と一致する
+    - 0 を含む入力で `backward` しても、`raw` と入力の勾配に NaN・無限大が出ない
+    - `raw` と入力に対する勾配が、中心差分による数値微分と一致する
+    - Gamma → Clahe(同じチャンネル、clip limit を非常に大きくする = クリップなし)で、γ を変えても出力がほぼ変わらない(順位で決まることの確認。フロントの warning の根拠)
+  - `TorchModel::trainStep`: 正則化を持つ層があるとき、`backward` に R が含まれる(R だけを大きくすると `raw` の差が縮む)。戻り値はタスクの loss だけ(R を含まない)
+  - 形の推論: C ≠ 3 の ColorSpaceConvert、`channel ≥ C` の Clahe・Gamma、H や W がグリッドで割り切れない Clahe を拒否する
+  - `TrainingProtoMapper` / `ModelGraphArchive`: 写しと読み書きの往復。`learnable` の Clahe・Gamma の `raw` が checkpoint から復元される。GLOBAL や `learnable = false` で `smoothness_weight ≠ 0` を拒否する。`gamma ≤ 0` を拒否する
+  - 小さなグラフ(ColorSpaceConvert → Clahe(learnable) → Gamma(learnable) → Conv)で数ステップ学習し、両方の `raw` が変わる
 - Rust: DTO・`graph_json`・proto への写し・検証
-- フロント: カタログ・proto の JSON との変換・チャンネル数の検証・1 ビンあたりの画素数の warning・欄を隠したときに送る値(UNSPECIFIED・0)
+- フロント: カタログ・proto の JSON との変換・チャンネル数の検証・1 ビンあたりの画素数の warning・Gamma → Clahe の warning(同じチャンネルなら出る、違うチャンネルや Clahe → Gamma なら出ない)・欄を隠したときに送る値(UNSPECIFIED・0)
 
 ## num_bins(ビンの数)の決め方
 
@@ -301,7 +349,7 @@ input ─┬→ ColorSpaceConvert → Clahe(clip ← 入力) → [Conv …] → 
 
 ## 完了条件
 
-- エディタで ColorSpaceConvert と Clahe を置いたグラフを保存・学習でき、`learnable = true` のとき clip limit(`raw`)が学習で変わることを確かめられる
-- 上の「実験の組み方」の構成 1〜6 を、エディタで組んで学習できる
+- エディタで ColorSpaceConvert・Clahe・Gamma を置いたグラフを保存・学習でき、`learnable = true` のとき clip limit と γ(`raw`)が学習で変わることを確かめられる
+- 上の「実験の組み方」の構成 1〜8 を、エディタで組んで学習できる
 - PER_TILE で `smoothness_weight` を大きくすると、学習後の隣り合うタイルの clip limit の差が小さくなることを確かめられる
 - 既存のテストと、上で足したテストが通る

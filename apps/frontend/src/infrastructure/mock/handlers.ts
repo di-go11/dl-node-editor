@@ -330,8 +330,13 @@ function fixedSnapshotEpochs(completedEpochs: number): ReadonlySet<number> {
 }
 
 /**
- * 設定どおりに保存したとみなすスナップショット(エポックの順)。モックの loss は毎エポック下がるので、
- * fixed_and_best では best_min_interval おきに best を保存する。大きさは fp32 で 120 MB、fp16 で半分(初期の重みは常に fp32)
+ * 設定どおりに保存したとみなすスナップショット(エポックの順)。本物の学習エンジンと同じ規則で決める:
+ *   - best を更新したエポックを保存したら is_best を付け、best の保存として数える(固定のエポックと重なったときも)
+ *   - fixed_and_best は、前の best の保存から best_min_interval 未満の best を保存しない
+ *   - 保存しなかった best が学習の最後の best なら、学習の終わりに保存する
+ *   - 初期の重み(0)は is_init だけ(is_fixed は付かない)
+ * モックの loss は毎エポック下がるので、毎エポック best が更新される。
+ * 大きさは fp32 で 120 MB、fp16 で半分(初期の重みは常に fp32)
  */
 function mockSnapshots(
   config: RustStartTrainingRequest,
@@ -342,25 +347,33 @@ function mockSnapshots(
   const precision = config.snapshot?.precision ?? 'fp32'
   const interval = config.snapshot?.best_min_interval ?? 5
   const fixed = fixedSnapshotEpochs(completedEpochs)
-  const best = new Set<number>()
-  if (policy === 'fixed_and_best') {
-    let last: number | null = null
-    for (let e = 1; e <= completedEpochs; e += 1) {
-      if (last === null || e - last >= interval) {
-        best.add(e)
-        last = e
-      }
+  const saved = new Map<number, { isFixed: boolean; isBest: boolean }>([
+    [0, { isFixed: false, isBest: false }],
+  ])
+  let lastBestSaved: number | null = null
+  let held: number | null = null
+  for (let e = 1; e <= completedEpochs; e += 1) {
+    const isFixed = fixed.has(e)
+    const bestReason =
+      policy === 'fixed_and_best' && (lastBestSaved === null || e - lastBestSaved >= interval)
+    if (isFixed || bestReason) {
+      saved.set(e, { isFixed, isBest: true })
+      lastBestSaved = e
+      held = null
+    } else {
+      held = e
     }
   }
-  return [...new Set([...fixed, ...best])]
-    .sort((a, b) => a - b)
-    .map((epoch) => {
+  if (held !== null) saved.set(held, { isFixed: false, isBest: true })
+  return [...saved.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([epoch, reasons]) => {
       const snapshotPrecision = epoch === 0 ? 'fp32' : precision
       return {
         epoch,
         is_init: epoch === 0,
-        is_fixed: fixed.has(epoch),
-        is_best: best.has(epoch),
+        is_fixed: reasons.isFixed,
+        is_best: reasons.isBest,
         precision: snapshotPrecision,
         bytes: snapshotPrecision === 'fp16' ? 60_000_000 : 120_000_000,
       }

@@ -58,11 +58,44 @@ namespace checkpoint::infrastructure::libtorch
 
     std::optional<std::uint64_t> SnapshotStore::save(unsigned int epoch, SnapshotPrecision precision)
     {
+        return write(epoch, _model->parameters(), _model->buffers(), precision);
+    }
+
+    void SnapshotStore::hold(unsigned int epoch)
+    {
+        // GPU のメモリを使わないよう、CPU に複製する(モデルと記憶域を共有しない)
+        Held held;
+        held.epoch = epoch;
+        for (const at::Tensor &p : _model->parameters())
+        {
+            held.params.push_back(p.detach().to(torch::kCPU, /*non_blocking=*/false, /*copy=*/true));
+        }
+        for (const at::Tensor &b : _model->buffers())
+        {
+            held.buffers.push_back(b.detach().to(torch::kCPU, /*non_blocking=*/false, /*copy=*/true));
+        }
+        _held = std::move(held);
+    }
+
+    std::optional<std::uint64_t> SnapshotStore::saveHeld(SnapshotPrecision precision)
+    {
+        if (!_held.has_value())
+        {
+            return std::nullopt;
+        }
+        return write(_held->epoch, _held->params, _held->buffers, precision);
+    }
+
+    void SnapshotStore::releaseHeld()
+    {
+        _held.reset();
+    }
+
+    std::optional<std::uint64_t> SnapshotStore::write(unsigned int epoch, const std::vector<at::Tensor> &params,
+                                                      const std::vector<at::Tensor> &buffers, SnapshotPrecision precision) const
+    {
         const std::filesystem::path path = snapshotFilePath(_outputDir, _modelId, epoch);
         std::filesystem::create_directories(path.parent_path());
-
-        const std::vector<at::Tensor> params = _model->parameters();
-        const std::vector<at::Tensor> buffers = _model->buffers();
 
         // ディスクの空きの確認。書いた後に minFreeBytes が残らないなら書かない(学習は止めない)
         const std::uint64_t estimate = storedBytes(params, precision) + storedBytes(buffers, precision);

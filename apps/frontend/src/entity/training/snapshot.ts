@@ -22,7 +22,7 @@ export const SNAPSHOT_POLICIES = {
   fixed: {
     label: '固定のエポック(既定)',
     description:
-      '初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポックを保存します。seed や条件をまたいで同じエポックを比べられます。',
+      '初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポックと、学習でいちばん良かったエポックを保存します。seed や条件をまたいで同じエポックを比べられます。',
   },
   none: {
     label: '保存しない',
@@ -31,7 +31,7 @@ export const SNAPSHOT_POLICIES = {
   fixed_and_best: {
     label: '固定のエポック + best',
     description:
-      '固定のエポックに加えて、best が更新されたエポックも保存します(前の best の保存から間隔が短ければ保存しません)。',
+      '固定のエポックに加えて、best が更新されたエポックも保存します(前の best の保存から間隔が短ければ保存しません。ただし学習でいちばん良かったエポックは必ず残します)。',
   },
 } as const satisfies Record<
   SnapshotPolicy,
