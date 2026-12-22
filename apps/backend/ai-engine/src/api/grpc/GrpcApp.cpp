@@ -4,13 +4,16 @@
 #include "api/grpc/GrpcServer.hpp"
 #include "api/grpc/TrainingServiceImpl.hpp"
 #include "api/grpc/CheckpointServiceImpl.hpp"
+#include "api/grpc/WeightAnalysisServiceImpl.hpp"
 #include "training/TrainingJob.hpp"
+#include "training/WeightAnalysisJob.hpp"
 #include "training/adapters/impl/TrainingJobManager.hpp"
 #include "training/infrastructure/torch_func/CudaCapabilityProvider.hpp"
 #include "training/infrastructure/torch_func/SeedApplier.hpp"
 #include "training/infrastructure/serve/TrainingRuntimeConfig.hpp"
 #include "training/infrastructure/torch_func/memory/CudaCacheRelease.hpp"
 
+#include <atomic>
 #include <iostream>
 
 namespace
@@ -56,6 +59,8 @@ void runGrpcServer()
     CapabilitiesServiceImpl capabilitiesService(provider);
 
     const TrainingRuntimeConfig trainingRuntimeConfig = loadServerEnv();
+    // 重みの解析(軌跡・損失の地形)の実行中は true。その間は学習を始めない(GPU とメモリを取り合わないため)
+    std::atomic<bool> analysisBusy{false};
     TrainingJobManager jobManager(
         [trainingRuntimeConfig](const StartTrainingCommand &command, const std::shared_ptr<ITrainingProgressObserver> &progressObserver, const TrainingStopToken *stopToken)
         {
@@ -82,13 +87,46 @@ void runGrpcServer()
             }
         },
         // 再開できない依頼は、学習スレッドを起動する前に弾いて StartTraining の応答で返す。
-        [trainingRuntimeConfig](const StartTrainingCommand &command)
+        [trainingRuntimeConfig, &analysisBusy](const StartTrainingCommand &command)
         {
+            if (analysisBusy.load())
+            {
+                throw TrainingJobBusyError("重みの解析を実行中です。終わってから学習を始めてください");
+            }
             checkTrainingJobPreconditions(trainingRuntimeConfig, command);
         });
     TrainingServiceImpl trainingService(jobManager);
 
     CheckpointServiceImpl checkpointService(trainingRuntimeConfig.checkpointOutputDirPath);
-    GrpcServer server("0.0.0.0:50051", {&capabilitiesService, &trainingService, &checkpointService});
+
+    const std::string checkpointDir = trainingRuntimeConfig.checkpointOutputDirPath;
+    WeightAnalysisServiceImpl weightAnalysisService(
+        [checkpointDir](const WeightAnalysisTarget &target)
+        {
+            return computeWeightTrajectory(checkpointDir, target);
+        },
+        [trainingRuntimeConfig, checkpointDir](const StartTrainingCommand &command, const WeightAnalysisTarget &target,
+                                               const LossLandscapeOptions &options)
+        {
+            struct ReleaseCache
+            {
+                bool cuda;
+                ~ReleaseCache()
+                {
+                    if (cuda)
+                    {
+                        cuda_process::releaseCudaCache();
+                    }
+                }
+            } release{isCuda(command.device.type)};
+            return computeLossLandscape(trainingRuntimeConfig, checkpointDir, command, target, options);
+        },
+        [&jobManager]
+        {
+            return jobManager.hasRunningJob();
+        },
+        analysisBusy);
+    GrpcServer server("0.0.0.0:50051",
+                      {&capabilitiesService, &trainingService, &checkpointService, &weightAnalysisService});
     server.run();
 }

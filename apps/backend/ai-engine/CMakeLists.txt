@@ -96,7 +96,8 @@ add_library(ai_engine_proto STATIC
 		${PROTO_DIR}/capabilities.proto
 		${PROTO_DIR}/training.proto
 		${PROTO_DIR}/model_graph.proto
-		${PROTO_DIR}/checkpoint.proto)
+		${PROTO_DIR}/checkpoint.proto
+		${PROTO_DIR}/analysis.proto)
 target_link_libraries(ai_engine_proto PUBLIC gRPC::grpc++ SystemProtobuf::libprotobuf)
 target_include_directories(ai_engine_proto PUBLIC ${PROTO_GEN_DIR})
 set_property(TARGET ai_engine_proto PROPERTY CXX_STANDARD 17)
@@ -150,7 +151,8 @@ add_library(ai_engine_grpc STATIC
 	src/api/grpc/CapabilitiesServiceImpl.cpp
 	src/api/grpc/TrainingServiceImpl.cpp
 	src/api/grpc/TrainingProtoMapper.cpp
-	src/api/grpc/CheckpointServiceImpl.cpp 
+	src/api/grpc/CheckpointServiceImpl.cpp
+	src/api/grpc/WeightAnalysisServiceImpl.cpp
 	src/api/grpc/GrpcApp.cpp)
 target_include_directories(ai_engine_grpc PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -539,6 +541,20 @@ set_property(TARGET snapshot_test PROPERTY CXX_STANDARD 17)
 target_compile_definitions(snapshot_test PRIVATE
 	SNAPSHOT_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/snapshot_test_tmp")
 
+# 重みの軌跡と損失の地形(主成分分析・地形の評価・スナップショットからの軌跡)
+add_executable(weight_analysis_test tests/weight_analysis_test.cpp)
+target_include_directories(weight_analysis_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${TORCH_INCLUDE_DIRS}
+	${OpenCV_INCLUDE_DIRS}
+)
+target_link_libraries(weight_analysis_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}" ${OpenCV_LIBS})
+target_link_options(weight_analysis_test PRIVATE "-Wl,--allow-shlib-undefined")
+set_property(TARGET weight_analysis_test PROPERTY CXX_STANDARD 17)
+target_compile_definitions(weight_analysis_test PRIVATE
+	WEIGHT_ANALYSIS_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/weight_analysis_test_tmp")
+
 add_test(NAME torch_loss_factory_test COMMAND torch_loss_factory_test)
 add_test(NAME image_pipeline_test COMMAND image_pipeline_test)
 add_test(NAME training_progress_store_test COMMAND training_progress_store_test)
@@ -567,6 +583,7 @@ add_test(NAME model_graph_check_test COMMAND model_graph_check_test)
 add_test(NAME segmentation_augmenter_test COMMAND segmentation_augmenter_test)
 add_test(NAME segmentation_dataset_repository_test COMMAND segmentation_dataset_repository_test)
 add_test(NAME model_stats_test COMMAND model_stats_test)
+add_test(NAME weight_analysis_test COMMAND weight_analysis_test)
 add_test(NAME snapshot_test COMMAND snapshot_test)
 
 set_tests_properties(torch_loss_factory_test PROPERTIES LABELS "cpu")
@@ -598,6 +615,7 @@ set_tests_properties(model_graph_check_test PROPERTIES LABELS "cpu")
 set_tests_properties(segmentation_augmenter_test PROPERTIES LABELS "cpu")
 set_tests_properties(segmentation_dataset_repository_test PROPERTIES LABELS "cpu")
 set_tests_properties(model_stats_test PROPERTIES LABELS "cpu")
+set_tests_properties(weight_analysis_test PROPERTIES LABELS "cpu")
 set_tests_properties(snapshot_test PROPERTIES LABELS "cpu")
 
 # training_smoke_test は、実データ(TrainingDataset/train。リポジトリには含めていない)が無いと
