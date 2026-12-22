@@ -107,8 +107,69 @@ describe('進捗の受信', () => {
       errorMessage: null,
       // 学習率を送らない古いサーバーの JSON(キーなし)は null
       learningRate: null,
+      // 層ごとの状態・スナップショットを送らない古いサーバーの JSON(キーなし)は null と空
+      modelStats: null,
+      snapshots: [],
     })
     expect(source.closed).toBe(false)
+  })
+
+  it('層ごとの状態と、保存したスナップショットを読む', () => {
+    const { source, listener } = subscribe()
+    source.emit(
+      'progress',
+      JSON.stringify({
+        ...RUNNING_JSON,
+        model_stats: {
+          layers: [
+            {
+              node_id: 'conv',
+              grad_norm_mean: 0.5,
+              grad_norm_max: null,
+              weight_norm: 2,
+              update_ratio: 1e-3,
+              nonfinite_batches: 1,
+              distance_from_init: 0.1,
+              cosine_to_init: 0.99,
+              distance_from_previous: null,
+            },
+          ],
+          grad_norm_mean: 0.7,
+          grad_norm_max: 1.5,
+        },
+        snapshots: [
+          {
+            epoch: 0,
+            is_init: true,
+            is_fixed: true,
+            is_best: false,
+            precision: 'fp32',
+            bytes: 10,
+          },
+        ],
+      }),
+    )
+    const received = listener.onProgress.mock.calls[0]?.[0]
+    expect(received?.modelStats).toEqual({
+      layers: [
+        {
+          nodeId: 'conv',
+          gradNormMean: 0.5,
+          gradNormMax: null,
+          weightNorm: 2,
+          updateRatio: 1e-3,
+          nonfiniteBatches: 1,
+          distanceFromInit: 0.1,
+          cosineToInit: 0.99,
+          distanceFromPrevious: null,
+        },
+      ],
+      gradNormMean: 0.7,
+      gradNormMax: 1.5,
+    })
+    expect(received?.snapshots).toEqual([
+      { epoch: 0, isInit: true, isFixed: true, isBest: false, precision: 'fp32', bytes: 10 },
+    ])
   })
 
   it('クラス分類のメトリクス、loss の null、metrics の null を読める', () => {
@@ -303,6 +364,16 @@ describe('モックの進捗', () => {
     expect(events[2]?.train_loss).toBeLessThan(events[1]?.train_loss ?? 0)
     expect(events[0]?.metrics).toBeNull()
     expect(events[1]?.metrics?.type).toBe('segmentation')
+  })
+
+  it('層ごとの状態と、既定(fixed)で保存したスナップショットを載せる', async () => {
+    const events = await readEvents(await startJob('segnet'))
+    expect(events[0]?.model_stats).toBeNull()
+    expect(events[1]?.model_stats?.layers.length).toBeGreaterThan(0)
+    expect(events[1]?.model_stats?.grad_norm_mean).toBeGreaterThan(0)
+    // 初期の重み(エポック 0)は最初のエポックと一緒に届く。2 エポックの学習では 0・1・2 が固定のエポック
+    expect(events.map((event) => event.snapshots?.map((s) => s.epoch))).toEqual([[], [0, 1], [2]])
+    expect(events[1]?.snapshots?.[0]).toMatchObject({ is_init: true, precision: 'fp32' })
   })
 
   it('モデル名が mock-fail なら failed と理由を送る', async () => {

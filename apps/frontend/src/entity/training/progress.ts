@@ -6,6 +6,8 @@
  * 表記の都合を変換層の外に漏らさないためである。
  */
 
+import type { LayerEpochStats, WeightSnapshot } from '../trained-model/layer-stats'
+
 import type { ConfusionMatrix } from './confusion-matrix'
 
 export const TRAINING_STATUSES = ['idle', 'running', 'completed', 'failed', 'stopped'] as const
@@ -77,6 +79,21 @@ export type TrainingProgress = {
    * まだ 1 エポックも終わっていない・送らない古いサーバーのときは null
    */
   readonly learningRate: number | null
+  /**
+   * 層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム。
+   * まだ 1 エポックも終わっていない・送らない古いサーバーのときは null。
+   * パラメータごとの要約とチャネルのベクトルは進捗に載らない(学習の記録の画面で読む)
+   */
+  readonly modelStats: ProgressModelStats | null
+  /** このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重みも入る) */
+  readonly snapshots: readonly WeightSnapshot[]
+}
+
+export type ProgressModelStats = {
+  /** パラメータを持つノードだけ。グラフの実行順 */
+  readonly layers: readonly LayerEpochStats[]
+  readonly gradNormMean: number | null
+  readonly gradNormMax: number | null
 }
 
 /** loss のグラフの 1 点 */

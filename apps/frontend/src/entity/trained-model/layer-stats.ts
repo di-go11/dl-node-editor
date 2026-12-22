@@ -1,3 +1,5 @@
+import type { ModelGraph } from '../model-graph/model-graph'
+
 /**
  * 層(ノード)ごとの学習の状態と、重みのスナップショット。
  * docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (A)〜(D)。
@@ -80,6 +82,20 @@ export type GraphNodeOutline = {
   readonly type: string
   /** 入力元のノード(グラフ入力は含めない) */
   readonly inputIds: readonly string[]
+}
+
+/**
+ * エディタのモデルグラフから概要を作る(進捗画面で、学習に送ったグラフを使うため)。
+ * ノードの ID と層の種類は、学習に送る JSON(toProtoJson)と同じ
+ */
+export function outlineOfGraph(graph: ModelGraph): readonly GraphNodeOutline[] {
+  return graph.nodes.map((node) => ({
+    id: node.id,
+    type: node.spec.kind,
+    inputIds: node.inputs.flatMap((input) =>
+      input.source.kind === 'node-output' ? [input.source.nodeId] : [],
+    ),
+  }))
 }
 
 // ------------------------------------------------------------
@@ -243,6 +259,13 @@ function csvText(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 }
 
+function csvLines(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  return [header.join(','), ...rows.map((row) => row.join(','))].join('\r\n') + '\r\n'
+}
+
+const nodeTypeOf = (nodeId: string, outline: readonly GraphNodeOutline[] | null) =>
+  csvText(outline?.find((n) => n.id === nodeId)?.type ?? '')
+
 /** `<モデル名>_layer_stats.csv` の中身。1 行 = 1 エポック × 1 ノード */
 export function layerStatsToCsv(
   epochs: readonly EpochValues<LayerEpochStats>[],
@@ -283,6 +306,90 @@ export function parameterNames(
   return [...seen]
 }
 
+/**
+ * `<モデル名>_<ノード>_parameter_stats.csv` の中身。1 行 = 1 エポック × 1 パラメータ。
+ * shape は `4x3x1x1` の形で書く。ヒストグラムは区間ごとの列(hist_0 …)に分ける(区間は [min, max] の等分)
+ */
+export function parameterStatsToCsv(
+  epochs: readonly EpochValues<ParameterEpochStats>[],
+  outline: readonly GraphNodeOutline[] | null,
+): string {
+  const bins = Math.max(0, ...epochs.flatMap(({ values }) => values.map((p) => p.histogram.length)))
+  const header = [
+    'epoch',
+    'node_id',
+    'node_type',
+    'name',
+    'is_buffer',
+    'shape',
+    'numel',
+    'l2_norm',
+    'mean',
+    'std',
+    'min',
+    'max',
+    'near_zero_ratio',
+    ...Array.from({ length: bins }, (_, i) => `hist_${i}`),
+  ]
+  const rows = epochs.flatMap(({ epoch, values }) =>
+    values.map((p) => [
+      String(epoch),
+      csvText(p.nodeId),
+      nodeTypeOf(p.nodeId, outline),
+      csvText(p.name),
+      String(p.isBuffer),
+      p.shape.join('x'),
+      String(p.numel),
+      csvNumber(p.l2Norm),
+      csvNumber(p.mean),
+      csvNumber(p.std),
+      csvNumber(p.min),
+      csvNumber(p.max),
+      csvNumber(p.nearZeroRatio),
+      ...Array.from({ length: bins }, (_, i) => {
+        const count = p.histogram[i]
+        return count === undefined ? '' : String(count)
+      }),
+    ]),
+  )
+  return csvLines(header, rows)
+}
+
+/**
+ * `<モデル名>_<ノード>_channel_vectors.csv` の中身。1 行 = 1 エポック × 1 パラメータ × 1 チャネル(縦長の形。
+ * チャネルの数がパラメータごとに違っても同じ列で読める)
+ */
+export function channelVectorsToCsv(
+  epochs: readonly EpochValues<ChannelVector>[],
+  outline: readonly GraphNodeOutline[] | null,
+): string {
+  const header = [
+    'epoch',
+    'node_id',
+    'node_type',
+    'name',
+    'is_buffer',
+    'reduction',
+    'channel',
+    'value',
+  ]
+  const rows = epochs.flatMap(({ epoch, values }) =>
+    values.flatMap((c) =>
+      c.values.map((value, channel) => [
+        String(epoch),
+        csvText(c.nodeId),
+        nodeTypeOf(c.nodeId, outline),
+        csvText(c.name),
+        String(c.isBuffer),
+        c.reduction,
+        String(channel),
+        csvNumber(value),
+      ]),
+    ),
+  )
+  return csvLines(header, rows)
+}
+
 /** 1 つのパラメータの、エポックごとの値(そのエポックに行がなければ含めない) */
 export function seriesOf<T extends { readonly name: string }>(
   epochs: readonly EpochValues<T>[],
@@ -318,4 +425,23 @@ export function formatBytes(bytes: number): string {
     unit += 1
   }
   return unit === 0 ? `${value} ${units[0]}` : `${value.toFixed(1)} ${units[unit]}`
+}
+
+/** 一覧と合計の大きさ(進捗で届いた分から作る) */
+export function snapshotListOf(snapshots: readonly WeightSnapshot[]): WeightSnapshotList {
+  return { snapshots, totalBytes: snapshots.reduce((sum, s) => sum + s.bytes, 0) }
+}
+
+/** `<モデル名>_snapshots.csv` の中身。1 行 = 1 スナップショット(重みそのものは含まない) */
+export function snapshotsToCsv(snapshots: readonly WeightSnapshot[]): string {
+  const header = ['epoch', 'is_init', 'is_fixed', 'is_best', 'precision', 'bytes']
+  const rows = snapshots.map((s) => [
+    String(s.epoch),
+    String(s.isInit),
+    String(s.isFixed),
+    String(s.isBest),
+    s.precision,
+    String(s.bytes),
+  ])
+  return csvLines(header, rows)
 }

@@ -8,6 +8,7 @@ import type {
   GraphNodeOutline,
   LayerEpochStats,
   ParameterEpochStats,
+  WeightSnapshot,
 } from '../../entity/trained-model/layer-stats'
 
 import type { ApiClient, HttpErrorMessages } from './api-client'
@@ -20,23 +21,24 @@ import { callApi, callApiByStatus } from './api-client'
 
 const value = z.number().nullable()
 
+/** 1 ノードの値(学習の進捗 http-training-progress.ts でも使う) */
+export const layerEpochStatsJsonSchema = z.object({
+  node_id: z.string(),
+  grad_norm_mean: value,
+  grad_norm_max: value,
+  weight_norm: value,
+  update_ratio: value,
+  nonfinite_batches: z.number().int().nonnegative(),
+  distance_from_init: value,
+  cosine_to_init: value,
+  distance_from_previous: value,
+})
+
 const layerStatsJsonSchema = z.object({
   epochs: z.array(
     z.object({
       epoch: z.number().int(),
-      layers: z.array(
-        z.object({
-          node_id: z.string(),
-          grad_norm_mean: value,
-          grad_norm_max: value,
-          weight_norm: value,
-          update_ratio: value,
-          nonfinite_batches: z.number().int().nonnegative(),
-          distance_from_init: value,
-          cosine_to_init: value,
-          distance_from_previous: value,
-        }),
-      ),
+      layers: z.array(layerEpochStatsJsonSchema),
     }),
   ),
 })
@@ -82,17 +84,18 @@ const channelVectorsJsonSchema = z.object({
   ),
 })
 
+/** スナップショット 1 つ(学習の進捗でも使う) */
+export const weightSnapshotJsonSchema = z.object({
+  epoch: z.number().int().nonnegative(),
+  is_init: z.boolean(),
+  is_fixed: z.boolean(),
+  is_best: z.boolean(),
+  precision: z.enum(['fp32', 'fp16']),
+  bytes: z.number().int().nonnegative(),
+})
+
 const snapshotsJsonSchema = z.object({
-  snapshots: z.array(
-    z.object({
-      epoch: z.number().int().nonnegative(),
-      is_init: z.boolean(),
-      is_fixed: z.boolean(),
-      is_best: z.boolean(),
-      precision: z.enum(['fp32', 'fp16']),
-      bytes: z.number().int().nonnegative(),
-    }),
-  ),
+  snapshots: z.array(weightSnapshotJsonSchema),
   total_bytes: z.number().int().nonnegative(),
 })
 
@@ -126,22 +129,41 @@ const REMOVE_MESSAGES: HttpErrorMessages = {
   502: '学習サーバーに接続できません。',
 }
 
+export function layerEpochStatsFromJson(
+  layer: z.infer<typeof layerEpochStatsJsonSchema>,
+): LayerEpochStats {
+  return {
+    nodeId: layer.node_id,
+    gradNormMean: layer.grad_norm_mean,
+    gradNormMax: layer.grad_norm_max,
+    weightNorm: layer.weight_norm,
+    updateRatio: layer.update_ratio,
+    nonfiniteBatches: layer.nonfinite_batches,
+    distanceFromInit: layer.distance_from_init,
+    cosineToInit: layer.cosine_to_init,
+    distanceFromPrevious: layer.distance_from_previous,
+  }
+}
+
+export function weightSnapshotFromJson(
+  json: z.infer<typeof weightSnapshotJsonSchema>,
+): WeightSnapshot {
+  return {
+    epoch: json.epoch,
+    isInit: json.is_init,
+    isFixed: json.is_fixed,
+    isBest: json.is_best,
+    precision: json.precision,
+    bytes: json.bytes,
+  }
+}
+
 function layerFromJson(
   json: z.infer<typeof layerStatsJsonSchema>,
 ): readonly EpochValues<LayerEpochStats>[] {
   return json.epochs.map(({ epoch, layers }) => ({
     epoch,
-    values: layers.map((layer) => ({
-      nodeId: layer.node_id,
-      gradNormMean: layer.grad_norm_mean,
-      gradNormMax: layer.grad_norm_max,
-      weightNorm: layer.weight_norm,
-      updateRatio: layer.update_ratio,
-      nonfiniteBatches: layer.nonfinite_batches,
-      distanceFromInit: layer.distance_from_init,
-      cosineToInit: layer.cosine_to_init,
-      distanceFromPrevious: layer.distance_from_previous,
-    })),
+    values: layers.map(layerEpochStatsFromJson),
   }))
 }
 
@@ -232,14 +254,7 @@ export function createHttpModelStatsApi(client: ApiClient): ModelStatsApi {
         () => client.GET('/models/{model_id}/snapshots', { params: path(modelId) }),
         snapshotsJsonSchema,
         (json) => ({
-          snapshots: json.snapshots.map((s) => ({
-            epoch: s.epoch,
-            isInit: s.is_init,
-            isFixed: s.is_fixed,
-            isBest: s.is_best,
-            precision: s.precision,
-            bytes: s.bytes,
-          })),
+          snapshots: json.snapshots.map(weightSnapshotFromJson),
           totalBytes: json.total_bytes,
         }),
         MESSAGES,

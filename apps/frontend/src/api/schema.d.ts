@@ -1317,6 +1317,25 @@ export interface components {
              *     学習率を送らない古いサーバーでは、キーがないこともある
              */
             learning_rate?: number | null;
+            /**
+             * @description 層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム(進捗画面で学習中から見る)。
+             *     パラメータごとの要約とチャネルのベクトルは重いので載せない(/models/{model_id}/parameter-stats などで読む)。
+             *     まだ 1 エポックも終わっていない・送らない古い学習エンジンでは null。層ごとの状態を送らない古いサーバーでは、キーがない
+             */
+            model_stats?: components["schemas"]["ProgressModelStats"] | null;
+            /**
+             * @description このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重み(エポック 0)も入る)。
+             *     スナップショットを送らない古いサーバーでは、キーがない
+             */
+            snapshots?: components["schemas"]["WeightSnapshot"][];
+        };
+        ProgressModelStats: {
+            /** @description パラメータを持つノードだけ。グラフの実行順 */
+            layers: components["schemas"]["LayerEpochStats"][];
+            /** Format: double */
+            grad_norm_mean: number | null;
+            /** Format: double */
+            grad_norm_max: number | null;
         };
     };
     responses: {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import type { WeightSnapshotList } from '../../../entity/trained-model/layer-stats'
-import { formatBytes, snapshotReasons } from '../../../entity/trained-model/layer-stats'
 import { useDependencies } from '../../app/dependencies'
+
+import { SnapshotTable } from './SnapshotTable'
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -17,9 +18,12 @@ type LoadState =
 export function SnapshotSection({
   modelId,
   running,
+  baseName,
 }: {
   readonly modelId: string
   readonly running: boolean
+  /** CSV のファイル名の先頭(モデル名) */
+  readonly baseName: string
 }) {
   const { modelStatsApi } = useDependencies()
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -76,29 +80,7 @@ export function SnapshotSection({
           <p style={{ color: 'var(--color-text-muted)' }}>保存したスナップショットはありません。</p>
         ) : (
           <>
-            <p>
-              {state.list.snapshots.length} 個・合計 {formatBytes(state.list.totalBytes)}
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">エポック</th>
-                  <th scope="col">理由</th>
-                  <th scope="col">精度</th>
-                  <th scope="col">大きさ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.list.snapshots.map((snapshot) => (
-                  <tr key={snapshot.epoch}>
-                    <td style={{ textAlign: 'right' }}>{snapshot.epoch}</td>
-                    <td>{snapshotReasons(snapshot)}</td>
-                    <td>{snapshot.precision}</td>
-                    <td style={{ textAlign: 'right' }}>{formatBytes(snapshot.bytes)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <SnapshotTable list={state.list} baseName={baseName} />
             {confirming ? (
               <div role="alertdialog" aria-label="スナップショットの削除の確認">
                 <p>

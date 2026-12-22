@@ -74,6 +74,7 @@ export function LayerSections({
         modelId={modelId}
         nodeIds={layerNodeIds(state.epochs)}
         outline={state.outline}
+        baseName={baseName}
       />
     </>
   )

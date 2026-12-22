@@ -412,7 +412,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
             <LayerSections modelId={history.modelId} baseName={baseName} />
           </>
         )}
-        <SnapshotSection modelId={history.modelId} running={running} />
+        <SnapshotSection modelId={history.modelId} running={running} baseName={baseName} />
       </main>
     </div>
   )

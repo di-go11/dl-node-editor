@@ -92,6 +92,8 @@ const FAILING_MODEL_NAME = 'mock-fail'
 type MockJob = {
   readonly failing: boolean
   stopRequested: boolean
+  /** 進捗に載せる層ごとの状態とスナップショットを、送られた設定(グラフ・スナップショットの設定)から作る */
+  readonly config: RustStartTrainingRequest
 }
 
 /**
@@ -285,12 +287,84 @@ function mockParameterNodes(config: RustStartTrainingRequest): readonly MockPara
   ]).flat()
 }
 
-/** 既定(fixed)で保存されるエポック: 0、2 の累乗、最終 */
-function fixedSnapshotEpochs(completedEpochs: number): readonly number[] {
+/** epoch(1 始まり)の、ノードごとの値。入力側ほど勾配が小さい(勾配消失)ように見せる */
+function mockLayerStats(
+  nodes: readonly MockParameterNode[],
+  epoch: number,
+): Schemas['LayerEpochStats'][] {
+  return nodes.map((node, depth) => {
+    const scale = 10 ** ((depth - nodes.length) / 3)
+    return {
+      node_id: node.id,
+      grad_norm_mean: scale / Math.sqrt(epoch),
+      grad_norm_max: (3 * scale) / Math.sqrt(epoch),
+      weight_norm: 5 + depth + (epoch - 1) * 0.05,
+      update_ratio: (1e-3 * scale * 10) / epoch,
+      nonfinite_batches: 0,
+      distance_from_init: 0.02 * Math.sqrt(epoch) * (depth + 1),
+      cosine_to_init: 1 - 0.01 * Math.sqrt(epoch) * (depth + 1),
+      distance_from_previous: epoch === 1 ? null : 0.01 / epoch,
+    }
+  })
+}
+
+/** 進捗に載せる層ごとの状態(モデル全体の勾配ノルムは、ノードの値の二乗和の平方根) */
+function mockProgressStats(
+  config: RustStartTrainingRequest,
+  epoch: number,
+): Schemas['ProgressModelStats'] {
+  const layers = mockLayerStats(mockParameterNodes(config), epoch)
+  return {
+    layers,
+    grad_norm_mean: Math.hypot(...layers.map((l) => l.grad_norm_mean ?? 0)),
+    grad_norm_max: Math.hypot(...layers.map((l) => l.grad_norm_max ?? 0)),
+  }
+}
+
+/** fixed で保存されるエポック: 0、2 の累乗、最終 */
+function fixedSnapshotEpochs(completedEpochs: number): ReadonlySet<number> {
   const epochs = new Set([0])
   for (let e = 1; e <= completedEpochs; e *= 2) epochs.add(e)
   if (completedEpochs > 0) epochs.add(completedEpochs)
-  return [...epochs].sort((a, b) => a - b)
+  return epochs
+}
+
+/**
+ * 設定どおりに保存したとみなすスナップショット(エポックの順)。モックの loss は毎エポック下がるので、
+ * fixed_and_best では best_min_interval おきに best を保存する。大きさは fp32 で 120 MB、fp16 で半分(初期の重みは常に fp32)
+ */
+function mockSnapshots(
+  config: RustStartTrainingRequest,
+  completedEpochs: number,
+): Schemas['WeightSnapshot'][] {
+  const policy = config.snapshot?.policy ?? 'fixed'
+  if (policy === 'none') return []
+  const precision = config.snapshot?.precision ?? 'fp32'
+  const interval = config.snapshot?.best_min_interval ?? 5
+  const fixed = fixedSnapshotEpochs(completedEpochs)
+  const best = new Set<number>()
+  if (policy === 'fixed_and_best') {
+    let last: number | null = null
+    for (let e = 1; e <= completedEpochs; e += 1) {
+      if (last === null || e - last >= interval) {
+        best.add(e)
+        last = e
+      }
+    }
+  }
+  return [...new Set([...fixed, ...best])]
+    .sort((a, b) => a - b)
+    .map((epoch) => {
+      const snapshotPrecision = epoch === 0 ? 'fp32' : precision
+      return {
+        epoch,
+        is_init: epoch === 0,
+        is_fixed: fixed.has(epoch),
+        is_best: best.has(epoch),
+        precision: snapshotPrecision,
+        bytes: snapshotPrecision === 'fp16' ? 60_000_000 : 120_000_000,
+      }
+    })
 }
 
 /** モックで始めた学習の run。必ず最後まで進んだものとみなす */
@@ -326,6 +400,28 @@ function mockProcess(epoch: number, status: Schemas['TrainingStatus']): Schemas[
     total_elapsed_ms: epoch * 1000,
     // 本物と同じく、まだ 1 エポックも終わっていなければ null。学習率は step のように 1 桁ずつ下がって見える
     learning_rate: epoch === 0 ? null : 1e-3 * 0.1 ** Math.floor((epoch - 1) / 2),
+    // 層ごとの状態とスナップショットは、学習の設定が要るので progressStream で足す
+    model_stats: null,
+    snapshots: [],
+  }
+}
+
+/**
+ * 進捗に層ごとの状態と、そのエポックの後に保存したスナップショットを足す。
+ * 本物と同じく、初期の重み(エポック 0)のスナップショットは最初のエポックの進捗と一緒に届く
+ */
+function withStats(
+  job: MockJob,
+  process: Schemas['TrainingProcess'],
+  totalEpochs: number,
+): Schemas['TrainingProcess'] {
+  if (process.epoch === 0) return process
+  return {
+    ...process,
+    model_stats: mockProgressStats(job.config, process.epoch),
+    snapshots: mockSnapshots(job.config, totalEpochs).filter(
+      (s) => s.epoch === process.epoch || (process.epoch === 1 && s.epoch === 0),
+    ),
   }
 }
 
@@ -351,7 +447,7 @@ function progressStream(job: MockJob, epochs: number, intervalMs: number) {
       controller.enqueue(encode(current))
       timer = setInterval(() => {
         current = nextMockProcess(job, current.epoch, epochs)
-        controller.enqueue(encode(current))
+        controller.enqueue(encode(withStats(job, current, epochs)))
         if (current.status !== 'running') {
           clearInterval(timer)
           controller.close()
@@ -382,13 +478,13 @@ export function createHandlers(options: MockOptions = {}) {
   let jobCount = 0
   let modelCount = 0
   // スナップショットを消したモデル(消した後は空の一覧を返す)
-  const mockSnapshotEpochs = new Map<string, readonly number[]>()
+  const removedSnapshots = new Set<string>()
 
   /** 学習ジョブを 1 つ作る(新規学習と再開で共通) */
-  const createJob = (failing: boolean): string => {
+  const createJob = (failing: boolean, config: RustStartTrainingRequest): string => {
     jobCount += 1
     const jobId = `mock-job-${jobCount}`
-    jobs.set(jobId, { failing, stopRequested: false })
+    jobs.set(jobId, { failing, stopRequested: false, config })
     return jobId
   }
 
@@ -449,7 +545,7 @@ export function createHandlers(options: MockOptions = {}) {
       }
       usedModelNames.add(parsed.data.model_name)
       const response: Schemas['StartTrainingResponse'] = {
-        job_id: createJob(parsed.data.model_name === FAILING_MODEL_NAME),
+        job_id: createJob(parsed.data.model_name === FAILING_MODEL_NAME, parsed.data),
       }
       modelCount += 1
       const run = completedRunFromNow()
@@ -557,20 +653,7 @@ export function createHandlers(options: MockOptions = {}) {
       const response: Schemas['LayerStatsResponse'] = {
         epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
           epoch: i + 1,
-          layers: nodes.map((node, depth) => {
-            const scale = 10 ** ((depth - nodes.length) / 3)
-            return {
-              node_id: node.id,
-              grad_norm_mean: scale / Math.sqrt(i + 1),
-              grad_norm_max: (3 * scale) / Math.sqrt(i + 1),
-              weight_norm: 5 + depth + i * 0.05,
-              update_ratio: (1e-3 * scale * 10) / (i + 1),
-              nonfinite_batches: 0,
-              distance_from_init: 0.02 * Math.sqrt(i + 1) * (depth + 1),
-              cosine_to_init: 1 - 0.01 * Math.sqrt(i + 1) * (depth + 1),
-              distance_from_previous: i === 0 ? null : 0.01 / (i + 1),
-            }
-          }),
+          layers: mockLayerStats(nodes, i + 1),
         })),
       }
       return HttpResponse.json(response)
@@ -644,17 +727,9 @@ export function createHandlers(options: MockOptions = {}) {
     http.get<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
       const model = models.get(params.modelId)
       if (model === undefined) return new HttpResponse(null, { status: 404 })
-      const epochs =
-        mockSnapshotEpochs.get(params.modelId) ?? fixedSnapshotEpochs(model.completedEpochs)
-      const snapshots: Schemas['WeightSnapshot'][] = epochs.map((epoch) => ({
-        epoch,
-        is_init: epoch === 0,
-        is_fixed: true,
-        is_best: false,
-        precision: epoch === 0 ? 'fp32' : (model.config.snapshot?.precision ?? 'fp32'),
-        bytes:
-          epoch === 0 || model.config.snapshot?.precision !== 'fp16' ? 120_000_000 : 60_000_000,
-      }))
+      const snapshots = removedSnapshots.has(params.modelId)
+        ? []
+        : mockSnapshots(model.config, model.completedEpochs)
       const response: Schemas['WeightSnapshotsResponse'] = {
         snapshots,
         total_bytes: snapshots.reduce((sum, s) => sum + s.bytes, 0),
@@ -664,7 +739,7 @@ export function createHandlers(options: MockOptions = {}) {
 
     http.delete<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
       if (!models.has(params.modelId)) return new HttpResponse(null, { status: 404 })
-      mockSnapshotEpochs.set(params.modelId, [])
+      removedSnapshots.add(params.modelId)
       return new HttpResponse(null, { status: 204 })
     }),
 
@@ -690,7 +765,7 @@ export function createHandlers(options: MockOptions = {}) {
         models.delete(params.modelId)
         models.set(params.modelId, model)
         const response: Schemas['StartTrainingResponse'] = {
-          job_id: createJob(model.config.model_name === FAILING_MODEL_NAME),
+          job_id: createJob(model.config.model_name === FAILING_MODEL_NAME, model.config),
         }
         return HttpResponse.json(response)
       },

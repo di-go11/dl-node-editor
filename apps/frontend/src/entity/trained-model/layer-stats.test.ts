@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
-import type { EpochValues, GraphNodeOutline, LayerEpochStats } from './layer-stats'
+import { nodeId } from '../model-graph/node-id'
+import type { ModelGraph } from '../model-graph/model-graph'
+import { GRAPH_INPUT, nodeOutput } from '../model-graph/port'
+
+import type {
+  ChannelVector,
+  EpochValues,
+  GraphNodeOutline,
+  LayerEpochStats,
+  ParameterEpochStats,
+} from './layer-stats'
 import {
   batchNormAfter,
+  channelVectorsToCsv,
   colorPositionOf,
   formatBytes,
   layerHeatmap,
@@ -10,9 +21,13 @@ import {
   layerStatsToCsv,
   nodeLabel,
   nonfiniteWarnings,
+  outlineOfGraph,
   parameterNames,
+  parameterStatsToCsv,
   seriesOf,
+  snapshotListOf,
   snapshotReasons,
+  snapshotsToCsv,
 } from './layer-stats'
 
 const layer = (nodeId: string, patch: Partial<LayerEpochStats> = {}): LayerEpochStats => ({
@@ -143,5 +158,96 @@ describe('スナップショットの表示', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(1536)).toBe('1.5 KiB')
     expect(formatBytes(120 * 1024 * 1024)).toBe('120.0 MiB')
+  })
+})
+
+describe('CSV(パラメータ・チャネル・スナップショット)', () => {
+  const outline: readonly GraphNodeOutline[] = [{ id: 'conv', type: 'conv2d', inputIds: [] }]
+  const parameter = (patch: Partial<ParameterEpochStats> = {}): ParameterEpochStats => ({
+    nodeId: 'conv',
+    name: 'weight',
+    isBuffer: false,
+    shape: [4, 3, 1, 1],
+    numel: 12,
+    l2Norm: 1.5,
+    mean: 0,
+    std: null,
+    min: -1,
+    max: 1,
+    nearZeroRatio: 0.25,
+    histogram: [3, 9],
+    ...patch,
+  })
+
+  it('パラメータの要約は 1 行 = 1 エポック × 1 パラメータ。形は 4x3x1x1、ヒストグラムは区間ごとの列', () => {
+    const csv = parameterStatsToCsv(
+      [
+        { epoch: 1, values: [parameter()] },
+        { epoch: 2, values: [parameter({ name: 'bias', shape: [4], numel: 4, histogram: [4] })] },
+      ],
+      outline,
+    )
+    expect(csv.split('\r\n')).toEqual([
+      'epoch,node_id,node_type,name,is_buffer,shape,numel,l2_norm,mean,std,min,max,near_zero_ratio,hist_0,hist_1',
+      '1,conv,conv2d,weight,false,4x3x1x1,12,1.5,0,,-1,1,0.25,3,9',
+      '2,conv,conv2d,bias,false,4,4,1.5,0,,-1,1,0.25,4,',
+      '',
+    ])
+  })
+
+  it('チャネルのベクトルは 1 行 = 1 チャネルの縦長の形。null は空', () => {
+    const vector: ChannelVector = {
+      nodeId: 'conv',
+      name: 'weight',
+      isBuffer: false,
+      reduction: 'out_norm',
+      values: [0.5, null],
+    }
+    expect(channelVectorsToCsv([{ epoch: 3, values: [vector] }], null).split('\r\n')).toEqual([
+      'epoch,node_id,node_type,name,is_buffer,reduction,channel,value',
+      '3,conv,,weight,false,out_norm,0,0.5',
+      '3,conv,,weight,false,out_norm,1,',
+      '',
+    ])
+  })
+
+  it('スナップショットの一覧と合計の大きさ', () => {
+    const snapshots = [
+      { epoch: 0, isInit: true, isFixed: true, isBest: false, precision: 'fp32', bytes: 10 },
+      { epoch: 5, isInit: false, isFixed: false, isBest: true, precision: 'fp16', bytes: 5 },
+    ] as const
+    expect(snapshotListOf(snapshots).totalBytes).toBe(15)
+    expect(snapshotsToCsv(snapshots).split('\r\n')).toEqual([
+      'epoch,is_init,is_fixed,is_best,precision,bytes',
+      '0,true,true,false,fp32,10',
+      '5,false,false,true,fp16,5',
+      '',
+    ])
+  })
+})
+
+describe('outlineOfGraph', () => {
+  it('エディタのグラフから、ノードの種類と入力元(グラフ入力は除く)を作る', () => {
+    const graph: ModelGraph = {
+      nodes: [
+        {
+          id: nodeId('conv'),
+          spec: { kind: 'conv2d', params: {} },
+          inputs: [{ port: 'x', source: GRAPH_INPUT }],
+        },
+        {
+          id: nodeId('bn'),
+          spec: { kind: 'batch_norm', params: {} },
+          inputs: [{ port: 'x', source: nodeOutput(nodeId('conv'), 'y') }],
+        },
+      ],
+      outputs: [],
+    }
+    const outline = outlineOfGraph(graph)
+    expect(outline).toEqual([
+      { id: 'conv', type: 'conv2d', inputIds: [] },
+      { id: 'bn', type: 'batch_norm', inputIds: ['conv'] },
+    ])
+    expect(batchNormAfter('conv', outline)).toBe('bn')
   })
 })

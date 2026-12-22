@@ -17,12 +17,15 @@ import type {
 } from '../../../entity/trained-model/layer-stats'
 import {
   batchNormAfter,
+  channelVectorsToCsv,
   colorPositionOf,
   nodeLabel,
   parameterNames,
+  parameterStatsToCsv,
   seriesOf,
 } from '../../../entity/trained-model/layer-stats'
 import { useDependencies } from '../../app/dependencies'
+import { downloadText, safeFileName } from '../history/export-files'
 
 import { Heatmap } from './Heatmap'
 
@@ -51,10 +54,13 @@ export function ParameterSection({
   modelId,
   nodeIds,
   outline,
+  baseName,
 }: {
   readonly modelId: string
   readonly nodeIds: readonly string[]
   readonly outline: readonly GraphNodeOutline[] | null
+  /** CSV のファイル名の先頭(モデル名) */
+  readonly baseName: string
 }) {
   const { modelStatsApi } = useDependencies()
   const [nodeId, setNodeId] = useState(nodeIds[0] ?? '')
@@ -115,6 +121,35 @@ export function ParameterSection({
       </select>
       {state === null && <p role="status">読み込んでいます…</p>}
       {state?.status === 'error' && <p role="alert">{state.message}</p>}
+      {state?.status === 'ready' && (
+        <p>
+          {/* 表示している全ノード(Conv と、その直後の BN)の、全エポックの値 */}
+          <button
+            type="button"
+            onClick={() =>
+              downloadText(
+                `${baseName}_${safeFileName(nodeId)}_parameter_stats.csv`,
+                'text/csv',
+                parameterStatsToCsv(mergeEpochs(state.nodes.map((n) => n.parameters)), outline),
+              )
+            }
+          >
+            パラメータの要約を CSV で保存
+          </button>{' '}
+          <button
+            type="button"
+            onClick={() =>
+              downloadText(
+                `${baseName}_${safeFileName(nodeId)}_channel_vectors.csv`,
+                'text/csv',
+                channelVectorsToCsv(mergeEpochs(state.nodes.map((n) => n.channels)), outline),
+              )
+            }
+          >
+            チャネルのベクトルを CSV で保存
+          </button>
+        </p>
+      )}
       {state?.status === 'ready' &&
         state.nodes.map((node, index) => (
           <div key={node.nodeId}>
@@ -272,6 +307,23 @@ function SmallLine({
       </ResponsiveContainer>
     </figure>
   )
+}
+
+/** ノードごとに読んだエポックの列を、エポックごとにまとめる(エポックの順。同じエポックの値はノードの順に並べる) */
+function mergeEpochs<T>(
+  perNode: readonly (readonly EpochValues<T>[])[],
+): readonly EpochValues<T>[] {
+  const byEpoch = new Map<number, T[]>()
+  for (const epochs of perNode) {
+    for (const { epoch, values } of epochs) {
+      const list = byEpoch.get(epoch) ?? []
+      list.push(...values)
+      byEpoch.set(epoch, list)
+    }
+  }
+  return [...byEpoch.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([epoch, values]) => ({ epoch, values }))
 }
 
 function fmt(value: number | null): string {
