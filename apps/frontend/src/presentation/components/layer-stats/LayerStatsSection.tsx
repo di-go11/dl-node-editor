@@ -176,6 +176,8 @@ export function LayerStatsSection({
         }}
         selectedRows={selectedRows}
         onRowClick={toggleRow}
+        // ページの幅いっぱいに広げて、エポックごとのマスを大きくする
+        fill
       />
       <h3>選んだノードの推移</h3>
       {selectedRows.size === 0 ? (
