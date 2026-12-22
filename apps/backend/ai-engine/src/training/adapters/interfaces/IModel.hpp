@@ -1,5 +1,7 @@
 #pragma once
 
+#include "training/entities/domain_objects/stats/NodeTensorLayout.hpp"
+
 #include <memory>
 #include <vector>
 
@@ -32,6 +34,13 @@ public:
     // checkpoint からのモデル再構築(CheckpointModelLoader)では、構築した IModel の
     // これを Optimizer に渡して両者を結び付ける。
     virtual std::vector<at::Tensor> parameters() const = 0;
+
+    // 学習で更新されるが勾配を持たない状態(BatchNorm の running_mean など)のハンドル。
+    // parameters() と同じく層の並び順につなげたもの。checkpoint・スナップショットに保存する。
+    virtual std::vector<at::Tensor> buffers() const = 0;
+
+    // パラメータ・buffer を持つノードだけを、層の並び順(parameters() の順)に返す。
+    virtual std::vector<NodeTensorLayout> nodeTensorLayout() const = 0;
 
     // モデル重みを archive へ書き出す / archive から復元する。
     // archive の実体・フォーマットは infrastructure 層(libtorch)が握る。

@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchLayerNormLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 #include <torch/torch.h>
@@ -22,6 +23,11 @@ std::vector<at::Tensor> TorchLayerNormLayer::forward(const std::vector<at::Tenso
 std::vector<at::Tensor> TorchLayerNormLayer::parameters() const
 {
     return _module->parameters();
+}
+
+std::vector<std::string> TorchLayerNormLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_module);
 }
 
 void TorchLayerNormLayer::setTrain(bool trainingMode)

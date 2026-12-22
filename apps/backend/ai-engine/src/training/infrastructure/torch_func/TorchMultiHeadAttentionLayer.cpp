@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchMultiHeadAttentionLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 #include "training/infrastructure/torch_func/TorchMultiheadAttentionCall.hpp"
 
@@ -19,6 +20,11 @@ std::vector<at::Tensor> TorchMultiHeadAttentionLayer::forward(const std::vector<
 std::vector<at::Tensor> TorchMultiHeadAttentionLayer::parameters() const
 {
     return _attention->parameters();
+}
+
+std::vector<std::string> TorchMultiHeadAttentionLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_attention);
 }
 
 void TorchMultiHeadAttentionLayer::setTrain(bool trainingMode)

@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchPatchEmbeddingLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 #include <torch/torch.h>
@@ -18,6 +19,11 @@ std::vector<at::Tensor> TorchPatchEmbeddingLayer::forward(const std::vector<at::
 std::vector<at::Tensor> TorchPatchEmbeddingLayer::parameters() const
 {
     return _projection->parameters();
+}
+
+std::vector<std::string> TorchPatchEmbeddingLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_projection);
 }
 
 void TorchPatchEmbeddingLayer::setTrain(bool trainingMode)

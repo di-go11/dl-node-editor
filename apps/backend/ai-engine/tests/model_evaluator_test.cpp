@@ -68,6 +68,8 @@ namespace
             return torch::tensor(0.0);
         }
         std::vector<at::Tensor> parameters() const override { return {}; } // 評価テストでは未使用
+        std::vector<at::Tensor> buffers() const override { return {}; }
+        std::vector<NodeTensorLayout> nodeTensorLayout() const override { return {}; }
         void writeTo(ICheckpointWriter &) const override {}
         void readFrom(ICheckpointReader &) override {}
         void setTrain() override { ++setTrainCalls; }
