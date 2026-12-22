@@ -371,3 +371,29 @@ describe('スナップショット', () => {
     ).toBeDisabled()
   })
 })
+
+describe('セクションの開閉', () => {
+  it('見出しのボタンで閉じると中身を隠し、もう一度押すと出す', async () => {
+    const user = userEvent.setup()
+    renderHistory([epoch({ epoch: 1 }), epoch({ epoch: 2 })])
+    const toggle = await screen.findByRole('button', { name: '学習の回' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const runs = screen.getByRole('region', { name: '学習の回' })
+    expect(within(runs).getByRole('table')).toBeVisible()
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(runs).queryByRole('table')).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(within(runs).getByRole('table')).toBeVisible()
+  })
+
+  it('どのセクションにも開閉のボタンがある', async () => {
+    renderHistory([epoch({ epoch: 1 })])
+    await screen.findByRole('button', { name: '学習の回' })
+    for (const name of ['loss の推移', 'メトリクス', 'スナップショット']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true')
+    }
+  })
+})

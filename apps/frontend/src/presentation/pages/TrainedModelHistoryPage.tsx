@@ -37,6 +37,7 @@ import { LossChart } from '../components/progress/LossChart'
 import { MetricsChart } from '../components/progress/MetricsChart'
 
 import styles from './TrainedModelPage.module.css'
+import { CollapsibleSection } from '../components/history/CollapsibleSection'
 
 /**
  * 学習の記録の画面(/models/:modelId/history)。モデル一覧から開く。
@@ -135,8 +136,7 @@ function ConfusionMatrixSection({ epochs }: { readonly epochs: readonly Confusio
   const current = epochs.find((entry) => entry.epoch === selected)
 
   return (
-    <section aria-label="混同行列">
-      <h2>混同行列</h2>
+    <CollapsibleSection title="混同行列">
       {current === undefined ? (
         <p className={styles.muted}>この学習には混同行列が記録されていません。</p>
       ) : (
@@ -159,7 +159,7 @@ function ConfusionMatrixSection({ epochs }: { readonly epochs: readonly Confusio
           />
         </>
       )}
-    </section>
+    </CollapsibleSection>
   )
 }
 
@@ -241,8 +241,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
           </p>
         )}
 
-        <section aria-label="学習の回">
-          <h2>学習の回</h2>
+        <CollapsibleSection title="学習の回">
           <table className={styles.table}>
             <thead>
               <tr>
@@ -272,59 +271,54 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
               ))}
             </tbody>
           </table>
-        </section>
+        </CollapsibleSection>
 
         {history.epochs.length === 0 ? (
           <p className={styles.muted}>まだ 1 エポックも記録されていません。</p>
         ) : (
           <>
-            <section aria-label="loss の推移">
-              <h2>loss の推移</h2>
+            <CollapsibleSection title="loss の推移">
               {saveButtons(lossChartRef, 'loss', `${history.modelName} の loss`)}
               <div ref={lossChartRef}>
                 <LossChart points={lossPoints} />
               </div>
-            </section>
+            </CollapsibleSection>
 
             {hasMetrics(metricPoints) ? (
-              <section aria-label={metricsTitle}>
-                <h2>{metricsTitle}</h2>
+              <CollapsibleSection title={metricsTitle}>
                 {saveButtons(metricsChartRef, 'metrics', `${history.modelName} の ${metricsTitle}`)}
                 <div ref={metricsChartRef}>
                   <MetricsChart points={metricPoints} />
                 </div>
-              </section>
+              </CollapsibleSection>
             ) : (
               <p className={styles.muted}>この学習にはメトリクスの記録がありません。</p>
             )}
 
             {/* 学習率を記録する前の学習では、全エポックで分からないのでグラフを出さない */}
             {hasLearningRate(learningRatePoints) ? (
-              <section aria-label="学習率の推移">
-                <h2>学習率の推移</h2>
+              <CollapsibleSection title="学習率の推移">
                 {saveButtons(lrChartRef, 'learning_rate', `${history.modelName} の学習率`)}
                 <div ref={lrChartRef}>
                   <LearningRateChart points={learningRatePoints} />
                 </div>
-              </section>
+              </CollapsibleSection>
             ) : (
               <p className={styles.muted}>この学習には学習率の記録がありません。</p>
             )}
 
             {hasGradNorm(gradNormPoints) && (
-              <section aria-label="勾配ノルムの推移">
-                <h2>勾配ノルムの推移</h2>
+              <CollapsibleSection title="勾配ノルムの推移">
                 {saveButtons(gradNormChartRef, 'grad_norm', `${history.modelName} の勾配ノルム`)}
                 <div ref={gradNormChartRef}>
                   <GradNormChart points={gradNormPoints} />
                 </div>
-              </section>
+              </CollapsibleSection>
             )}
 
             <ConfusionMatrixSection epochs={confusionMatrixEpochs(history)} />
 
-            <section aria-label="メトリクス">
-              <h2>メトリクス</h2>
+            <CollapsibleSection title="メトリクス">
               <p className={styles.muted}>
                 全エポックを記録順に並べています。クラスごとの {perClass.label}{' '}
                 は右に並びます(横にスクロールできます)。
@@ -411,7 +405,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </CollapsibleSection>
 
             <LayerSections modelId={history.modelId} baseName={baseName} />
           </>

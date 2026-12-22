@@ -4,6 +4,7 @@ import type { WeightSnapshotList } from '../../../entity/trained-model/layer-sta
 import { useDependencies } from '../../app/dependencies'
 
 import { SnapshotTable } from './SnapshotTable'
+import { CollapsibleSection } from '../history/CollapsibleSection'
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -70,8 +71,7 @@ export function SnapshotSection({
   }
 
   return (
-    <section aria-label="スナップショット">
-      <h2>スナップショット</h2>
+    <CollapsibleSection title="スナップショット">
       {state.status === 'loading' && <p role="status">読み込んでいます…</p>}
       {state.status === 'error' && <p role="alert">{state.message}</p>}
       {removeError !== null && <p role="alert">{removeError}</p>}
@@ -105,6 +105,6 @@ export function SnapshotSection({
             )}
           </>
         ))}
-    </section>
+    </CollapsibleSection>
   )
 }

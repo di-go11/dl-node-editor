@@ -10,6 +10,7 @@ import { useDependencies } from '../../app/dependencies'
 
 import { LayerStatsSection } from './LayerStatsSection'
 import { ParameterSection } from './ParameterSection'
+import { CollapsibleSection } from '../history/CollapsibleSection'
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -59,12 +60,11 @@ export function LayerSections({
   if (state.status === 'error') return <p role="alert">{state.message}</p>
   if (state.epochs.length === 0) {
     return (
-      <section aria-label="層ごとの状態">
-        <h2>層ごとの状態</h2>
+      <CollapsibleSection title="層ごとの状態">
         <p style={{ color: 'var(--color-text-muted)' }}>
           この学習には層ごとの記録がありません(記録を始める前の学習です)。
         </p>
-      </section>
+      </CollapsibleSection>
     )
   }
   return (

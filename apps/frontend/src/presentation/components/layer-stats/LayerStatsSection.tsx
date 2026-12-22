@@ -1,7 +1,5 @@
 import { useId, useState } from 'react'
 import {
-  Bar,
-  BarChart,
   CartesianGrid,
   Legend,
   Line,
@@ -30,6 +28,7 @@ import {
 import { downloadText } from '../history/export-files'
 
 import { Heatmap } from './Heatmap'
+import { CollapsibleSection } from '../history/CollapsibleSection'
 
 /** 折れ線で同時に見られるノードの数(系列の色の数。色は巡回させない) */
 const MAX_SELECTED = 8
@@ -45,7 +44,6 @@ function formatStat(value: number | null, scale: 'log' | 'linear'): string {
  *   [値 ▼]  [CSV で保存]
  *   ヒートマップ(縦: ノードの実行順・入力側が上、横: エポック、色: 値。log の値は log10)
  *   選んだノードの推移(折れ線。ヒートマップのノード名を押して選ぶ。最大 8 つ)
- *   最後のエポックの値(棒。横: ノードの実行順)
  *
  * 勾配消失は、ヒートマップで「下(出力側)は濃く、上(入力側)ほど薄い」帯として見える。
  */
@@ -110,13 +108,6 @@ export function LayerStatsSection({
     return point
   })
 
-  const lastColumn = heatmap.epochs.length - 1
-  const lastEpoch = heatmap.epochs[lastColumn]
-  const barData = heatmap.nodeIds.map((nodeId, row) => ({
-    node: nodeLabel(nodeId, outline),
-    value: plottable(heatmap.rows[row]?.[lastColumn] ?? null),
-  }))
-
   const yAxis = (
     <YAxis
       scale={definition.scale === 'log' ? 'log' : 'auto'}
@@ -131,8 +122,7 @@ export function LayerStatsSection({
   )
 
   return (
-    <section aria-label="層ごとの状態">
-      <h2>層ごとの状態</h2>
+    <CollapsibleSection title="層ごとの状態">
       {warnings.length > 0 && (
         <div role="alert" style={{ color: 'var(--color-warning)' }}>
           <strong>⚠ 勾配に NaN / Inf があったバッチがあります。</strong>
@@ -217,31 +207,6 @@ export function LayerStatsSection({
           </LineChart>
         </ResponsiveContainer>
       )}
-      {lastEpoch !== undefined && (
-        <>
-          <h3>
-            最後のエポック({lastEpoch})の{definition.label}
-          </h3>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={barData}>
-              <CartesianGrid stroke="var(--color-border)" vertical={false} />
-              <XAxis dataKey="node" tick={false} stroke="var(--color-text-muted)" />
-              {yAxis}
-              <Tooltip formatter={(value) => (typeof value === 'number' ? format(value) : value)} />
-              <Bar
-                dataKey="value"
-                name={definition.label}
-                fill="var(--chart-series-1)"
-                radius={[4, 4, 0, 0]}
-                isAnimationActive={false}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-          <p style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
-            横軸はノードの実行順(左が入力側)。棒にポインタを置くとノードの名前が出ます。
-          </p>
-        </>
-      )}
-    </section>
+    </CollapsibleSection>
   )
 }
