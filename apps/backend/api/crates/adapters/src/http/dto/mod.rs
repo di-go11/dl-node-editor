@@ -10,6 +10,7 @@ mod model_stats;
 mod training_config;
 mod training_process;
 mod training_stop;
+mod weight_analysis;
 
 pub use capability::CapabilitiesDto;
 pub use config_violation::InvalidConfigDto;
@@ -25,3 +26,7 @@ pub use training_config::{
 };
 pub use training_process::TrainingProcessDto;
 pub use training_stop::TrainingJobStatusDto;
+pub use weight_analysis::{
+    LossLandscapeDto, LossLandscapeRequestDto, WeightAnalysisErrorCode, WeightAnalysisErrorDto,
+    WeightTrajectoryDto, WeightTrajectoryQueryDto,
+};

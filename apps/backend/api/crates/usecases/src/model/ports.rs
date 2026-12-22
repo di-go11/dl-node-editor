@@ -1,6 +1,9 @@
-use super::error::{FetchModelError, RemoveModelError};
+use super::error::{FetchModelError, RemoveModelError, WeightAnalysisError};
 use entities::{
-    model::{EpochValues, ModelHistory, ModelId, ModelSummary, WeightSnapshotList},
+    model::{
+        AnalysisTarget, EpochValues, LandscapeOptions, LossLandscape, ModelHistory, ModelId,
+        ModelSummary, WeightSnapshotList, WeightTrajectory,
+    },
     training::{ChannelVector, LayerEpochStats, ParameterEpochStats, config::TrainingConfig},
 };
 
@@ -95,4 +98,23 @@ pub trait ModelRecordRemover {
         &self,
         model_id: &ModelId,
     ) -> impl Future<Output = Result<(), RemoveModelError>> + Send;
+}
+
+// 重みのスナップショットからの解析を学習エンジン(C++)に頼む
+// (docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。スナップショットの置き場の規則は C++ だけが持つ
+pub trait WeightAnalyzer {
+    fn trajectory(
+        &self,
+        model_id: &ModelId,
+        target: &AnalysisTarget,
+    ) -> impl Future<Output = Result<WeightTrajectory, WeightAnalysisError>> + Send;
+
+    // config: モデルの学習設定(データセット・loss・device・batch を使う)
+    fn loss_landscape(
+        &self,
+        model_id: &ModelId,
+        config: &TrainingConfig,
+        target: &AnalysisTarget,
+        options: &LandscapeOptions,
+    ) -> impl Future<Output = Result<LossLandscape, WeightAnalysisError>> + Send;
 }

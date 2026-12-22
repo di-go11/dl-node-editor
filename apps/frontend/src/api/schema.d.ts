@@ -332,6 +332,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{model_id}/weight-trajectory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 重みの軌跡を求める
+         * @description 保存した重みのスナップショットを主成分分析で 3 次元に落とし、エポックごとの点を返す
+         *     (docs/issues/2026-12-22/重みの軌跡と損失の地形.md の (B))。
+         *     座標は中心のスナップショットからのずれを主成分の方向に射影したもの。node_id を指定すると、そのノードのパラメータだけで求める。
+         *     学習の実行中は 409(engine_busy)。
+         */
+        get: operations["getWeightTrajectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/loss-landscape": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 損失の地形を求める
+         * @description 中心のスナップショットのまわりの 2 方向の格子で、検証データの loss と、勾配をその面に射影した値を求める
+         *     (docs/issues/2026-12-22/重みの軌跡と損失の地形.md の (A))。
+         *     方向は軌跡の主成分 1・2。スナップショットが 3 つ未満などで 2 つそろわなければ、フィルタごとに大きさをそろえた乱数の方向にする。
+         *     node_id を指定すると、そのノードのパラメータだけを動かす(ほかは中心の値のまま)。
+         *     データセット・loss・device・batch は、モデルの最新の学習設定を使う。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる。
+         *     学習の実行中・ほかの解析の実行中は 409(engine_busy)。
+         */
+        post: operations["computeLossLandscape"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/resume": {
         parameters: {
             query?: never;
@@ -1211,6 +1259,96 @@ export interface components {
             /** @description 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /) */
             missing: string[];
         };
+        WeightTrajectoryResponse: {
+            model_id: string;
+            /** @description null ならモデル全体 */
+            node_id: string | null;
+            /** Format: int32 */
+            center_epoch: number;
+            /**
+             * Format: int64
+             * @description 対象のパラメータの要素数
+             */
+            parameter_count: number;
+            /** @description エポックの順。中心は原点。主成分が 3 つないときは、足りない座標が 0 */
+            points: components["schemas"]["TrajectoryPoint"][];
+            /** @description 主成分 1・2・3 の寄与率(軌跡の広がりのうちに占める割合。最大 3 個) */
+            explained_variance_ratio: number[];
+        };
+        TrajectoryPoint: {
+            /** Format: int32 */
+            epoch: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            z: number;
+        };
+        /** @description どの値も省略できる(省略なら既定値) */
+        LossLandscapeRequest: {
+            /** @description 省略・null・空ならモデル全体 */
+            node_id?: string | null;
+            /**
+             * Format: int32
+             * @description 省略なら最後のスナップショット
+             */
+            center_epoch?: number | null;
+            /**
+             * Format: int32
+             * @description 一辺の点の数(奇数)。既定 15
+             */
+            grid_size?: number | null;
+            /**
+             * Format: int32
+             * @description 検証データの先頭から使うバッチの数。既定 4
+             */
+            batch_count?: number | null;
+            /**
+             * Format: double
+             * @description 軌跡の広がりの何倍まで描くか(0 より大きく 10 以下)。既定 1.25
+             */
+            range_scale?: number | null;
+        };
+        LossLandscapeResponse: {
+            model_id: string;
+            node_id: string | null;
+            /** Format: int32 */
+            center_epoch: number;
+            /** Format: int64 */
+            parameter_count: number;
+            /**
+             * @description pca … 軌跡の主成分 1・2(軌跡が実際に通った面)
+             *     random … スナップショットが足りないときの乱数の方向(フィルタごとに大きさをそろえる)
+             * @enum {string}
+             */
+            direction_kind: "pca" | "random";
+            /** @description 方向 1 の座標 */
+            xs: number[];
+            /** @description 方向 2 の座標 */
+            ys: number[];
+            /** @description 行 = ys、列 = xs の loss(検証データの batch_count バッチの平均) */
+            losses: number[][];
+            /** @description −∇L・d1(下り坂の向きの方向 1 の成分)。並びは losses と同じ */
+            grad_x: number[][];
+            /** @description −∇L・d2 */
+            grad_y: number[][];
+            /** @description 面に射影した軌跡(pca のときだけ。z は 0) */
+            trajectory: components["schemas"]["TrajectoryPoint"][];
+            /** @description 方向 1・2 の寄与率(pca のときだけ) */
+            explained_variance_ratio: number[];
+        };
+        WeightAnalysisError: {
+            /**
+             * @description engine_busy … 学習の実行中、またはほかの解析の実行中
+             *     analysis_unavailable … スナップショットがない・指定のエポックやノードがない など
+             *     invalid_request … 値が範囲の外など
+             * @enum {string}
+             */
+            error: "engine_busy" | "analysis_unavailable" | "invalid_request";
+            /** @description 理由(画面にそのまま出す) */
+            message: string;
+        };
         /** @description 違反の一覧のない 422 の本文。同じ状態コードで原因が違うものを区別する(作業 9 のエラーコードと同じ書き方) */
         ErrorCode: {
             /**
@@ -1374,6 +1512,15 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description 学習中・ほかの解析中(engine_busy)、またはスナップショットがないなどで解析できない(analysis_unavailable) */
+        WeightAnalysisRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WeightAnalysisError"];
+            };
         };
     };
     parameters: {
@@ -1910,6 +2057,91 @@ export interface operations {
             400: components["responses"]["InvalidModelId"];
             404: components["responses"]["ModelNotFound"];
             /** @description DB の操作、または学習エンジンでのファイルの削除に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
+    getWeightTrajectory: {
+        parameters: {
+            query?: {
+                /** @description 省略・空ならモデル全体 */
+                node_id?: string;
+                /** @description 中心にするスナップショットのエポック。省略なら最後のスナップショット */
+                center_epoch?: number;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 求められた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightTrajectoryResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            409: components["responses"]["WeightAnalysisRefused"];
+            /** @description DB の読み取り、または学習エンジンでの計算に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
+    computeLossLandscape: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LossLandscapeRequest"];
+            };
+        };
+        responses: {
+            /** @description 求められた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LossLandscapeResponse"];
+                };
+            };
+            /** @description model_id が不正、または値が範囲の外(本文は WeightAnalysisError。model_id の誤りは本文なし) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightAnalysisError"];
+                };
+            };
+            404: components["responses"]["ModelNotFound"];
+            409: components["responses"]["WeightAnalysisRefused"];
+            /** @description DB の読み取り、または学習エンジンでの計算に失敗した */
             500: {
                 headers: {
                     [name: string]: unknown;

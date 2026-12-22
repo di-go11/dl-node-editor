@@ -1,8 +1,9 @@
 use super::handler::{
-    get_capabilities, get_channel_vectors, get_layer_stats, get_model_config, get_model_history,
-    get_model_lists, get_parameter_stats, get_snapshots, get_training_process, get_training_status,
-    read_summary_datasets, remove_model, remove_snapshots, resume_training, start_training,
-    stop_training, stream_training_process, upload_dataset, validate_training,
+    compute_loss_landscape, get_capabilities, get_channel_vectors, get_layer_stats,
+    get_model_config, get_model_history, get_model_lists, get_parameter_stats, get_snapshots,
+    get_training_process, get_training_status, get_weight_trajectory, read_summary_datasets,
+    remove_model, remove_snapshots, resume_training, start_training, stop_training,
+    stream_training_process, upload_dataset, validate_training,
 };
 
 use super::config::HttpConfig;
@@ -23,7 +24,7 @@ use usecases::{
     model::ports::{
         ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelStatsProvider,
         ModelSummaryProvider, ModelTrainingConfigProvider, SnapshotFileRemover,
-        SnapshotRecordRemover, WeightFileRemover,
+        SnapshotRecordRemover, WeightAnalyzer, WeightFileRemover,
     },
     training::{
         ModelGraphValidator, ModelIdGenerator, ProgressRecordingScheduler,
@@ -32,8 +33,8 @@ use usecases::{
     },
 };
 
-pub fn router<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>(
-    state: AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
+pub fn router<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>(
+    state: AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>,
     config: HttpConfig,
 ) -> Router
 where
@@ -74,6 +75,8 @@ where
     DRD: DatasetReader + DatasetFinder + Send + Sync + 'static,
     // モデルの削除で、重みファイルの削除を C++ に頼む(RemoveModel)。スナップショットの削除(RemoveSnapshots)も
     WR: WeightFileRemover + SnapshotFileRemover + Send + Sync + 'static,
+    // 重みの軌跡と損失の地形の計算を C++ に頼む(AnalyzeWeights)
+    WA: WeightAnalyzer + Send + Sync + 'static,
 {
     Router::new().nest(
         "/api/v1",
@@ -124,6 +127,14 @@ where
                 get(get_snapshots::<MSummary>).delete(remove_snapshots::<MSummary, WR>),
             )
             // モデルの削除(重みファイルと、DB の学習履歴・model の行)
+            .route(
+                "/models/{model_id}/weight-trajectory",
+                get(get_weight_trajectory::<MConfig, WA>),
+            )
+            .route(
+                "/models/{model_id}/loss-landscape",
+                post(compute_loss_landscape::<MConfig, WA>),
+            )
             .route("/models/{model_id}", delete(remove_model::<MSummary, WR>))
             // データセット呼び出しAPI
             .route("/datasets", get(read_summary_datasets::<DRD>))

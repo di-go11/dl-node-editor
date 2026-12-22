@@ -40,3 +40,26 @@ pub enum RemoveModelError {
     #[error("failed to remove model records: {0}")]
     RecordRemoveFailed(String),
 }
+
+// 重みの解析(軌跡・損失の地形)のエラー
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum WeightAnalysisError {
+    // モデルの学習設定を読めない(NotFound は 404、それ以外は 500 か 409)
+    #[error(transparent)]
+    Fetch(#[from] FetchModelError),
+    // 学習中、またはほかの解析を実行中(409)
+    #[error("training engine is busy: {0}")]
+    Busy(String),
+    // スナップショットがない・指定のエポックやノードがない など(409)
+    #[error("cannot analyze: {0}")]
+    Precondition(String),
+    // 依頼の中身が受け付けられない(400)
+    #[error("invalid analysis request: {0}")]
+    InvalidRequest(String),
+    // 学習エンジン(C++)に届かない(502)
+    #[error("training engine is unavailable: {0}")]
+    EngineUnavailable(String),
+    // 計算に失敗した(500)
+    #[error("weight analysis failed: {0}")]
+    Failed(String),
+}

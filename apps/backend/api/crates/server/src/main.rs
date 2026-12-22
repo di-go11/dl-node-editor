@@ -2,13 +2,13 @@ use adapters::GrpcCapabilityProvider;
 use adapters::GrpcTrainingProgressProvider;
 use adapters::GrpcTrainingStarter;
 use adapters::GrpcTrainingStopper;
-use adapters::GrpcWeightFileRemover;
 use adapters::connect_database;
 use adapters::http::AppState;
 use adapters::http::HttpConfig;
 use adapters::http::router;
 use adapters::training::{recording_channel, run_recording_worker};
 use adapters::{FileDatasetSaver, SqliteDatasetRepository, UuidDatasetIdGenerator};
+use adapters::{GrpcWeightAnalyzer, GrpcWeightFileRemover};
 use adapters::{SqliteTrainingRepository, UuidModelGenerator};
 use entities::training::JobId;
 use std::eprintln;
@@ -19,8 +19,8 @@ use usecases::capabilities::GetCapabilities;
 use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
 use usecases::dataset::upload_dataset::UploadDataset;
 use usecases::model::{
-    GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig, RemoveModel,
-    RemoveSnapshots,
+    AnalyzeWeights, GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig,
+    RemoveModel, RemoveSnapshots,
 };
 use usecases::training::{
     GetTrainingProcess, RecordTrainingProgress, ResumeProgressRecordings, ResumeTraining,
@@ -158,6 +158,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             SqliteTrainingRepository::new(pool.clone()),
             GrpcWeightFileRemover::new(channel.clone()),
             SqliteTrainingRepository::new(pool.clone()),
+        )),
+        // 重みの軌跡と損失の地形。地形には DB の学習設定(データセット・loss)を一緒に送る
+        analyze_weights: Arc::new(AnalyzeWeights::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightAnalyzer::new(channel.clone()),
         )),
     };
 

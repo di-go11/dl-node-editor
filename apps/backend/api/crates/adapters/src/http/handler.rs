@@ -5,6 +5,10 @@ use super::dto::{
     StartTrainingResponseDto, TrainingConfigDto, TrainingJobStatusDto, TrainingProcessDto,
     WeightSnapshotsDto,
 };
+use super::dto::{
+    LossLandscapeDto, LossLandscapeRequestDto, WeightAnalysisErrorCode, WeightAnalysisErrorDto,
+    WeightTrajectoryDto, WeightTrajectoryQueryDto,
+};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -28,14 +32,14 @@ use usecases::{
         upload_dataset::UploadDataset,
     },
     model::{
-        error::{FetchModelError, ModelRepositoryError, RemoveModelError},
+        error::{FetchModelError, ModelRepositoryError, RemoveModelError, WeightAnalysisError},
         ports::{
             ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelStatsProvider,
             ModelSummaryProvider, ModelTrainingConfigProvider, SnapshotFileRemover,
-            SnapshotRecordRemover, WeightFileRemover,
+            SnapshotRecordRemover, WeightAnalyzer, WeightFileRemover,
         },
-        GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig, RemoveModel,
-        RemoveSnapshots,
+        AnalyzeWeights, GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig,
+        RemoveModel, RemoveSnapshots,
     },
     training::{
         GetTrainingProcess, ModelGraphValidator, ModelGraphValidatorError, ModelIdGenerator,
@@ -509,6 +513,117 @@ fn status_code_from_remove_model_error(error: RemoveModelError) -> StatusCode {
         | RemoveModelError::RecordRemoveFailed(_)) => {
             eprintln!("remove model failed: {error}");
             StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+// 重みの軌跡 (B) の GET。スナップショットを主成分分析で 3 次元に落とす
+// (docs/issues/2026-12-22/重みの軌跡と損失の地形.md)
+pub async fn get_weight_trajectory<C, A>(
+    State(usecase): State<Arc<AnalyzeWeights<C, A>>>,
+    Path(model_id): Path<String>,
+    Query(query): Query<WeightTrajectoryQueryDto>,
+) -> Result<Json<WeightTrajectoryDto>, Response>
+where
+    C: ModelTrainingConfigProvider + Send + Sync + 'static,
+    A: WeightAnalyzer + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    let target = query.target();
+    let trajectory = usecase
+        .trajectory(&model_id, &target)
+        .await
+        .map_err(response_from_analysis_error)?;
+    Ok(Json(WeightTrajectoryDto::new(
+        model_id.as_str().to_string(),
+        target.node_id,
+        trajectory,
+    )))
+}
+
+// 損失の地形 (A) の POST。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる
+pub async fn compute_loss_landscape<C, A>(
+    State(usecase): State<Arc<AnalyzeWeights<C, A>>>,
+    Path(model_id): Path<String>,
+    Json(dto): Json<LossLandscapeRequestDto>,
+) -> Result<Json<LossLandscapeDto>, Response>
+where
+    C: ModelTrainingConfigProvider + Send + Sync + 'static,
+    A: WeightAnalyzer + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    let options = dto.options().map_err(|e| {
+        analysis_error_response(
+            StatusCode::BAD_REQUEST,
+            WeightAnalysisErrorCode::InvalidRequest,
+            e.to_string(),
+        )
+    })?;
+    let target = dto.target();
+    let landscape = usecase
+        .loss_landscape(&model_id, &target, &options)
+        .await
+        .map_err(response_from_analysis_error)?;
+    Ok(Json(LossLandscapeDto::new(
+        model_id.as_str().to_string(),
+        target.node_id,
+        landscape,
+    )))
+}
+
+fn analysis_error_response(
+    status: StatusCode,
+    code: WeightAnalysisErrorCode,
+    message: String,
+) -> Response {
+    (
+        status,
+        Json(WeightAnalysisErrorDto {
+            error: code,
+            message,
+        }),
+    )
+        .into_response()
+}
+
+fn response_from_analysis_error(error: WeightAnalysisError) -> Response {
+    match error {
+        WeightAnalysisError::Fetch(FetchModelError::NotFound(_)) => {
+            StatusCode::NOT_FOUND.into_response()
+        }
+        // 構造の保存されていない古いモデルはスナップショットもない
+        WeightAnalysisError::Fetch(FetchModelError::GraphNotSaved(message)) => {
+            analysis_error_response(
+                StatusCode::CONFLICT,
+                WeightAnalysisErrorCode::AnalysisUnavailable,
+                message,
+            )
+        }
+        WeightAnalysisError::Busy(message) => analysis_error_response(
+            StatusCode::CONFLICT,
+            WeightAnalysisErrorCode::EngineBusy,
+            message,
+        ),
+        WeightAnalysisError::Precondition(message) => analysis_error_response(
+            StatusCode::CONFLICT,
+            WeightAnalysisErrorCode::AnalysisUnavailable,
+            message,
+        ),
+        WeightAnalysisError::InvalidRequest(message) => analysis_error_response(
+            StatusCode::BAD_REQUEST,
+            WeightAnalysisErrorCode::InvalidRequest,
+            message,
+        ),
+        WeightAnalysisError::EngineUnavailable(message) => {
+            eprintln!("weight analysis: training engine is unavailable: {message}");
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+        error @ (WeightAnalysisError::Failed(_)
+        | WeightAnalysisError::Fetch(
+            FetchModelError::InvalidQuery(_) | FetchModelError::InvalidData(_),
+        )) => {
+            eprintln!("weight analysis failed: {error}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }
