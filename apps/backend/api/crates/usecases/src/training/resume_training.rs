@@ -98,6 +98,7 @@ mod tests {
 
     fn gen_config() -> TrainingConfig {
         TrainingConfig {
+            snapshot: Default::default(),
             float_precision: entities::training::config::FloatPrecision::Fp32,
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: "test_model".to_string(),
@@ -266,6 +267,7 @@ mod tests {
     // 前回(gen_config)から、変えてよい項目をすべて変えた入力
     fn gen_input() -> ResumeTrainingConfig {
         ResumeTrainingConfig {
+            snapshot: Default::default(),
             float_precision: entities::training::config::FloatPrecision::Bf16,
             epoch: 20,
             batch: 4,
@@ -291,6 +293,7 @@ mod tests {
 
         let saved = gen_config();
         let expected = TrainingConfig {
+            snapshot: Default::default(),
             float_precision: input.float_precision,
             // 学習率スケジューラは再開で変えられない(前回の値)
             lr_scheduler: saved.lr_scheduler,

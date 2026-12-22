@@ -7,7 +7,8 @@ use entities::model::{
 use entities::training::config::{
     DataSpec, FloatPrecision, ImageAnnotationConfig, ImageSpec, ImageTaskSpec,
     LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval, Loss,
-    Optimizer, PascalVocConfig, RgbColor, SegmentationSpec, TrainingConfig,
+    Optimizer, PascalVocConfig, RgbColor, SegmentationSpec, SnapshotConfig, SnapshotPolicy,
+    SnapshotPrecision, TrainingConfig,
 };
 use entities::training::TrainingJobStatus;
 use entities::training::{ClassificationMetrics, JobId, Metrics, SegmentationMetrics};
@@ -110,7 +111,8 @@ impl ModelTrainingConfigProvider for SqliteTrainingRepository {
                     c.annotation_type, c.include_difficult, \
                     c.ignore_color_r, c.ignore_color_g, c.ignore_color_b, \
                     c.lr_scheduler_type, c.lr_power, c.lr_min_lr, c.lr_step_size, c.lr_gamma, \
-                    c.lr_update_interval, c.lr_warmup_epochs, c.float_precision \
+                    c.lr_update_interval, c.lr_warmup_epochs, c.float_precision, \
+                    c.snapshot_policy, c.snapshot_precision, c.snapshot_best_min_interval \
              FROM model m \
              JOIN training_runs r ON r.model_id = m.model_id \
              JOIN training_config c ON c.job_id = r.job_id \
@@ -134,6 +136,8 @@ impl ModelTrainingConfigProvider for SqliteTrainingRepository {
             lr_scheduler: read_lr_scheduler(&row)?,
             // 0007 より前の行は、列の既定値で fp32 として読める
             float_precision: read_float_precision(&row)?,
+            // 0008 より前の行は、列の既定値で none(保存しない)として読める
+            snapshot: read_snapshot_config(&row)?,
             model_name: get(&row, "model_name")?,
             model_graph,
             epoch: get(&row, "epochs")?,
@@ -197,6 +201,7 @@ impl ModelHistoryProvider for SqliteTrainingRepository {
 
         let epoch_rows = sqlx::query(
             "SELECT e.job_id, e.epoch, e.train_loss, e.val_loss, e.learning_rate, e.epoch_elapsed_ms, \
+                    e.grad_norm_mean, e.grad_norm_max, \
                     s.job_id AS seg_job_id, s.pixel_accuracy, s.miou, s.fw_iou, s.mean_class_accuracy, \
                     s.confusion_matrix, \
                     c.job_id AS cls_job_id, c.accuracy, c.macro_f1 \
@@ -252,6 +257,8 @@ impl ModelHistoryProvider for SqliteTrainingRepository {
                     learning_rate: get(row, "learning_rate")?,
                     epoch_elapsed_ms: u64::try_from(epoch_elapsed_ms).map_err(invalid)?,
                     metrics,
+                    grad_norm_mean: get(row, "grad_norm_mean")?,
+                    grad_norm_max: get(row, "grad_norm_max")?,
                 })
             })
             .collect::<Result<Vec<_>, FetchModelError>>()?;
@@ -350,6 +357,35 @@ fn read_float_precision(row: &SqliteRow) -> Result<FloatPrecision, FetchModelErr
         "bf16" => Ok(FloatPrecision::Bf16),
         other => Err(FetchModelError::InvalidData(format!(
             "unknown float_precision: {other}"
+        ))),
+    }
+}
+
+fn read_snapshot_config(row: &SqliteRow) -> Result<SnapshotConfig, FetchModelError> {
+    let policy_name: String = get(row, "snapshot_policy")?;
+    let policy = match policy_name.as_str() {
+        "fixed" => SnapshotPolicy::Fixed,
+        "none" => SnapshotPolicy::None,
+        "fixed_and_best" => SnapshotPolicy::FixedAndBest,
+        other => {
+            return Err(FetchModelError::InvalidData(format!(
+                "unknown snapshot_policy: {other}"
+            )))
+        }
+    };
+    Ok(SnapshotConfig {
+        policy,
+        precision: read_snapshot_precision(&get::<String>(row, "snapshot_precision")?)?,
+        best_min_interval: get(row, "snapshot_best_min_interval")?,
+    })
+}
+
+pub(crate) fn read_snapshot_precision(name: &str) -> Result<SnapshotPrecision, FetchModelError> {
+    match name {
+        "fp32" => Ok(SnapshotPrecision::Fp32),
+        "fp16" => Ok(SnapshotPrecision::Fp16),
+        other => Err(FetchModelError::InvalidData(format!(
+            "unknown snapshot_precision: {other}"
         ))),
     }
 }
@@ -557,6 +593,7 @@ mod tests {
 
     fn gen_config() -> TrainingConfig {
         TrainingConfig {
+            snapshot: Default::default(),
             float_precision: FloatPrecision::Bf16,
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: "test_model".to_string(),
@@ -964,6 +1001,8 @@ mod tests {
         learning_rate: Option<f64>,
     ) -> entities::training::TrainingProcess {
         entities::training::TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch,
             train_loss: 0.5,
             val_loss: 0.4,

@@ -9,3 +9,11 @@ impl From<&ModelId> for checkpoint_pb::RemoveCheckpointRequest {
         }
     }
 }
+
+impl From<&ModelId> for checkpoint_pb::RemoveSnapshotsRequest {
+    fn from(value: &ModelId) -> Self {
+        checkpoint_pb::RemoveSnapshotsRequest {
+            model_id: value.as_str().to_string(),
+        }
+    }
+}

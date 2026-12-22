@@ -169,6 +169,7 @@ mod tests {
 
     fn gen_normal_order() -> StartTrainingConfig {
         StartTrainingConfig {
+            snapshot: Default::default(),
             float_precision: entities::training::config::FloatPrecision::Fp32,
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: "test_model".to_string(),

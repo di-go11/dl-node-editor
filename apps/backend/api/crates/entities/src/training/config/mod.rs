@@ -8,5 +8,5 @@ pub use data_spec::{
 
 pub use training_config::{
     FloatPrecision, LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
-    Loss, Optimizer, TrainingConfig,
+    Loss, Optimizer, SnapshotConfig, SnapshotPolicy, SnapshotPrecision, TrainingConfig,
 };

@@ -23,6 +23,8 @@ pub struct TrainingConfig {
     // 順伝播の計算精度。デバイスとの組み合わせ(bf16 は対応 GPU のみ)は C++ が学習開始前に確かめる。
     // GPU の世代は Rust からは分からず、判定を C++ の一か所にまとめるため、ここでは確かめない。
     pub float_precision: FloatPrecision,
+    // 重みのスナップショットをいつ・どの精度で保存するか。再開で変えてよい
+    pub snapshot: SnapshotConfig,
 }
 
 impl TrainingConfig {
@@ -248,6 +250,46 @@ pub enum FloatPrecision {
     // 順伝播を bf16 の混合精度(autocast)で行う。中間出力のメモリがおよそ半分になる
     Bf16,
 }
+// 重みのスナップショット(docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (D))。
+// training.proto の SnapshotConfig と対応させる。エポックは「終了したエポック数」で、初期の重みは 0。
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub enum SnapshotPolicy {
+    // 0(初期の重み)、2 の累乗のエポック、最終エポック(既定)
+    #[default]
+    Fixed,
+    // 保存しない
+    None,
+    // Fixed に加えて、best が更新されたエポック(best_min_interval で間引く)
+    FixedAndBest,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub enum SnapshotPrecision {
+    // 記録した指標がそのまま再現できる(既定)
+    #[default]
+    Fp32,
+    // 大きさが半分。近いエポックどうしの差を計算するには向かない。初期の重みは指定によらず fp32
+    Fp16,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct SnapshotConfig {
+    pub policy: SnapshotPolicy,
+    pub precision: SnapshotPrecision,
+    // FixedAndBest のとき、前の best のスナップショットから何エポック以上空けるか。0 なら間引かない
+    pub best_min_interval: u32,
+}
+
+impl Default for SnapshotConfig {
+    fn default() -> Self {
+        SnapshotConfig {
+            policy: SnapshotPolicy::Fixed,
+            precision: SnapshotPrecision::Fp32,
+            best_min_interval: 5,
+        }
+    }
+}
+
 // Loss
 // 並び順は training.proto の LossConfig(C++ の LossType)と対応させる。
 #[derive(Debug, PartialEq, Clone)]
@@ -299,6 +341,7 @@ mod tests {
 
     fn valid_config() -> TrainingConfig {
         TrainingConfig {
+            snapshot: Default::default(),
             float_precision: FloatPrecision::Fp32,
             model_name: "model".to_string(),
             model_graph: ModelGraph {

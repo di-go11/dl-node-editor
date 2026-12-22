@@ -101,6 +101,8 @@ mod tests {
     #[test]
     fn training_process_converts_to_json() {
         let process = TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch: 3,
             train_loss: 0.5,
             val_loss: 0.25,
@@ -141,6 +143,8 @@ mod tests {
     #[test]
     fn failed_process_without_metrics_converts_to_json() {
         let process = TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch: 1,
             train_loss: 1.0,
             val_loss: 2.0,

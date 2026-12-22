@@ -5,7 +5,13 @@ use usecases::model::{error::RemoveModelError, ports::ModelRecordRemover};
 // 子のテーブルから順に消す(外部キー制約があるため。sqlx は SQLite の foreign_keys を既定で ON にする)。
 // メトリクスと training_epochs・training_config は model_id を持たないので、training_runs から job_id をたどる。
 // どの文も ? は 1 つ(model_id)だけ
-const DELETE_STATEMENTS: [&str; 8] = [
+const DELETE_STATEMENTS: [&str; 12] = [
+    // 層ごとの学習の状態(0008)。training_epochs を参照するので先に消す
+    "DELETE FROM layer_epoch_stats WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
+    "DELETE FROM parameter_epoch_stats WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
+    "DELETE FROM channel_epoch_vectors WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
+    // 重みのスナップショットの記録(0008)。model を参照する
+    "DELETE FROM weight_snapshots WHERE model_id = ?",
     "DELETE FROM segmentation_class_metrics WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
     "DELETE FROM classification_class_metrics WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
     "DELETE FROM segmentation_epoch_metrics WHERE job_id IN (SELECT job_id FROM training_runs WHERE model_id = ?)",
@@ -40,7 +46,7 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     // 学習の記録が入るテーブル(model を除く)。消えたか・残ったかを数えるのに使う
-    const TABLES: [&str; 7] = [
+    const TABLES: [&str; 11] = [
         "training_runs",
         "training_config",
         "training_epochs",
@@ -48,6 +54,10 @@ mod tests {
         "segmentation_class_metrics",
         "classification_epoch_metrics",
         "classification_class_metrics",
+        "layer_epoch_stats",
+        "parameter_epoch_stats",
+        "channel_epoch_vectors",
+        "weight_snapshots",
     ];
 
     // インメモリ DB は接続ごとに別物になるため、接続を 1 本に絞る
@@ -122,6 +132,30 @@ mod tests {
         )
         .await;
         exec(repo, "INSERT INTO classification_class_metrics (job_id, epoch, class_index) VALUES (?, 0, 0)", job_id).await;
+        exec(repo, "INSERT INTO layer_epoch_stats (job_id, epoch, node_id, nonfinite_batches) VALUES (?, 0, 'conv', 0)", job_id).await;
+        exec(
+            repo,
+            "INSERT INTO parameter_epoch_stats (job_id, epoch, node_id, name, is_buffer, shape, numel, histogram) \
+             VALUES (?, 0, 'conv', 'weight', 0, '[1]', 1, '[]')",
+            job_id,
+        )
+        .await;
+        exec(
+            repo,
+            "INSERT INTO channel_epoch_vectors (job_id, epoch, node_id, name, is_buffer, reduction, vector) \
+             VALUES (?, 0, 'conv', 'weight', 0, 'out_norm', x'0000803f')",
+            job_id,
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO weight_snapshots (model_id, epoch, job_id, is_init, is_fixed, is_best, precision, bytes, created_at) \
+             VALUES (?, 0, ?, 1, 0, 0, 'fp32', 10, '2026-12-10')",
+        )
+        .bind(model_id)
+        .bind(job_id)
+        .execute(&repo.pool)
+        .await
+        .unwrap();
     }
 
     // そのモデル(と、その run)に関わる行の数を、テーブルごとに返す

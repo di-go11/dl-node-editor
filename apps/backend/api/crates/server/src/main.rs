@@ -18,7 +18,10 @@ use tonic::transport::Channel;
 use usecases::capabilities::GetCapabilities;
 use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
 use usecases::dataset::upload_dataset::UploadDataset;
-use usecases::model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel};
+use usecases::model::{
+    GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig, RemoveModel,
+    RemoveSnapshots,
+};
 use usecases::training::{
     GetTrainingProcess, RecordTrainingProgress, ResumeProgressRecordings, ResumeTraining,
     StartTraining, StopTraining, ValidateTrainingConfig,
@@ -142,6 +145,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))),
         // モデルの削除。重みファイルを C++ に消してもらってから、DB の行を消す
         remove_model: Arc::new(RemoveModel::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightFileRemover::new(channel.clone()),
+            SqliteTrainingRepository::new(pool.clone()),
+        )),
+        // 層ごとの学習の状態とスナップショットの一覧
+        get_model_stats: Arc::new(GetModelStats::new(SqliteTrainingRepository::new(
+            pool.clone(),
+        ))),
+        // スナップショットの削除。ファイルを C++ に消してもらってから、weight_snapshots の行を消す
+        remove_snapshots: Arc::new(RemoveSnapshots::new(
             SqliteTrainingRepository::new(pool.clone()),
             GrpcWeightFileRemover::new(channel.clone()),
             SqliteTrainingRepository::new(pool.clone()),

@@ -84,6 +84,8 @@ mod tests {
     }
     fn running_status_good() -> TrainingProcess {
         TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch: 1,
             train_loss: 0.2,
             val_loss: 0.3,
@@ -109,6 +111,8 @@ mod tests {
 
     fn running_status_epoch2() -> TrainingProcess {
         TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch: 2,
             train_loss: 0.2,
             val_loss: 0.3,

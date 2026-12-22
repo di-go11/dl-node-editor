@@ -1,11 +1,12 @@
 use super::dto::{
-    CapabilitiesDto, DatasetLayoutMismatchDto, DatasetSummariesDto, ErrorCode, ErrorCodeDto,
-    InvalidConfigDto, ModelHistoryDto, ModelSummariesDto, ModelTrainingConfigDto,
-    ResumeTrainingConfigDto, StartTrainingResponseDto, TrainingConfigDto, TrainingJobStatusDto,
-    TrainingProcessDto,
+    CapabilitiesDto, ChannelVectorsDto, DatasetLayoutMismatchDto, DatasetSummariesDto, ErrorCode,
+    ErrorCodeDto, InvalidConfigDto, LayerStatsDto, ModelHistoryDto, ModelSummariesDto,
+    ModelTrainingConfigDto, NodeQueryDto, ParameterStatsDto, ResumeTrainingConfigDto,
+    StartTrainingResponseDto, TrainingConfigDto, TrainingJobStatusDto, TrainingProcessDto,
+    WeightSnapshotsDto,
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
@@ -29,10 +30,12 @@ use usecases::{
     model::{
         error::{FetchModelError, ModelRepositoryError, RemoveModelError},
         ports::{
-            ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelSummaryProvider,
-            ModelTrainingConfigProvider, WeightFileRemover,
+            ModelFinder, ModelHistoryProvider, ModelRecordRemover, ModelStatsProvider,
+            ModelSummaryProvider, ModelTrainingConfigProvider, SnapshotFileRemover,
+            SnapshotRecordRemover, WeightFileRemover,
         },
-        GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel,
+        GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig, RemoveModel,
+        RemoveSnapshots,
     },
     training::{
         GetTrainingProcess, ModelGraphValidator, ModelGraphValidatorError, ModelIdGenerator,
@@ -376,6 +379,73 @@ where
     Ok(Json(history.into()))
 }
 
+// 層ごとの学習の状態 (A) の GET。全エポック・全ノード
+pub async fn get_layer_stats<P>(
+    State(usecase): State<Arc<GetModelStats<P>>>,
+    Path(model_id): Path<String>,
+) -> Result<Json<LayerStatsDto>, StatusCode>
+where
+    P: ModelStatsProvider + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let stats = usecase
+        .layer_stats(&model_id)
+        .await
+        .map_err(status_code_from_model_error)?;
+    Ok(Json(stats.into()))
+}
+
+// パラメータごとの要約 (B) の GET。node_id を省くと全ノード
+pub async fn get_parameter_stats<P>(
+    State(usecase): State<Arc<GetModelStats<P>>>,
+    Path(model_id): Path<String>,
+    Query(query): Query<NodeQueryDto>,
+) -> Result<Json<ParameterStatsDto>, StatusCode>
+where
+    P: ModelStatsProvider + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let stats = usecase
+        .parameter_stats(&model_id, query.node_id.as_deref())
+        .await
+        .map_err(status_code_from_model_error)?;
+    Ok(Json(stats.into()))
+}
+
+// チャネルごとのベクトル (C) の GET。全ノードだと大きくなりすぎるので node_id は必須(なければ 400)
+pub async fn get_channel_vectors<P>(
+    State(usecase): State<Arc<GetModelStats<P>>>,
+    Path(model_id): Path<String>,
+    Query(query): Query<NodeQueryDto>,
+) -> Result<Json<ChannelVectorsDto>, StatusCode>
+where
+    P: ModelStatsProvider + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let node_id = query.node_id.ok_or(StatusCode::BAD_REQUEST)?;
+    let vectors = usecase
+        .channel_vectors(&model_id, &node_id)
+        .await
+        .map_err(status_code_from_model_error)?;
+    Ok(Json(vectors.into()))
+}
+
+// 重みのスナップショット (D) の一覧の GET
+pub async fn get_snapshots<P>(
+    State(usecase): State<Arc<GetModelStats<P>>>,
+    Path(model_id): Path<String>,
+) -> Result<Json<WeightSnapshotsDto>, StatusCode>
+where
+    P: ModelStatsProvider + Send + Sync + 'static,
+{
+    let model_id = ModelId::new(model_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let snapshots = usecase
+        .snapshots(&model_id)
+        .await
+        .map_err(status_code_from_model_error)?;
+    Ok(Json(snapshots.into()))
+}
+
 fn status_code_from_model_error(error: ModelRepositoryError) -> StatusCode {
     match error {
         ModelRepositoryError::Fetch(FetchModelError::NotFound(_)) => StatusCode::NOT_FOUND,
@@ -397,6 +467,24 @@ pub async fn remove_model<M, W>(
 where
     M: ModelFinder + ModelRecordRemover + Send + Sync + 'static,
     W: WeightFileRemover + Send + Sync + 'static,
+{
+    let Ok(model_id) = ModelId::new(model_id) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    match usecase.execute(&model_id).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(error) => status_code_from_remove_model_error(error),
+    }
+}
+
+// 重みのスナップショットの削除 DELETE(ファイルと weight_snapshots の行。best / last の重みと (A)〜(C) は残す)
+pub async fn remove_snapshots<M, W>(
+    State(usecase): State<Arc<RemoveSnapshots<M, W, M>>>,
+    Path(model_id): Path<String>,
+) -> StatusCode
+where
+    M: ModelFinder + SnapshotRecordRemover + Send + Sync + 'static,
+    W: SnapshotFileRemover + Send + Sync + 'static,
 {
     let Ok(model_id) = ModelId::new(model_id) else {
         return StatusCode::BAD_REQUEST;

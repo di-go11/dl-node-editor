@@ -42,4 +42,7 @@ pub struct EpochRecord {
     pub epoch_elapsed_ms: u64,
     /// メトリクスを記録していないエポックは None
     pub metrics: Option<Metrics>,
+    /// モデル全体の ‖∇θ‖₂ のバッチ平均・最大。0008 より前に記録したエポックは None
+    pub grad_norm_mean: Option<f64>,
+    pub grad_norm_max: Option<f64>,
 }

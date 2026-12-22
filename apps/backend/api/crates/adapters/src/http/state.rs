@@ -1,7 +1,10 @@
 use usecases::{
     capabilities::{CapabilityProvider, GetCapabilities},
     dataset::{read_datasets_summary::ReadDatasetsSummary, upload_dataset::UploadDataset},
-    model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel},
+    model::{
+        GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig, RemoveModel,
+        RemoveSnapshots,
+    },
     training::{
         GetTrainingProcess, RecordTrainingProgress, ResumeTraining, StartTraining, StopTraining,
         TrainingProgressProvider, TrainingRecordReader, TrainingStopper, ValidateTrainingConfig,
@@ -54,6 +57,10 @@ where
     // モデルの削除(重みファイルと DB の行)。モデルの検索と DB の行の削除は MSummary(SqliteTrainingRepository)を使い回し、
     // 重みファイルの削除(gRPC で C++ に頼む)だけ WR にする
     pub remove_model: Arc<RemoveModel<MSummary, WR, MSummary>>,
+    // 層ごとの学習の状態とスナップショットの一覧。読み出しは MSummary(SqliteTrainingRepository)
+    pub get_model_stats: Arc<GetModelStats<MSummary>>,
+    // スナップショットの削除。ファイルの削除は WR(gRPC で C++ に頼む)、行の削除は MSummary
+    pub remove_snapshots: Arc<RemoveSnapshots<MSummary, WR, MSummary>>,
 }
 
 // axum はリクエストごとに State を clone するため Clone が必要。
@@ -82,6 +89,8 @@ where
             upload_dataset: Arc::clone(&self.upload_dataset),
             read_dataset_summary: Arc::clone(&self.read_dataset_summary),
             remove_model: Arc::clone(&self.remove_model),
+            get_model_stats: Arc::clone(&self.get_model_stats),
+            remove_snapshots: Arc::clone(&self.remove_snapshots),
         }
     }
 }
@@ -292,5 +301,37 @@ where
         app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
     ) -> Self {
         Arc::clone(&app_state.remove_model)
+    }
+}
+
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
+    for Arc<GetModelStats<MSummary>>
+where
+    C: CapabilityProvider,
+    V: TrainingRecordReader,
+    P: TrainingProgressProvider,
+    T: TrainingStopper,
+{
+    fn from_ref(
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
+    ) -> Self {
+        Arc::clone(&app_state.get_model_stats)
+    }
+}
+
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>>
+    for Arc<RemoveSnapshots<MSummary, WR, MSummary>>
+where
+    C: CapabilityProvider,
+    V: TrainingRecordReader,
+    P: TrainingProgressProvider,
+    T: TrainingStopper,
+{
+    fn from_ref(
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR>,
+    ) -> Self {
+        Arc::clone(&app_state.remove_snapshots)
     }
 }
