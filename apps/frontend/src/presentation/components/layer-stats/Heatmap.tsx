@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 /**
  * 行 × エポックのヒートマップ(SVG)。層ごとの状態・ヒストグラム・チャネルのベクトルで使う。
@@ -49,6 +49,32 @@ export type HeatmapProps = {
   readonly onRowClick?: (row: number) => void
   /** 行の高さ。行が多いとき(チャネルなど)は小さくする。10 未満なら行の名前は間引いて出す */
   readonly rowHeight?: number
+  /** 行の名前の欄の幅(既定 180。名前が短いときは狭くしてマスを大きくする) */
+  readonly labelWidth?: number
+  /**
+   * 置き場所の幅いっぱいに広げる(マスの幅を置き場所の幅から決める)。
+   * 指定しなければ、マスの幅は 16 まで・全体の幅は 720 までにする
+   */
+  readonly fill?: boolean
+  /** 行全体の高さ。指定すると rowHeight の代わりに、この高さを行の数で割る */
+  readonly plotHeight?: number
+}
+
+/** 要素の幅(置き場所の幅が変わったら追いかける)。測れない環境(テスト)では null */
+function useElementWidth(enabled: boolean) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState<number | null>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!enabled || element === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const measured = entries[0]?.contentRect.width ?? 0
+      setWidth(measured > 0 ? measured : null)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [enabled])
+  return { ref, width }
 }
 
 export function Heatmap({
@@ -61,15 +87,22 @@ export function Heatmap({
   legend,
   selectedRows,
   onRowClick,
-  rowHeight = CELL_HEIGHT,
+  rowHeight: fixedRowHeight = CELL_HEIGHT,
+  labelWidth = LABEL_WIDTH,
+  fill = false,
+  plotHeight,
 }: HeatmapProps) {
   const hatchId = useId()
   const gradientId = useId()
-  const cellWidth = Math.max(
-    2,
-    Math.min(16, Math.floor((MAX_WIDTH - LABEL_WIDTH) / Math.max(1, epochs.length))),
-  )
-  const width = LABEL_WIDTH + cellWidth * epochs.length
+  const { ref: containerRef, width: containerWidth } = useElementWidth(fill)
+  const columns = Math.max(1, epochs.length)
+  const cellWidth =
+    fill && containerWidth !== null
+      ? Math.max(2, (containerWidth - labelWidth - 2) / columns)
+      : Math.max(2, Math.min(16, Math.floor((MAX_WIDTH - labelWidth) / columns)))
+  const rowHeight =
+    plotHeight === undefined ? fixedRowHeight : Math.max(1, plotHeight / Math.max(1, rows.length))
+  const width = labelWidth + cellWidth * epochs.length
   const height = AXIS_HEIGHT + rowHeight * rows.length
   const labelEvery = Math.max(1, Math.ceil(10 / rowHeight))
   // エポックの目盛りは、文字が重ならない間隔で出す(最後のエポックは必ず出す)
@@ -77,7 +110,7 @@ export function Heatmap({
 
   return (
     <figure style={{ margin: 0 }}>
-      <div style={{ overflowX: 'auto' }}>
+      <div ref={containerRef} style={{ overflowX: 'auto' }}>
         <svg role="img" aria-label={ariaLabel} width={width} height={height}>
           <defs>
             <pattern
@@ -94,7 +127,7 @@ export function Heatmap({
             column % tickEvery === 0 || column === epochs.length - 1 ? (
               <text
                 key={epoch}
-                x={LABEL_WIDTH + column * cellWidth + cellWidth / 2}
+                x={labelWidth + column * cellWidth + cellWidth / 2}
                 y={AXIS_HEIGHT - 6}
                 textAnchor="middle"
                 fontSize="10"
@@ -113,7 +146,7 @@ export function Heatmap({
               <g key={label + String(rowIndex)}>
                 {showLabel && (
                   <text
-                    x={LABEL_WIDTH - 6}
+                    x={labelWidth - 6}
                     y={y + Math.max(rowHeight, 10) - 3}
                     textAnchor="end"
                     fontSize="11"
@@ -145,9 +178,10 @@ export function Heatmap({
                   return (
                     <rect
                       key={column}
-                      x={LABEL_WIDTH + column * cellWidth}
+                      x={labelWidth + column * cellWidth}
                       y={y}
-                      width={cellWidth}
+                      // 幅に合わせて広げたとき(端数のある幅)は、マスの間に隙間が出ないよう少し重ねる
+                      width={fill ? cellWidth + 0.5 : cellWidth}
                       height={rowHeight > 4 ? rowHeight - 1 : rowHeight}
                       fill={p === null ? `url(#${hatchId})` : rampColor(p)}
                     >

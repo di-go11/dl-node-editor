@@ -28,6 +28,7 @@ import { useDependencies } from '../../app/dependencies'
 import { downloadText, safeFileName } from '../history/export-files'
 
 import { Heatmap } from './Heatmap'
+import { CollapsibleSection } from '../history/CollapsibleSection'
 
 type NodeData = {
   readonly nodeId: string
@@ -109,8 +110,7 @@ export function ParameterSection({
   }, [modelStatsApi, modelId, nodeId, outline])
 
   return (
-    <section aria-label="パラメータ">
-      <h2>パラメータ</h2>
+    <CollapsibleSection title="パラメータ">
       <label htmlFor={selectId}>ノード </label>
       <select id={selectId} value={nodeId} onChange={(event) => setNodeId(event.target.value)}>
         {nodeIds.map((id) => (
@@ -163,7 +163,7 @@ export function ParameterSection({
             <NodeParameters node={node} outline={outline} />
           </div>
         ))}
-    </section>
+    </CollapsibleSection>
   )
 }
 
@@ -187,6 +187,17 @@ function NodeParameters({
     </>
   )
 }
+
+/** ヒストグラムとチャネルの推移のヒートマップの高さ(行全体) */
+const HEATMAP_HEIGHT = 420
+
+/** 2 つのヒートマップを横に並べる。1 つあたり 360px より狭くなるなら縦に並べる */
+const heatmapGrid = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+  gap: 'var(--space-4, 24px)',
+  alignItems: 'start',
+} as const
 
 function ParameterDetail({ name, node }: { readonly name: string; readonly node: NodeData }) {
   const stats = seriesOf(node.parameters, name)
@@ -230,43 +241,54 @@ function ParameterDetail({ name, node }: { readonly name: string; readonly node:
       </p>
       <SmallLine title="ノルムの推移" data={normData} format={fmt} />
       <SmallLine title="0 に近い要素(|x| < 1e-3)の割合" data={nearZeroData} format={pct} />
-      {binCount > 0 && (
-        <>
-          <h5>ヒストグラムの推移</h5>
-          <p style={muted}>
-            区間はエポックごとに、そのエポックの [最小, 最大] を等分したものです。
-          </p>
-          <Heatmap
-            ariaLabel={`${name} のヒストグラムの推移`}
-            rowLabels={histogramLabels}
-            epochs={stats.map((s) => s.epoch)}
-            rows={histogramRows}
-            position={colorPositionOf(histogramRows.flat(), 'linear')}
-            formatValue={pct}
-            legend={{
-              low: '0%',
-              high: pct(Math.max(0, ...histogramRows.flat().map((v) => v ?? 0))),
-            }}
-            rowHeight={6}
-          />
-        </>
-      )}
-      {channelCount > 0 && (
-        <>
-          <h5>
-            {reduction === 'out_norm' ? '出力チャネルごとのノルム' : 'チャネルごとの値'}の推移
-          </h5>
-          <Heatmap
-            ariaLabel={`${name} のチャネルごとの推移`}
-            rowLabels={Array.from({ length: channelCount }, (_, c) => `ch ${c}`)}
-            epochs={channels.map((c) => c.epoch)}
-            rows={channelRows}
-            position={colorPositionOf(channelRows.flat(), 'linear')}
-            formatValue={fmt}
-            legend={legendOf(channelRows.flat())}
-            rowHeight={Math.max(2, Math.min(14, Math.floor(400 / channelCount)))}
-          />
-        </>
+      {(binCount > 0 || channelCount > 0) && (
+        // ヒストグラムとチャネルの推移を横に並べる(幅が足りなければ縦に並ぶ)。
+        // どちらも置き場所の幅いっぱい・同じ高さに広げて、エポックをそろえて見比べられるようにする
+        <div style={heatmapGrid}>
+          {binCount > 0 && (
+            <div style={{ minWidth: 0 }}>
+              <h5>ヒストグラムの推移</h5>
+              <p style={muted}>
+                区間はエポックごとに、そのエポックの [最小, 最大] を等分したものです。
+              </p>
+              <Heatmap
+                ariaLabel={`${name} のヒストグラムの推移`}
+                rowLabels={histogramLabels}
+                epochs={stats.map((s) => s.epoch)}
+                rows={histogramRows}
+                position={colorPositionOf(histogramRows.flat(), 'linear')}
+                formatValue={pct}
+                legend={{
+                  low: '0%',
+                  high: pct(Math.max(0, ...histogramRows.flat().map((v) => v ?? 0))),
+                }}
+                labelWidth={48}
+                fill
+                plotHeight={HEATMAP_HEIGHT}
+              />
+            </div>
+          )}
+          {channelCount > 0 && (
+            <div style={{ minWidth: 0 }}>
+              <h5>
+                {reduction === 'out_norm' ? '出力チャネルごとのノルム' : 'チャネルごとの値'}の推移
+              </h5>
+              <p style={muted}>縦はチャネル({channelCount} 個)、横はエポックです。</p>
+              <Heatmap
+                ariaLabel={`${name} のチャネルごとの推移`}
+                rowLabels={Array.from({ length: channelCount }, (_, c) => `ch ${c}`)}
+                epochs={channels.map((c) => c.epoch)}
+                rows={channelRows}
+                position={colorPositionOf(channelRows.flat(), 'linear')}
+                formatValue={fmt}
+                legend={legendOf(channelRows.flat())}
+                labelWidth={56}
+                fill
+                plotHeight={HEATMAP_HEIGHT}
+              />
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
