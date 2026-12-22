@@ -1,6 +1,7 @@
 use entities::training::{ClassificationMetrics, Metrics, SegmentationMetrics, TrainingProcess};
 use serde::Serialize;
 
+use super::model_stats::{LayerEpochStatsDto, WeightSnapshotDto};
 use super::training_stop::TrainingJobStatusDto;
 
 // TrainingProcess
@@ -16,6 +17,19 @@ pub struct TrainingProcessDto {
     pub total_elapsed_ms: u64,
     // このエポックの最後のバッチで使った学習率。まだ 1 エポックも終わっていない・記録がないときは null
     pub learning_rate: Option<f64>,
+    // 層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム(進捗画面で学習中から見る)。
+    // パラメータごとの要約とチャネルのベクトルは重いので載せない(学習の記録の API で読む)。
+    // まだ 1 エポックも終わっていない・送らない古い学習エンジンでは null
+    pub model_stats: Option<ProgressModelStatsDto>,
+    // このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重みも入る)
+    pub snapshots: Vec<WeightSnapshotDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProgressModelStatsDto {
+    pub layers: Vec<LayerEpochStatsDto>,
+    pub grad_norm_mean: Option<f64>,
+    pub grad_norm_max: Option<f64>,
 }
 
 impl From<TrainingProcess> for TrainingProcessDto {
@@ -29,6 +43,12 @@ impl From<TrainingProcess> for TrainingProcessDto {
             epoch_elapsed_ms: value.epoch_elapsed_time.as_millis() as u64,
             total_elapsed_ms: value.total_elapsed_time.as_millis() as u64,
             learning_rate: value.learning_rate,
+            model_stats: value.model_stats.map(|stats| ProgressModelStatsDto {
+                layers: stats.layers.into_iter().map(Into::into).collect(),
+                grad_norm_mean: stats.grad_norm_mean,
+                grad_norm_max: stats.grad_norm_max,
+            }),
+            snapshots: value.snapshots.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -134,7 +154,9 @@ mod tests {
                 },
                 "epoch_elapsed_ms": 1500,
                 "total_elapsed_ms": 10000,
-                "learning_rate": 0.001
+                "learning_rate": 0.001,
+                "model_stats": null,
+                "snapshots": []
             })
         );
     }
@@ -162,6 +184,68 @@ mod tests {
         assert_eq!(actual["status"], "failed");
         assert_eq!(actual["reason"], "out of memory");
         assert!(actual["metrics"].is_null());
+    }
+
+    // 層ごとの値と、保存したスナップショットも進捗に載る(パラメータとチャネルは載せない)
+    #[test]
+    fn layer_stats_and_snapshots_are_in_progress_json() {
+        use entities::training::config::SnapshotPrecision;
+        use entities::training::{LayerEpochStats, ModelStats, WeightSnapshot};
+        let process = TrainingProcess {
+            model_stats: Some(ModelStats {
+                layers: vec![LayerEpochStats {
+                    node_id: "conv".to_string(),
+                    grad_norm_mean: Some(0.5),
+                    grad_norm_max: None,
+                    weight_norm: Some(2.0),
+                    update_ratio: None,
+                    nonfinite_batches: 1,
+                    distance_from_init: None,
+                    cosine_to_init: None,
+                    distance_from_previous: None,
+                }],
+                parameters: Vec::new(),
+                channels: Vec::new(),
+                grad_norm_mean: Some(0.7),
+                grad_norm_max: Some(1.5),
+            }),
+            snapshots: vec![WeightSnapshot {
+                epoch: 0,
+                is_init: true,
+                is_fixed: true,
+                is_best: false,
+                precision: SnapshotPrecision::Fp32,
+                bytes: 10,
+            }],
+            epoch: 1,
+            train_loss: 1.0,
+            val_loss: 1.0,
+            status: TrainingJobStatus::Running,
+            metrics: None,
+            epoch_elapsed_time: Duration::ZERO,
+            total_elapsed_time: Duration::ZERO,
+            learning_rate: None,
+        };
+
+        let actual = serde_json::to_value(TrainingProcessDto::from(process)).unwrap();
+
+        assert_eq!(
+            actual["model_stats"],
+            json!({
+                "layers": [{
+                    "node_id": "conv", "grad_norm_mean": 0.5, "grad_norm_max": null,
+                    "weight_norm": 2.0, "update_ratio": null, "nonfinite_batches": 1,
+                    "distance_from_init": null, "cosine_to_init": null, "distance_from_previous": null
+                }],
+                "grad_norm_mean": 0.7,
+                "grad_norm_max": 1.5
+            })
+        );
+        assert_eq!(
+            actual["snapshots"],
+            json!([{ "epoch": 0, "is_init": true, "is_fixed": true, "is_best": false,
+                     "precision": "fp32", "bytes": 10 }])
+        );
     }
 
     #[test]

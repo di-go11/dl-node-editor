@@ -2310,3 +2310,34 @@ components:
             このエポックの最後のバッチで使った学習率(学習エンジンが optimizer から読んだ値。スケジューラなしなら
             optimizer の設定値)。まだ 1 エポックも終わっていない・記録がないときは null。
             学習率を送らない古いサーバーでは、キーがないこともある
+        model_stats:
+          description: |
+            層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム(進捗画面で学習中から見る)。
+            パラメータごとの要約とチャネルのベクトルは重いので載せない(/models/{model_id}/parameter-stats などで読む)。
+            まだ 1 エポックも終わっていない・送らない古い学習エンジンでは null。層ごとの状態を送らない古いサーバーでは、キーがない
+          oneOf:
+            - $ref: "#/components/schemas/ProgressModelStats"
+            - type: "null"
+        snapshots:
+          type: array
+          description: |
+            このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重み(エポック 0)も入る)。
+            スナップショットを送らない古いサーバーでは、キーがない
+          items:
+            $ref: "#/components/schemas/WeightSnapshot"
+
+    ProgressModelStats:
+      type: object
+      required: [layers, grad_norm_mean, grad_norm_max]
+      properties:
+        layers:
+          type: array
+          description: パラメータを持つノードだけ。グラフの実行順
+          items:
+            $ref: "#/components/schemas/LayerEpochStats"
+        grad_norm_mean:
+          type: [number, "null"]
+          format: double
+        grad_norm_max:
+          type: [number, "null"]
+          format: double
