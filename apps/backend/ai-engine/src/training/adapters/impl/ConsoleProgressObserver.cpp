@@ -2,7 +2,10 @@
 
 #include "training/entities/domain_objects/metrics/MonitoredMetric.hpp"
 
+#include <cstdint>
 #include <iostream>
+#include <optional>
+#include <string>
 
 namespace
 {
@@ -33,6 +36,22 @@ void ConsoleProgressObserver::onEpochCompleted(const EpochReport &report)
               << " | val " << describe(report.validation.taskMetrics)
               << " | " << report.epochElapsedMs << "ms"
               << std::endl;
+    // 層ごとの学習の状態の要約(値そのものは gRPC の進捗で送り、DB に記録する)
+    if (report.modelStats.has_value())
+    {
+        const ModelStatsReport &stats = *report.modelStats;
+        std::uint64_t nonfinite = 0;
+        for (const LayerEpochStats &layer : stats.layers)
+        {
+            nonfinite += layer.nonfiniteBatches;
+        }
+        const auto value = [](const std::optional<double> &v) { return v.has_value() ? std::to_string(*v) : std::string("null"); };
+        std::cout << "  -> layer stats: " << stats.layers.size() << " layers"
+                  << " | grad_norm mean=" << value(stats.gradNormMean)
+                  << " max=" << value(stats.gradNormMax)
+                  << " | nonfinite batches=" << nonfinite
+                  << std::endl;
+    }
 }
 
 void ConsoleProgressObserver::onFinished(TrainingStatus status, const std::string &errorMessage)

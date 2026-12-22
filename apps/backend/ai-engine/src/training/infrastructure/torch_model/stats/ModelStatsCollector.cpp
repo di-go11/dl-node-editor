@@ -4,8 +4,10 @@
 
 #include <torch/torch.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace
@@ -26,80 +28,135 @@ namespace
         return t.detach().to(torch::kCPU, torch::kFloat32, /*non_blocking=*/false, /*copy=*/true);
     }
 
-    double squaredNorm(const at::Tensor &t)
+    // テンソル 1 つについて、GPU(モデルのある device)の上で求める値の並び(表の列)。
+    // CPU に写すのはエポックの終わりに表ごと 1 回だけにする(テンソルごとに .item() で同期しない)
+    enum Slot : std::int64_t
     {
-        return t.pow(2).sum(torch::kFloat64).item<double>();
+        kSumSq,      // Σx²
+        kSum,        // Σx
+        kMin,
+        kMax,
+        kNearZero,   // |x| < 1e-3 の個数
+        kVariance,   // 母分散
+        kInitDiffSq, // Σ(x − x₀)²
+        kInitSq,     // Σx₀²
+        kInitDot,    // Σx·x₀
+        kPrevDiffSq, // Σ(x − x_prev)²
+        kPrevSq,     // Σx_prev²
+        kSlotCount,
+    };
+
+    // 1 つのテンソルの記録(パラメータか buffer)。device の上の計算結果を持ち、CPU に読み出した後で要約に変える
+    struct TensorItem
+    {
+        std::string nodeId;
+        std::string name;
+        bool isBuffer = false;
+        std::vector<std::int64_t> shape;
+        std::int64_t numel = 0;
+        std::optional<ChannelReduction> reduction; // チャネルのベクトルを記録するなら、その作り方
+        std::int64_t channelOffset = 0;            // 全テンソルのチャネルのベクトルをつないだ列での位置
+        std::int64_t channelLength = 0;
+    };
+
+    // 区間 [min, max] を等分したヒストグラムを、min / max を CPU に読まずに device の上で数える
+    // (torch::histc は範囲を CPU の数で受け取るので、テンソルごとに同期が要る)。
+    // max == min のときは、すべて最初の区間に入れる(BN の γ の初期値 1 など)。値が NaN / Inf のときの結果は使わない
+    at::Tensor deviceHistogram(const at::Tensor &flat, const at::Tensor &min, const at::Tensor &max)
+    {
+        const at::Tensor range = max - min;
+        at::Tensor position = ((flat - min) / range * static_cast<double>(kParameterHistogramBins)).floor();
+        position = position.clamp(0.0, static_cast<double>(kParameterHistogramBins - 1));
+        position = torch::where(range.gt(0.0).logical_and(torch::isfinite(position)), position, torch::zeros_like(position));
+        // bincount は出力の長さを決めるために最大値を CPU に読む(同期する)ので、index_add_ で数える
+        return torch::zeros({kParameterHistogramBins}, flat.options()).index_add_(0, position.to(torch::kInt64), torch::ones_like(flat));
     }
 
-    ParameterEpochStats summarize(const std::string &nodeId, const std::string &name, bool isBuffer, const at::Tensor &cpu)
+    // device の上で 1 つのテンソルの値の列(Slot の順)とヒストグラムを求める。
+    // initial / previous は CPU の fp32 の複製で、渡されたときだけ距離を求める(パラメータだけ。buffer は渡さない)
+    void computeOnDevice(const at::Tensor &tensor, const at::Tensor *initial, const at::Tensor *previous,
+                         std::vector<at::Tensor> &rows, std::vector<at::Tensor> &histograms)
+    {
+        const auto f64 = torch::TensorOptions().dtype(torch::kFloat64).device(tensor.device());
+        const at::Tensor zero = torch::zeros({}, f64);
+        std::vector<at::Tensor> slots(kSlotCount, zero);
+        if (tensor.numel() == 0)
+        {
+            rows.push_back(torch::stack(slots));
+            histograms.push_back(torch::zeros({kParameterHistogramBins}, f64));
+            return;
+        }
+        const at::Tensor flat = tensor.detach().reshape({-1}).to(torch::kFloat64);
+        slots[kSumSq] = flat.pow(2).sum();
+        slots[kSum] = flat.sum();
+        slots[kMin] = flat.min();
+        slots[kMax] = flat.max();
+        slots[kNearZero] = flat.abs().lt(1e-3).sum().to(torch::kFloat64);
+        slots[kVariance] = flat.numel() > 1 ? flat.var(/*unbiased=*/false) : zero;
+        if (initial != nullptr)
+        {
+            const at::Tensor x0 = initial->reshape({-1}).to(f64);
+            slots[kInitDiffSq] = (flat - x0).pow(2).sum();
+            slots[kInitSq] = x0.pow(2).sum();
+            slots[kInitDot] = (flat * x0).sum();
+        }
+        if (previous != nullptr)
+        {
+            const at::Tensor prev = previous->reshape({-1}).to(f64);
+            slots[kPrevDiffSq] = (flat - prev).pow(2).sum();
+            slots[kPrevSq] = prev.pow(2).sum();
+        }
+        rows.push_back(torch::stack(slots));
+        histograms.push_back(deviceHistogram(flat, slots[kMin], slots[kMax]));
+    }
+
+    // 1 次元ならそのまま、2 次元以上なら出力チャネル(0 番目の次元)ごとの L2 ノルム。0 次元・長すぎるものは記録しない
+    std::optional<std::pair<ChannelReduction, at::Tensor>> channelValues(const at::Tensor &tensor)
+    {
+        if (tensor.dim() == 0 || tensor.numel() == 0)
+        {
+            return std::nullopt;
+        }
+        if (static_cast<std::size_t>(tensor.size(0)) > kMaxChannelVectorLength)
+        {
+            return std::nullopt;
+        }
+        if (tensor.dim() == 1)
+        {
+            return std::make_pair(ChannelReduction::Values, tensor.detach().to(torch::kFloat64));
+        }
+        const at::Tensor norms = tensor.detach().reshape({tensor.size(0), -1}).to(torch::kFloat64).pow(2).sum(1).sqrt();
+        return std::make_pair(ChannelReduction::OutNorm, norms);
+    }
+
+    ParameterEpochStats summaryOf(const TensorItem &item, const double *row, const double *histogram)
     {
         ParameterEpochStats s;
-        s.nodeId = nodeId;
-        s.name = name;
-        s.isBuffer = isBuffer;
-        s.shape = cpu.sizes().vec();
-        s.numel = static_cast<std::uint64_t>(cpu.numel());
-        if (cpu.numel() == 0)
+        s.nodeId = item.nodeId;
+        s.name = item.name;
+        s.isBuffer = item.isBuffer;
+        s.shape = item.shape;
+        s.numel = static_cast<std::uint64_t>(item.numel);
+        if (item.numel == 0)
         {
             return s;
         }
-        const at::Tensor flat = cpu.reshape({-1}).to(torch::kFloat64);
-        s.l2Norm = std::sqrt(flat.pow(2).sum().item<double>());
-        s.mean = flat.mean().item<double>();
-        s.std = flat.numel() > 1 ? flat.std(/*unbiased=*/false).item<double>() : 0.0;
-        s.min = flat.min().item<double>();
-        s.max = flat.max().item<double>();
-        s.nearZeroRatio = flat.abs().lt(1e-3).sum().item<double>() / static_cast<double>(flat.numel());
-
+        const double n = static_cast<double>(item.numel);
+        s.l2Norm = std::sqrt(row[kSumSq]);
+        s.mean = row[kSum] / n;
+        s.std = std::sqrt(std::max(0.0, row[kVariance]));
+        s.min = row[kMin];
+        s.max = row[kMax];
+        s.nearZeroRatio = row[kNearZero] / n;
         if (std::isfinite(s.min) && std::isfinite(s.max))
         {
-            if (s.min == s.max)
+            s.histogram.reserve(kParameterHistogramBins);
+            for (int b = 0; b < kParameterHistogramBins; ++b)
             {
-                // すべて同じ値(BN の γ の初期値 1 など)。histc は min == max を「データの範囲を使う」と解釈するので、自分で数える
-                s.histogram.assign(kParameterHistogramBins, 0);
-                s.histogram[0] = s.numel;
-            }
-            else
-            {
-                const at::Tensor counts = torch::histc(flat, kParameterHistogramBins, s.min, s.max);
-                const at::Tensor counts64 = counts.to(torch::kInt64).contiguous();
-                const std::int64_t *data = counts64.data_ptr<std::int64_t>();
-                s.histogram.assign(data, data + counts64.numel());
+                s.histogram.push_back(static_cast<std::uint64_t>(std::llround(histogram[b])));
             }
         }
         return s;
-    }
-
-    // 1 次元ならそのまま、2 次元以上なら出力チャネル(0 番目の次元)ごとの L2 ノルム。0 次元・長すぎるものは nullopt
-    std::optional<ChannelVector> channelVector(const std::string &nodeId, const std::string &name, bool isBuffer, const at::Tensor &cpu)
-    {
-        if (cpu.dim() == 0 || cpu.numel() == 0)
-        {
-            return std::nullopt;
-        }
-        ChannelVector v;
-        v.nodeId = nodeId;
-        v.name = name;
-        v.isBuffer = isBuffer;
-        at::Tensor values;
-        if (cpu.dim() == 1)
-        {
-            v.reduction = ChannelReduction::Values;
-            values = cpu;
-        }
-        else
-        {
-            v.reduction = ChannelReduction::OutNorm;
-            values = cpu.reshape({cpu.size(0), -1}).to(torch::kFloat64).pow(2).sum(1).sqrt();
-        }
-        if (static_cast<std::size_t>(values.numel()) > kMaxChannelVectorLength)
-        {
-            return std::nullopt;
-        }
-        const at::Tensor contiguous = values.to(torch::kFloat32).contiguous();
-        const float *data = contiguous.data_ptr<float>();
-        v.values.assign(data, data + contiguous.numel());
-        return v;
     }
 } // namespace
 
@@ -331,14 +388,60 @@ ModelStatsReport ModelStatsCollector::endEpoch()
         }
     }
 
-    // ---- 重みを 1 回 CPU に写し、距離・統計量を CPU で計算する ----
-    const std::vector<at::Tensor> current = captureParameters(*_model);
-    std::vector<at::Tensor> buffers;
-    for (const at::Tensor &b : _model->buffers())
+    // ---- 重み・buffer の値を device の上で表にまとめ、CPU には表ごとに 1 回だけ読み出す ----
+    // (SegNet で約 3 千万個の重みを CPU に写して計算すると、エポックごとに数百 ms かかったため)
+    const std::vector<at::Tensor> params = _model->parameters();
+    const std::vector<at::Tensor> modelBuffers = _model->buffers();
+    std::vector<TensorItem> items;
+    std::vector<at::Tensor> rows, histograms, channelParts;
+    std::int64_t channelTotal = 0;
+    const auto addItem = [&](const std::string &nodeId, const std::string &name, bool isBuffer, const at::Tensor &tensor,
+                             const at::Tensor *initial, const at::Tensor *previous) {
+        TensorItem item;
+        item.nodeId = nodeId;
+        item.name = name;
+        item.isBuffer = isBuffer;
+        item.shape = tensor.sizes().vec();
+        item.numel = tensor.numel();
+        computeOnDevice(tensor, initial, previous, rows, histograms);
+        if (auto channel = channelValues(tensor))
+        {
+            item.reduction = channel->first;
+            item.channelOffset = channelTotal;
+            item.channelLength = channel->second.numel();
+            channelTotal += item.channelLength;
+            channelParts.push_back(channel->second);
+        }
+        items.push_back(std::move(item));
+    };
+
+    std::vector<std::int64_t> parameterRow(params.size(), -1); // パラメータ i の表の行
+    for (const NodeTensorLayout &node : _layout)
     {
-        buffers.push_back(b.detach().to(torch::kCPU));
+        for (std::size_t k = 0; k < node.parameterNames.size(); ++k)
+        {
+            const std::size_t i = node.parameterOffset + k;
+            parameterRow[i] = static_cast<std::int64_t>(items.size());
+            addItem(node.nodeId, node.parameterNames[k], false, params[i],
+                    _initial.has_value() ? &(*_initial)[i] : nullptr, &_previous[i]);
+        }
+        for (std::size_t k = 0; k < node.bufferNames.size(); ++k)
+        {
+            const at::Tensor &buffer = modelBuffers.at(node.bufferOffset + k);
+            if (!buffer.is_floating_point())
+            {
+                continue; // num_batches_tracked(整数のスカラー)は記録しない
+            }
+            addItem(node.nodeId, node.bufferNames[k], true, buffer, nullptr, nullptr);
+        }
     }
 
+    const at::Tensor table = rows.empty() ? at::Tensor() : torch::stack(rows).cpu().contiguous();
+    const at::Tensor histogramTable = histograms.empty() ? at::Tensor() : torch::stack(histograms).cpu().contiguous();
+    const at::Tensor channelTable = channelParts.empty() ? at::Tensor() : torch::cat(channelParts).to(torch::kFloat32).cpu().contiguous();
+    const auto rowOf = [&](std::int64_t r) { return table.data_ptr<double>() + r * kSlotCount; };
+
+    // ---- (A) ノードごとの値 ----
     for (const std::size_t n : _paramNodes)
     {
         const NodeTensorLayout &node = _layout[n];
@@ -350,19 +453,13 @@ ModelStatsReport ModelStatsCollector::endEpoch()
         double previousSq = 0.0, previousDiffSq = 0.0;
         for (std::size_t k = 0; k < node.parameterNames.size(); ++k)
         {
-            const std::size_t i = node.parameterOffset + k;
-            const at::Tensor &p = current[i];
-            weightSq += squaredNorm(p);
-            if (_initial.has_value())
-            {
-                const at::Tensor &p0 = (*_initial)[i];
-                initialSq += squaredNorm(p0);
-                initialDiffSq += squaredNorm(p - p0);
-                initialDot += (p.to(torch::kFloat64) * p0.to(torch::kFloat64)).sum().item<double>();
-            }
-            const at::Tensor &prev = _previous[i];
-            previousSq += squaredNorm(prev);
-            previousDiffSq += squaredNorm(p - prev);
+            const double *row = rowOf(parameterRow[node.parameterOffset + k]);
+            weightSq += row[kSumSq];
+            initialSq += row[kInitSq];
+            initialDiffSq += row[kInitDiffSq];
+            initialDot += row[kInitDot];
+            previousSq += row[kPrevSq];
+            previousDiffSq += row[kPrevDiffSq];
         }
         layer.weightNorm = std::sqrt(weightSq);
         if (_initial.has_value())
@@ -389,33 +486,26 @@ ModelStatsReport ModelStatsCollector::endEpoch()
     }
 
     // ---- (B) パラメータごとの要約・(C) チャネルごとのベクトル ----
-    for (const NodeTensorLayout &node : _layout)
+    for (std::size_t r = 0; r < items.size(); ++r)
     {
-        for (std::size_t k = 0; k < node.parameterNames.size(); ++k)
+        const TensorItem &item = items[r];
+        report.parameters.push_back(
+            summaryOf(item, rowOf(static_cast<std::int64_t>(r)), histogramTable.data_ptr<double>() + r * kParameterHistogramBins));
+        if (item.reduction.has_value())
         {
-            const at::Tensor &p = current[node.parameterOffset + k];
-            report.parameters.push_back(summarize(node.nodeId, node.parameterNames[k], false, p));
-            if (auto v = channelVector(node.nodeId, node.parameterNames[k], false, p))
-            {
-                report.channels.push_back(std::move(*v));
-            }
-        }
-        for (std::size_t k = 0; k < node.bufferNames.size(); ++k)
-        {
-            const at::Tensor &b = buffers.at(node.bufferOffset + k);
-            if (!b.is_floating_point())
-            {
-                continue; // num_batches_tracked(整数のスカラー)は記録しない
-            }
-            const at::Tensor bf = b.to(torch::kFloat32);
-            report.parameters.push_back(summarize(node.nodeId, node.bufferNames[k], true, bf));
-            if (auto v = channelVector(node.nodeId, node.bufferNames[k], true, bf))
-            {
-                report.channels.push_back(std::move(*v));
-            }
+            ChannelVector v;
+            v.nodeId = item.nodeId;
+            v.name = item.name;
+            v.isBuffer = item.isBuffer;
+            v.reduction = *item.reduction;
+            const float *data = channelTable.data_ptr<float>() + item.channelOffset;
+            v.values.assign(data, data + item.channelLength);
+            report.channels.push_back(std::move(v));
         }
     }
 
+    // 次のエポックの「前のエポックからの距離」の基準(CPU・fp32。GPU のメモリを使わない)
+    const std::vector<at::Tensor> current = captureParameters(*_model);
     _previous = current;
     resetEpoch();
     return report;

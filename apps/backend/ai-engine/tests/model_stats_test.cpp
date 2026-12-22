@@ -77,10 +77,10 @@ struct Fixture
     at::Tensor input = torch::randn({2, 3, 4, 4});
     at::Tensor target = torch::randint(0, 2, {2, 4, 4}, torch::TensorOptions().dtype(torch::kInt64));
 
-    Fixture()
+    explicit Fixture(const ComputeDevice &device = kCpu)
     {
         TorchLayerBuilder builder;
-        model = std::make_shared<TorchModel>(ValidatedModelGraph::create(makeGraph()), builder, kCpu, FloatPrecision::FP32);
+        model = std::make_shared<TorchModel>(ValidatedModelGraph::create(makeGraph()), builder, device, FloatPrecision::FP32);
         params = model->parameters();
         optimizer = std::make_shared<SGDOptimizer>(params, 0.1);
         model->setTrain();
@@ -129,17 +129,14 @@ std::vector<at::Tensor> diff(const std::vector<at::Tensor> &a, const std::vector
     }
     return out;
 }
-} // namespace
-
-int main()
+// 集計器の値が、同じテンソルから独立に計算した値と一致することを、指定の device で確かめる。
+// GPU では集計を GPU 上で行い(_foreach_norm など)、最後に CPU に写すので、CPU と別に確かめる
+void checkAgainstIndependentValues(const ComputeDevice &device, const std::string &prefix)
 {
-    torch::manual_seed(0);
-
-    // ---------- 値が独立に計算した値と一致する ----------
-    {
-        Fixture f;
+    const auto chk = [&](bool condition, const std::string &message) { check(condition, prefix + message); };
+        Fixture f(device);
         const std::vector<NodeTensorLayout> layout = f.model->nodeTensorLayout();
-        check(layout.size() == 3u, "layout: Conv・BN・Conv の 3 ノード");
+        chk(layout.size() == 3u, "layout: Conv・BN・Conv の 3 ノード");
 
         const std::vector<at::Tensor> initial = clones(f.params);
         ModelStatsCollector collector(f.model, ModelStatsCollector::captureParameters(*f.model));
@@ -165,12 +162,12 @@ int main()
         }
         const ModelStatsReport report = collector.endEpoch();
 
-        check(report.layers.size() == 3u, "(A) パラメータを持つ 3 ノードが記録される");
+        chk(report.layers.size() == 3u, "(A) パラメータを持つ 3 ノードが記録される");
         for (std::size_t n = 0; n < layout.size() && n < report.layers.size(); ++n)
         {
             const LayerEpochStats &layer = report.layers[n];
             const std::string label = "(A) ノード " + layer.nodeId + ": ";
-            check(layer.nodeId == layout[n].nodeId, label + "ノードの並びが layout と同じ");
+            chk(layer.nodeId == layout[n].nodeId, label + "ノードの並びが layout と同じ");
 
             double sum = 0.0, max = 0.0;
             for (double v : perBatch[n])
@@ -178,19 +175,19 @@ int main()
                 sum += v;
                 max = std::max(max, v);
             }
-            check(nearOpt(layer.gradNormMean, sum / 3.0), label + "grad_norm_mean がバッチごとの ‖∇θ_n‖₂ の平均");
-            check(nearOpt(layer.gradNormMax, max), label + "grad_norm_max がバッチごとの ‖∇θ_n‖₂ の最大");
-            check(near(layer.weightNorm, nodeNorm(f.params, layout[n])), label + "weight_norm が ‖θ_n‖₂");
-            check(nearOpt(layer.updateRatio, nodeNorm(diff(f.params, beforeLast), layout[n]) / nodeNorm(beforeLast, layout[n])),
+            chk(nearOpt(layer.gradNormMean, sum / 3.0), label + "grad_norm_mean がバッチごとの ‖∇θ_n‖₂ の平均");
+            chk(nearOpt(layer.gradNormMax, max), label + "grad_norm_max がバッチごとの ‖∇θ_n‖₂ の最大");
+            chk(near(layer.weightNorm, nodeNorm(f.params, layout[n])), label + "weight_norm が ‖θ_n‖₂");
+            chk(nearOpt(layer.updateRatio, nodeNorm(diff(f.params, beforeLast), layout[n]) / nodeNorm(beforeLast, layout[n])),
                   label + "update_ratio が最後のバッチの ‖Δθ_n‖ / ‖θ_n(更新前)‖");
             const double dInit = nodeNorm(diff(f.params, initial), layout[n]) / nodeNorm(initial, layout[n]);
-            check(nearOpt(layer.distanceFromInit, dInit), label + "distance_from_init が ‖θ_n − θ_n(0)‖ / ‖θ_n(0)‖");
-            check(nearOpt(layer.distanceFromPrevious, dInit), label + "最初のエポックは distance_from_previous = distance_from_init");
-            check(layer.cosineToInit.has_value() && *layer.cosineToInit <= 1.0 + 1e-9 && *layer.cosineToInit > 0.5,
+            chk(nearOpt(layer.distanceFromInit, dInit), label + "distance_from_init が ‖θ_n − θ_n(0)‖ / ‖θ_n(0)‖");
+            chk(nearOpt(layer.distanceFromPrevious, dInit), label + "最初のエポックは distance_from_previous = distance_from_init");
+            chk(layer.cosineToInit.has_value() && *layer.cosineToInit <= 1.0 + 1e-9 && *layer.cosineToInit > 0.5,
                   label + "cosine_to_init は 1 以下で、少し動いただけなので 1 に近い");
-            check(layer.nonfiniteBatches == 0u, label + "nonfinite_batches は 0");
+            chk(layer.nonfiniteBatches == 0u, label + "nonfinite_batches は 0");
         }
-        check(report.gradNormMean.has_value() && report.gradNormMax.has_value(), "(A) モデル全体の勾配ノルムがある");
+        chk(report.gradNormMean.has_value() && report.gradNormMax.has_value(), "(A) モデル全体の勾配ノルムがある");
 
         // (B) パラメータごとの要約
         const at::Tensor convWeight = f.params[layout[0].parameterOffset].detach();
@@ -209,25 +206,25 @@ int main()
             }
             hasTracked = hasTracked || p.name == "num_batches_tracked";
         }
-        check(convStats != nullptr, "(B) Conv の weight の要約がある");
+        chk(convStats != nullptr, "(B) Conv の weight の要約がある");
         if (convStats != nullptr)
         {
-            check(convStats->shape == std::vector<std::int64_t>{4, 3, 1, 1} && convStats->numel == 12u, "(B) 形と要素数");
-            check(near(convStats->l2Norm, convWeight.norm().item<double>()), "(B) l2_norm");
-            check(near(convStats->mean, convWeight.mean().item<double>()), "(B) mean");
-            check(near(convStats->min, convWeight.min().item<double>()) && near(convStats->max, convWeight.max().item<double>()),
+            chk(convStats->shape == std::vector<std::int64_t>{4, 3, 1, 1} && convStats->numel == 12u, "(B) 形と要素数");
+            chk(near(convStats->l2Norm, convWeight.norm().item<double>()), "(B) l2_norm");
+            chk(near(convStats->mean, convWeight.mean().item<double>()), "(B) mean");
+            chk(near(convStats->min, convWeight.min().item<double>()) && near(convStats->max, convWeight.max().item<double>()),
                   "(B) min / max");
             std::uint64_t total = 0;
             for (std::uint64_t c : convStats->histogram)
             {
                 total += c;
             }
-            check(convStats->histogram.size() == static_cast<std::size_t>(kParameterHistogramBins) && total == 12u,
+            chk(convStats->histogram.size() == static_cast<std::size_t>(kParameterHistogramBins) && total == 12u,
                   "(B) ヒストグラムは 32 区間で、合計が要素数");
-            check(!convStats->isBuffer, "(B) パラメータは is_buffer = false");
+            chk(!convStats->isBuffer, "(B) パラメータは is_buffer = false");
         }
-        check(runningVar != nullptr && runningVar->isBuffer, "(B) BN の running_var は buffer として記録される");
-        check(!hasTracked, "(B) num_batches_tracked(整数)は記録しない");
+        chk(runningVar != nullptr && runningVar->isBuffer, "(B) BN の running_var は buffer として記録される");
+        chk(!hasTracked, "(B) num_batches_tracked(整数)は記録しない");
 
         // (C) チャネルごとのベクトル
         const ChannelVector *convOut = nullptr;
@@ -243,7 +240,7 @@ int main()
                 gamma = &c;
             }
         }
-        check(convOut != nullptr && convOut->reduction == ChannelReduction::OutNorm && convOut->values.size() == 4u,
+        chk(convOut != nullptr && convOut->reduction == ChannelReduction::OutNorm && convOut->values.size() == 4u,
               "(C) Conv の weight は出力チャネルごとのノルム(長さ 4)");
         if (convOut != nullptr && convOut->values.size() == 4u)
         {
@@ -253,9 +250,9 @@ int main()
             {
                 same = same && near(convOut->values[i], expected[i].item<double>(), 1e-4);
             }
-            check(same, "(C) 出力チャネルごとのノルムが一致する");
+            chk(same, "(C) 出力チャネルごとのノルムが一致する");
         }
-        check(gamma != nullptr && gamma->reduction == ChannelReduction::Values && gamma->values.size() == 4u,
+        chk(gamma != nullptr && gamma->reduction == ChannelReduction::Values && gamma->values.size() == 4u,
               "(C) BN の γ は値そのもの(長さ 4)");
 
         // 2 エポック目: distance_from_previous は 1 エポック目の終わりからの距離になる
@@ -264,12 +261,28 @@ int main()
         f.step();
         collector.afterBatch();
         const ModelStatsReport second = collector.endEpoch();
-        check(second.layers.size() == 3u &&
+        chk(second.layers.size() == 3u &&
                   nearOpt(second.layers[0].distanceFromPrevious,
                           nodeNorm(diff(f.params, afterFirst), layout[0]) / nodeNorm(afterFirst, layout[0])),
               "2 エポック目の distance_from_previous は前のエポックの終わりからの距離");
-        check(second.layers.size() == 3u && !second.layers[0].updateRatio.has_value(),
+        chk(second.layers.size() == 3u && !second.layers[0].updateRatio.has_value(),
               "beforeLastBatch を呼ばなかったエポックの update_ratio は null");
+    }
+} // namespace
+
+int main()
+{
+    torch::manual_seed(0);
+
+    // ---------- 値が独立に計算した値と一致する(CPU、CUDA があれば GPU でも)----------
+    checkAgainstIndependentValues(kCpu, "");
+    if (torch::cuda::is_available())
+    {
+        checkAgainstIndependentValues(ComputeDevice{ComputeDeviceType::Cuda, 0}, "[cuda] ");
+    }
+    else
+    {
+        std::cout << "[SKIP] CUDA がないので、GPU での集計は確かめない" << std::endl;
     }
 
     // ---------- NaN の勾配・勾配のないノード ----------
