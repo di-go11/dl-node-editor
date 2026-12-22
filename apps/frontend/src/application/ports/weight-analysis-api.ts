@@ -8,8 +8,8 @@ import type {
 import type { ApiResult } from './api-result'
 
 /**
- * 重みの軌跡と損失の地形(契約の /models/{model_id}/weight-trajectory と /loss-landscape)。
- * docs/issues/2026-12-22/重みの軌跡と損失の地形.md
+ * 最適化軌跡と損失ランドスケープ(契約の /models/{model_id}/weight-trajectory と /loss-landscape)。
+ * docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md
  *
  * 学習の実行中・ほかの解析の実行中、スナップショットがないときは失敗(409)になり、
  * error.message にサーバーの理由が入る。

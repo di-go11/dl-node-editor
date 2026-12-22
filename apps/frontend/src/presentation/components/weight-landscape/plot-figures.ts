@@ -82,7 +82,7 @@ export function pcAxisTitle(index: number, ratios: readonly number[]): string {
 }
 
 /**
- * (B) 重みの軌跡の 3 次元の図。点の色はエポック、向きは次のスナップショットへの移動(コーン)。
+ * (B) 最適化軌跡の 3 次元の図。点の色はエポック、向きは次のスナップショットへの移動(コーン)。
  * 中心(座標の原点)のスナップショットには印を付ける
  */
 export function trajectoryFigure(
@@ -192,7 +192,7 @@ function directionTitle(landscape: LossLandscape, index: number): string {
 }
 
 /**
- * (A) 損失の地形の 2 次元の図: 等高線(loss の色)の上に、−∇L の矢印(下り坂の向き)と、
+ * (A) 損失ランドスケープの 2 次元の図: 等高線(loss の色)の上に、−∇L の矢印(下り坂の向き)と、
  * 面に射影した学習の軌跡を重ねる。矢印は annotation で描き、根元に見えない点を置いてツールチップを出す
  */
 export function landscapeContourFigure(
@@ -298,7 +298,7 @@ function clipToSurface(
 }
 
 /**
- * (A) 損失の地形の 3 次元の図: 曲面(高さ = loss)と、面に沿った下り坂の向きのコーン。
+ * (A) 損失ランドスケープの 3 次元の図: 曲面(高さ = loss)と、面に沿った下り坂の向きのコーン。
  * コーンの向きは (−∂L/∂x, −∂L/∂y, その向きに進んだときの高さの変化) で、曲面に接する。
  * showTangent なら中心での接平面(一次近似)を半透明で重ね、中心の点に印を付ける
  */

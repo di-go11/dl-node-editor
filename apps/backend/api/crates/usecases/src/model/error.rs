@@ -41,7 +41,7 @@ pub enum RemoveModelError {
     RecordRemoveFailed(String),
 }
 
-// 重みの解析(軌跡・損失の地形)のエラー
+// 重みの解析(軌跡・損失ランドスケープ)のエラー
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum WeightAnalysisError {
     // モデルの学習設定を読めない(NotFound は 404、それ以外は 500 か 409)

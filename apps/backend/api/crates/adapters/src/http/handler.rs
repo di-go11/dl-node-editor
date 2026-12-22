@@ -517,8 +517,8 @@ fn status_code_from_remove_model_error(error: RemoveModelError) -> StatusCode {
     }
 }
 
-// 重みの軌跡 (B) の GET。スナップショットを主成分分析で 3 次元に落とす
-// (docs/issues/2026-12-22/重みの軌跡と損失の地形.md)
+// 最適化軌跡 (B) の GET。スナップショットを主成分分析で 3 次元に落とす
+// (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)
 pub async fn get_weight_trajectory<C, A>(
     State(usecase): State<Arc<AnalyzeWeights<C, A>>>,
     Path(model_id): Path<String>,
@@ -541,7 +541,7 @@ where
     )))
 }
 
-// 損失の地形 (A) の POST。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる
+// 損失ランドスケープ (A) の POST。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる
 pub async fn compute_loss_landscape<C, A>(
     State(usecase): State<Arc<AnalyzeWeights<C, A>>>,
     Path(model_id): Path<String>,

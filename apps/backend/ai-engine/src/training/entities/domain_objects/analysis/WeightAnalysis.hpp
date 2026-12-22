@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// 重みの軌跡と損失の地形(docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。
+// 最適化軌跡と損失ランドスケープ(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
 // どちらも、学習中に保存した重みのスナップショットから計算する。
 
 // 解析の対象。nodeId が空ならモデル全体、あればそのノードのパラメータだけ
@@ -27,7 +27,7 @@ struct TrajectoryPoint
     double z = 0.0;
 };
 
-// (B) 重みの軌跡: スナップショットを主成分分析で 3 次元に落とした点の列
+// (B) 最適化軌跡: スナップショットを主成分分析で 3 次元に落とした点の列
 struct WeightTrajectory
 {
     unsigned int centerEpoch = 0;
@@ -49,7 +49,7 @@ struct LossLandscapeOptions
     double rangeScale = 1.25;    // 軌跡の広がりの何倍まで描くか
 };
 
-// (A) 損失の地形: 中心のまわりの 2 方向の格子での loss と、勾配をその面に射影したもの
+// (A) 損失ランドスケープ: 中心のまわりの 2 方向の格子での loss と、勾配をその面に射影したもの
 struct LossLandscape
 {
     unsigned int centerEpoch = 0;

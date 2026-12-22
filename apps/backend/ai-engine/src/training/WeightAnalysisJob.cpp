@@ -227,7 +227,7 @@ LossLandscape computeLossLandscape(const TrainingRuntimeConfig & /*runtime*/, co
     const SegmentationSpec *segmentationSpec = imageSpec ? std::get_if<SegmentationSpec>(&imageSpec->taskSpecs) : nullptr;
     if (segmentationSpec == nullptr)
     {
-        throw std::invalid_argument("損失の地形は、画像セグメンテーションの学習にだけ対応しています");
+        throw std::invalid_argument("損失ランドスケープは、画像セグメンテーションの学習にだけ対応しています");
     }
     training::infrastructure::torch_func::ensureComputeDeviceAvailable(command.device);
 

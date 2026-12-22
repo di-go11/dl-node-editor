@@ -159,7 +159,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             GrpcWeightFileRemover::new(channel.clone()),
             SqliteTrainingRepository::new(pool.clone()),
         )),
-        // 重みの軌跡と損失の地形。地形には DB の学習設定(データセット・loss)を一緒に送る
+        // 最適化軌跡と損失ランドスケープ。地形には DB の学習設定(データセット・loss)を一緒に送る
         analyze_weights: Arc::new(AnalyzeWeights::new(
             SqliteTrainingRepository::new(pool.clone()),
             GrpcWeightAnalyzer::new(channel.clone()),

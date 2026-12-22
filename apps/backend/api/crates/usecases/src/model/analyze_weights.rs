@@ -4,7 +4,7 @@ use super::{
 };
 use entities::model::{AnalysisTarget, LandscapeOptions, LossLandscape, ModelId, WeightTrajectory};
 
-// 重みの軌跡 (B) と損失の地形 (A) を求める(docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。
+// 最適化軌跡 (B) と損失ランドスケープ (A) を求める(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
 // 計算は学習エンジンが行う。地形には学習のデータセットと loss が要るので、DB の学習設定を一緒に送る
 pub struct AnalyzeWeights<C, A> {
     config_provider: C,

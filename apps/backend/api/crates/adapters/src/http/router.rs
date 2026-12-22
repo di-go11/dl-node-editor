@@ -75,7 +75,7 @@ where
     DRD: DatasetReader + DatasetFinder + Send + Sync + 'static,
     // モデルの削除で、重みファイルの削除を C++ に頼む(RemoveModel)。スナップショットの削除(RemoveSnapshots)も
     WR: WeightFileRemover + SnapshotFileRemover + Send + Sync + 'static,
-    // 重みの軌跡と損失の地形の計算を C++ に頼む(AnalyzeWeights)
+    // 最適化軌跡と損失ランドスケープの計算を C++ に頼む(AnalyzeWeights)
     WA: WeightAnalyzer + Send + Sync + 'static,
 {
     Router::new().nest(

@@ -4,7 +4,7 @@ package analysis.v1;
 import "training.proto";
 import "google/protobuf/wrappers.proto";
 
-// 重みの軌跡と損失の地形(docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。
+// 最適化軌跡と損失ランドスケープ(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
 // どちらも学習中に保存した重みのスナップショット(snapshots/<model_id>/eNNNNN.pt)から計算する。
 // 学習の実行中は FAILED_PRECONDITION で断る(GPU とメモリを取り合わないため)。
 // スナップショットがない・中心のエポックがない・ノードにパラメータがないときも FAILED_PRECONDITION。

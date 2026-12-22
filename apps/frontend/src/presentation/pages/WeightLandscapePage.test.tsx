@@ -146,20 +146,20 @@ function renderPage(
   return { getTrajectory, computeLossLandscape }
 }
 
-describe('重みの軌跡', () => {
+describe('最適化軌跡', () => {
   it('開くとモデル全体の軌跡を求め、寄与率を出す', async () => {
     const { getTrajectory } = renderPage()
-    const summary = await screen.findByRole('list', { name: '軌跡の要約' })
+    const summary = await screen.findByRole('list', { name: '最適化軌跡の要約' })
     expect(within(summary).getByText('90.0%')).toBeInTheDocument()
     expect(within(summary).getByText('1,000')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /重みの軌跡/ })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /最適化軌跡/ })).toBeInTheDocument()
     expect(getTrajectory).toHaveBeenCalledWith('model-1', { nodeId: null, centerEpoch: null })
   })
 
   it('ノードと中心を選ぶと、そのノードだけで求め直す', async () => {
     const user = userEvent.setup()
     const { getTrajectory } = renderPage()
-    await screen.findByRole('list', { name: '軌跡の要約' })
+    await screen.findByRole('list', { name: '最適化軌跡の要約' })
     await user.selectOptions(screen.getByRole('combobox', { name: '対象' }), 'conv_1')
     await user.selectOptions(screen.getByRole('combobox', { name: '中心のスナップショット' }), '4')
     expect(getTrajectory).toHaveBeenLastCalledWith('model-1', { nodeId: 'conv_1', centerEpoch: 4 })
@@ -168,14 +168,14 @@ describe('重みの軌跡', () => {
   })
 })
 
-describe('損失の地形', () => {
+describe('損失ランドスケープ', () => {
   it('押したときだけ計算し、要約を出す', async () => {
     const user = userEvent.setup()
     const { computeLossLandscape } = renderPage()
-    await screen.findByRole('list', { name: '軌跡の要約' })
+    await screen.findByRole('list', { name: '最適化軌跡の要約' })
     expect(computeLossLandscape).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: '地形を計算する' }))
-    const summary = await screen.findByRole('list', { name: '地形の要約' })
+    await user.click(screen.getByRole('button', { name: '損失ランドスケープを計算する' }))
+    const summary = await screen.findByRole('list', { name: '損失ランドスケープの要約' })
     // 端の 8 点(2,2,2,2,3,3,3,3)の中央値 3 ÷ 中心 1
     expect(within(summary).getByText('3.00 倍')).toBeInTheDocument()
     expect(computeLossLandscape).toHaveBeenCalledWith(
@@ -196,12 +196,12 @@ describe('損失の地形', () => {
   it('偶数の格子は送らずに理由を出す', async () => {
     const user = userEvent.setup()
     renderPage()
-    await screen.findByRole('list', { name: '軌跡の要約' })
+    await screen.findByRole('list', { name: '最適化軌跡の要約' })
     const grid = screen.getByRole('spinbutton', { name: '格子の点の数(一辺)' })
     await user.clear(grid)
     await user.type(grid, '14')
     expect(screen.getByText('格子の点の数は 3〜41 の奇数にしてください。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '地形を計算する' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '損失ランドスケープを計算する' })).toBeDisabled()
   })
 
   it('サーバーが断った理由を出す', async () => {
@@ -219,8 +219,8 @@ describe('損失の地形', () => {
           }),
       },
     })
-    await screen.findByRole('list', { name: '軌跡の要約' })
-    await user.click(screen.getByRole('button', { name: '地形を計算する' }))
+    await screen.findByRole('list', { name: '最適化軌跡の要約' })
+    await user.click(screen.getByRole('button', { name: '損失ランドスケープを計算する' }))
     expect(await screen.findByText(/別の解析を実行中です/)).toBeInTheDocument()
   })
 })
@@ -229,13 +229,15 @@ describe('解析できないとき', () => {
   it('学習中のモデルは解析しない', async () => {
     const { getTrajectory } = renderPage({ runStatus: 'running' })
     expect(await screen.findByText(/このモデルは学習中です/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '地形を計算する' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '損失ランドスケープを計算する' })).toBeDisabled()
     expect(getTrajectory).not.toHaveBeenCalled()
   })
 
   it('スナップショットがなければ、保存の仕方を案内する', async () => {
     renderPage({ snapshotEpochs: [] })
     expect(await screen.findByText(/重みのスナップショットがありません/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '地形を計算する' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '損失ランドスケープを計算する' }),
+    ).not.toBeInTheDocument()
   })
 })

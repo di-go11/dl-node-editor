@@ -8,7 +8,7 @@
 #include <atomic>
 #include <functional>
 
-// 重みの軌跡と損失の地形(analysis.proto)。計算そのものは関数で受け取る
+// 最適化軌跡と損失ランドスケープ(analysis.proto)。計算そのものは関数で受け取る
 // (ai_engine_grpc は torch をリンクしないため。合成は GrpcApp で行う)。
 class WeightAnalysisServiceImpl final : public analysis::v1::WeightAnalysisService::Service
 {

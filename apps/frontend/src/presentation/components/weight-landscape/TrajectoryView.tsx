@@ -8,7 +8,7 @@ import { PlotlyChart } from './PlotlyChart'
 import { readChartTheme, trajectoryFigure } from './plot-figures'
 import styles from './WeightLandscape.module.css'
 
-/** (B) 重みの軌跡: 寄与率、3 次元の図、点の表、CSV */
+/** (B) 最適化軌跡: 寄与率、3 次元の図、点の表、CSV */
 export function TrajectoryView({
   trajectory,
   fileBase,
@@ -23,7 +23,7 @@ export function TrajectoryView({
 
   return (
     <>
-      <ul className={styles.tiles} aria-label="軌跡の要約">
+      <ul className={styles.tiles} aria-label="最適化軌跡の要約">
         <li className={styles.tile}>
           <span className={styles.tileLabel}>パラメータの要素数</span>
           <span className={styles.tileValue}>{trajectory.parameterCount.toLocaleString()}</span>
@@ -45,7 +45,7 @@ export function TrajectoryView({
         <PlotlyChart
           data={figure.data}
           layout={figure.layout}
-          label="重みの軌跡(主成分 1〜3 の 3 次元)"
+          label="最適化軌跡(主成分 1〜3 の 3 次元)"
         />
       )}
       <div className={styles.actions}>
@@ -55,7 +55,7 @@ export function TrajectoryView({
             downloadText(`${fileBase}_trajectory.csv`, 'text/csv', trajectoryToCsv(trajectory))
           }
         >
-          軌跡を CSV で保存
+          最適化軌跡を CSV で保存
         </button>
       </div>
       <details>

@@ -101,7 +101,7 @@ pub trait ModelRecordRemover {
 }
 
 // 重みのスナップショットからの解析を学習エンジン(C++)に頼む
-// (docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。スナップショットの置き場の規則は C++ だけが持つ
+// (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。スナップショットの置き場の規則は C++ だけが持つ
 pub trait WeightAnalyzer {
     fn trajectory(
         &self,

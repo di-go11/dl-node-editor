@@ -1,4 +1,4 @@
-// 重みの軌跡と損失の地形(docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。
+// 最適化軌跡と損失ランドスケープ(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
 // どちらも学習中に保存した重みのスナップショットから、学習エンジン(C++)が計算する
 
 // 解析の対象。node_id が None ならモデル全体
@@ -18,7 +18,7 @@ pub struct TrajectoryPoint {
     pub z: f64,
 }
 
-// (B) 重みの軌跡
+// (B) 最適化軌跡
 #[derive(Debug, Clone, PartialEq)]
 pub struct WeightTrajectory {
     pub center_epoch: u32,
@@ -90,7 +90,7 @@ impl LandscapeOptions {
     }
 }
 
-// (A) 損失の地形。losses・grad_x・grad_y は行 = ys、列 = xs(losses[iy * xs.len() + ix])
+// (A) 損失ランドスケープ。losses・grad_x・grad_y は行 = ys、列 = xs(losses[iy * xs.len() + ix])
 #[derive(Debug, Clone, PartialEq)]
 pub struct LossLandscape {
     pub center_epoch: u32,

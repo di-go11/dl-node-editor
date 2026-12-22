@@ -59,7 +59,7 @@ void runGrpcServer()
     CapabilitiesServiceImpl capabilitiesService(provider);
 
     const TrainingRuntimeConfig trainingRuntimeConfig = loadServerEnv();
-    // 重みの解析(軌跡・損失の地形)の実行中は true。その間は学習を始めない(GPU とメモリを取り合わないため)
+    // 重みの解析(軌跡・損失ランドスケープ)の実行中は true。その間は学習を始めない(GPU とメモリを取り合わないため)
     std::atomic<bool> analysisBusy{false};
     TrainingJobManager jobManager(
         [trainingRuntimeConfig](const StartTrainingCommand &command, const std::shared_ptr<ITrainingProgressObserver> &progressObserver, const TrainingStopToken *stopToken)

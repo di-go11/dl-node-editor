@@ -24,7 +24,7 @@ import landscapeStyles from '../components/weight-landscape/WeightLandscape.modu
 import styles from './TrainedModelPage.module.css'
 
 /**
- * 重みの軌跡と損失の地形(/models/:modelId/landscape。docs/issues/2026-12-22/重みの軌跡と損失の地形.md)。
+ * 最適化軌跡と損失ランドスケープ(/models/:modelId/landscape。docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
  *   (B) 軌跡: 保存したスナップショットを主成分分析で 3 次元に落とし、重みがどう動いてきたかを見る
  *   (A) 地形: 中心のスナップショットのまわりの loss と、下り坂の向き(−∇L)を見る
  * どちらもモデル全体か、ノード 1 つのパラメータだけを対象にできる。ノードごとに地形を比べると、
@@ -126,7 +126,10 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
         key: targetKey,
         state: result.ok
           ? { status: 'ready', value: result.value }
-          : { status: 'error', message: `軌跡を求められませんでした: ${result.error.message}` },
+          : {
+              status: 'error',
+              message: `最適化軌跡を求められませんでした: ${result.error.message}`,
+            },
       })
     })
     return () => {
@@ -151,7 +154,10 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
       key,
       state: result.ok
         ? { status: 'ready', value: result.value }
-        : { status: 'error', message: `地形を求められませんでした: ${result.error.message}` },
+        : {
+            status: 'error',
+            message: `損失ランドスケープを求められませんでした: ${result.error.message}`,
+          },
     })
   }
 
@@ -168,7 +174,7 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
           ← 学習の記録
         </Link>
         <h1 className={styles.title}>
-          重みの軌跡と損失の地形{ready === null ? '' : `: ${ready.modelName}`}
+          最適化軌跡と損失ランドスケープ{ready === null ? '' : `: ${ready.modelName}`}
         </h1>
       </header>
       <main className={styles.main}>
@@ -220,14 +226,15 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
               </label>
             </div>
 
-            <section className={landscapeStyles.section} aria-label="重みの軌跡">
-              <h2>重みの軌跡</h2>
+            <section className={landscapeStyles.section} aria-label="最適化軌跡">
+              <h2>最適化軌跡(パラメータ空間の主成分への射影)</h2>
               <p className={landscapeStyles.lead}>
-                保存したスナップショットの重みを、中心のスナップショットからのずれの主成分(PC1〜PC3)で
-                3 次元に落としたものです。
+                保存したスナップショットの重みを、中心のスナップショットからの差分の主成分(PC1〜PC3)に射影したものです。
                 点はエポック、コーンは次のスナップショットへ動いた向きです。ノードを選ぶと、そのノードのパラメータだけで求めます。
               </p>
-              {trajectory.status === 'loading' ? <p role="status">軌跡を求めています…</p> : null}
+              {trajectory.status === 'loading' ? (
+                <p role="status">最適化軌跡を求めています…</p>
+              ) : null}
               {trajectory.status === 'error' ? (
                 <p role="alert" className={landscapeStyles.error}>
                   {trajectory.message}
@@ -238,8 +245,8 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
               ) : null}
             </section>
 
-            <section className={landscapeStyles.section} aria-label="損失の地形">
-              <h2>損失の地形</h2>
+            <section className={landscapeStyles.section} aria-label="損失ランドスケープ">
+              <h2>損失ランドスケープ</h2>
               <p className={landscapeStyles.lead}>
                 中心のスナップショットの重みを PC1・PC2 の向きに動かしたときの、検証データの loss
                 です。 矢印は −∇L(loss
@@ -288,7 +295,7 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
                   disabled={!canAnalyze || optionsError !== null || landscape.status === 'loading'}
                   onClick={() => void computeLandscape()}
                 >
-                  地形を計算する
+                  損失ランドスケープを計算する
                 </button>
               </div>
               {optionsError === null ? (
@@ -301,7 +308,9 @@ function WeightLandscapeContent({ modelId }: { readonly modelId: string }) {
                   {optionsError}
                 </p>
               )}
-              {landscape.status === 'loading' ? <p role="status">地形を計算しています…</p> : null}
+              {landscape.status === 'loading' ? (
+                <p role="status">損失ランドスケープを計算しています…</p>
+              ) : null}
               {landscape.status === 'error' ? (
                 <p role="alert" className={landscapeStyles.error}>
                   {landscape.message}

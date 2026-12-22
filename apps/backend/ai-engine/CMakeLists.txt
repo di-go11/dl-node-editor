@@ -541,7 +541,7 @@ set_property(TARGET snapshot_test PROPERTY CXX_STANDARD 17)
 target_compile_definitions(snapshot_test PRIVATE
 	SNAPSHOT_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/snapshot_test_tmp")
 
-# 重みの軌跡と損失の地形(主成分分析・地形の評価・スナップショットからの軌跡)
+# 最適化軌跡と損失ランドスケープ(主成分分析・地形の評価・スナップショットからの軌跡)
 add_executable(weight_analysis_test tests/weight_analysis_test.cpp)
 target_include_directories(weight_analysis_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src

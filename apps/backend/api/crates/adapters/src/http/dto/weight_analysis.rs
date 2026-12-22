@@ -1,4 +1,4 @@
-// 重みの軌跡と損失の地形の HTTP の形(docs/issues/2026-12-22/重みの軌跡と損失の地形.md)
+// 最適化軌跡と損失ランドスケープの HTTP の形(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)
 use entities::model::{
     AnalysisTarget, LandscapeDirectionKind, LandscapeOptions, LandscapeOptionsError, LossLandscape,
     TrajectoryPoint, WeightTrajectory,

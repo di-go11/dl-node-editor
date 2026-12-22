@@ -389,7 +389,7 @@ function mockNodeFactor(nodeId: string | null): number {
 }
 
 /**
- * 重みの軌跡のモック。中心(最後のスナップショット)へ向かって、らせんを描きながら近づく。
+ * 最適化軌跡のモック。中心(最後のスナップショット)へ向かって、らせんを描きながら近づく。
  * ノードごとに広がりを変える(深いノードほど大きく動いたように見せる)
  */
 function mockTrajectoryPoints(
@@ -416,7 +416,7 @@ function mockTrajectoryPoints(
 }
 
 /**
- * 損失の地形のモック。中心の近くに谷があり、方向 1 にゆるく、方向 2 に急な斜面(ノードごとに急さが違う。
+ * 損失ランドスケープのモック。中心の近くに谷があり、方向 1 にゆるく、方向 2 に急な斜面(ノードごとに急さが違う。
  * 平らなノードは「動かしても loss が変わらない」ように見える)
  */
 function mockLandscape(
@@ -872,7 +872,7 @@ export function createHandlers(options: MockOptions = {}) {
       return new HttpResponse(null, { status: 204 })
     }),
 
-    // 重みの軌跡と損失の地形。スナップショットのエポックを使う(本物と同じく、なければ 409)
+    // 最適化軌跡と損失ランドスケープ。スナップショットのエポックを使う(本物と同じく、なければ 409)
     http.get<{ modelId: string }>(
       `${base}/models/:modelId/weight-trajectory`,
       ({ params, request }) => {

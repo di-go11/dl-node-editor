@@ -14,7 +14,7 @@ function formatLoss(value: number): string {
   return Number.isFinite(value) ? value.toPrecision(4) : '—'
 }
 
-/** (A) 損失の地形: 要約、等高線と矢印 / 3 次元の曲面、CSV */
+/** (A) 損失ランドスケープ: 要約、等高線と矢印 / 3 次元の曲面、CSV */
 export function LandscapeView({
   landscape,
   fileBase,
@@ -41,7 +41,7 @@ export function LandscapeView({
         </p>
       ) : null}
       {summary === null ? null : (
-        <ul className={styles.tiles} aria-label="地形の要約">
+        <ul className={styles.tiles} aria-label="損失ランドスケープの要約">
           <li className={styles.tile}>
             <span className={styles.tileLabel}>中心の loss(epoch {landscape.centerEpoch})</span>
             <span className={styles.tileValue}>{formatLoss(summary.centerLoss)}</span>
@@ -99,7 +99,7 @@ export function LandscapeView({
             downloadText(`${fileBase}_loss_landscape.csv`, 'text/csv', landscapeToCsv(landscape))
           }
         >
-          地形を CSV で保存
+          損失ランドスケープを CSV で保存
         </button>
       </div>
       {view === 'surface' && showTangent ? (
@@ -112,7 +112,11 @@ export function LandscapeView({
       <PlotlyChart
         data={figure.data}
         layout={figure.layout}
-        label={view === 'contour' ? '損失の地形(等高線と下り坂の向き)' : '損失の地形(3 次元の曲面)'}
+        label={
+          view === 'contour'
+            ? '損失ランドスケープ(等高線と負の勾配)'
+            : '損失ランドスケープ(3 次元の曲面)'
+        }
         height={540}
       />
     </>

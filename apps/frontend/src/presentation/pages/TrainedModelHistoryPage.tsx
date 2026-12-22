@@ -230,7 +230,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
         <h1 className={styles.title}>学習の記録: {history.modelName}</h1>
         <span className={styles.spacer} />
         <Link to={`/models/${history.modelId}/landscape`} className={styles.back}>
-          重みの軌跡と損失の地形 →
+          最適化軌跡と損失ランドスケープ →
         </Link>
       </header>
 

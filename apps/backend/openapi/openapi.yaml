@@ -465,10 +465,10 @@ paths:
     get:
       tags: [models]
       operationId: getWeightTrajectory
-      summary: 重みの軌跡を求める
+      summary: 最適化軌跡を求める
       description: |
         保存した重みのスナップショットを主成分分析で 3 次元に落とし、エポックごとの点を返す
-        (docs/issues/2026-12-22/重みの軌跡と損失の地形.md の (B))。
+        (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (B))。
         座標は中心のスナップショットからのずれを主成分の方向に射影したもの。node_id を指定すると、そのノードのパラメータだけで求める。
         学習の実行中は 409(engine_busy)。
       parameters:
@@ -509,10 +509,10 @@ paths:
     post:
       tags: [models]
       operationId: computeLossLandscape
-      summary: 損失の地形を求める
+      summary: 損失ランドスケープを求める
       description: |
         中心のスナップショットのまわりの 2 方向の格子で、検証データの loss と、勾配をその面に射影した値を求める
-        (docs/issues/2026-12-22/重みの軌跡と損失の地形.md の (A))。
+        (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (A))。
         方向は軌跡の主成分 1・2。スナップショットが 3 つ未満などで 2 つそろわなければ、フィルタごとに大きさをそろえた乱数の方向にする。
         node_id を指定すると、そのノードのパラメータだけを動かす(ほかは中心の値のまま)。
         データセット・loss・device・batch は、モデルの最新の学習設定を使う。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる。

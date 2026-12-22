@@ -61,7 +61,7 @@ where
     pub get_model_stats: Arc<GetModelStats<MSummary>>,
     // スナップショットの削除。ファイルの削除は WR(gRPC で C++ に頼む)、行の削除は MSummary
     pub remove_snapshots: Arc<RemoveSnapshots<MSummary, WR, MSummary>>,
-    // 重みの軌跡と損失の地形。学習設定の読み出しは MConfig、計算は WA(gRPC で C++ に頼む)
+    // 最適化軌跡と損失ランドスケープ。学習設定の読み出しは MConfig、計算は WA(gRPC で C++ に頼む)
     pub analyze_weights: Arc<AnalyzeWeights<MConfig, WA>>,
 }
 

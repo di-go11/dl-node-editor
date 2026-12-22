@@ -12,7 +12,7 @@ import { createHttpTrainingApi } from './http-training-api'
 import { createHttpWeightAnalysisApi } from './http-weight-analysis-api'
 
 /**
- * 重みの軌跡と損失の地形の HTTP 実装を、MSW のモック API に対して動かして確かめる。
+ * 最適化軌跡と損失ランドスケープの HTTP 実装を、MSW のモック API に対して動かして確かめる。
  * モックはスナップショットのエポック(固定のエポック 0・1・2・4・5)で軌跡を作る。
  */
 
