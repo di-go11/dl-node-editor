@@ -380,6 +380,70 @@ function mockSnapshots(
     })
 }
 
+/** ノード ID から決まる 0〜1 の値(モックの地形の形をノードごとに変える) */
+function mockNodeFactor(nodeId: string | null): number {
+  if (nodeId === null) return 1
+  let hash = 0
+  for (const ch of nodeId) hash = (hash * 31 + ch.charCodeAt(0)) % 1000
+  return hash / 1000
+}
+
+/**
+ * 重みの軌跡のモック。中心(最後のスナップショット)へ向かって、らせんを描きながら近づく。
+ * ノードごとに広がりを変える(深いノードほど大きく動いたように見せる)
+ */
+function mockTrajectoryPoints(
+  epochs: readonly number[],
+  centerEpoch: number,
+  nodeId: string | null,
+): Schemas['TrajectoryPoint'][] {
+  const scale = nodeId === null ? 8 : 1 + 4 * mockNodeFactor(nodeId)
+  const last = Math.max(1, ...epochs)
+  const at = (epoch: number) => {
+    const remaining = 1 - epoch / last
+    const angle = 3 * remaining
+    return {
+      x: -scale * remaining ** 1.5 * Math.cos(angle),
+      y: scale * 0.4 * remaining * Math.sin(angle),
+      z: scale * 0.15 * remaining * Math.sin(2 * angle),
+    }
+  }
+  const center = at(centerEpoch)
+  return epochs.map((epoch) => {
+    const p = at(epoch)
+    return { epoch, x: p.x - center.x, y: p.y - center.y, z: p.z - center.z }
+  })
+}
+
+/**
+ * 損失の地形のモック。中心の近くに谷があり、方向 1 にゆるく、方向 2 に急な斜面(ノードごとに急さが違う。
+ * 平らなノードは「動かしても loss が変わらない」ように見える)
+ */
+function mockLandscape(
+  trajectory: readonly Schemas['TrajectoryPoint'][],
+  nodeId: string | null,
+  gridSize: number,
+  rangeScale: number,
+): Pick<Schemas['LossLandscapeResponse'], 'xs' | 'ys' | 'losses' | 'grad_x' | 'grad_y'> {
+  const halfX = rangeScale * Math.max(1e-3, ...trajectory.map((p) => Math.abs(p.x)))
+  const halfY = rangeScale * Math.max(1e-3, ...trajectory.map((p) => Math.abs(p.y)))
+  const axis = (half: number) =>
+    Array.from({ length: gridSize }, (_, i) => -half + (2 * half * i) / (gridSize - 1))
+  const xs = axis(halfX)
+  const ys = axis(halfY)
+  const sharpness = nodeId === null ? 1 : 0.02 + 2 * mockNodeFactor(nodeId) ** 2
+  const ax = (0.3 * sharpness) / halfX ** 2
+  const ay = (2 * sharpness) / halfY ** 2
+  const loss = (x: number, y: number) => 0.2 + ax * (x - 0.1 * halfX) ** 2 + ay * y ** 2
+  return {
+    xs,
+    ys,
+    losses: ys.map((y) => xs.map((x) => loss(x, y))),
+    grad_x: ys.map(() => xs.map((x) => -2 * ax * (x - 0.1 * halfX))),
+    grad_y: ys.map((y) => xs.map(() => -2 * ay * y)),
+  }
+}
+
 /** モックで始めた学習の run。必ず最後まで進んだものとみなす */
 function completedRunFromNow(): Schemas['LastRunSummary'] {
   return { status: 'completed', started_at: new Date().toISOString(), finished_at: null }
@@ -492,6 +556,58 @@ export function createHandlers(options: MockOptions = {}) {
   let modelCount = 0
   // スナップショットを消したモデル(消した後は空の一覧を返す)
   const removedSnapshots = new Set<string>()
+
+  /** 解析の対象を、スナップショットとノードの一覧から決める。決められなければ 409 の本文 */
+  const analysisTargetOf = (
+    model: MockModel,
+    modelId: string,
+    nodeIdParam: string | null,
+    centerEpochParam: string | null,
+  ):
+    | {
+        epochs: number[]
+        centerEpoch: number
+        nodeId: string | null
+        parameterCount: number
+      }
+    | { error: Schemas['WeightAnalysisError'] } => {
+    const epochs = removedSnapshots.has(modelId)
+      ? []
+      : mockSnapshots(model.config, model.completedEpochs).map((s) => s.epoch)
+    if (epochs.length === 0) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: 'このモデルには重みのスナップショットがありません',
+        },
+      }
+    }
+    const centerEpoch = centerEpochParam === null ? (epochs.at(-1) ?? 0) : Number(centerEpochParam)
+    if (!epochs.includes(centerEpoch)) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: `エポック ${centerEpoch} のスナップショットはありません`,
+        },
+      }
+    }
+    const nodes = mockParameterNodes(model.config)
+    const nodeId = nodeIdParam === null || nodeIdParam === '' ? null : nodeIdParam
+    const node = nodeId === null ? undefined : nodes.find((n) => n.id === nodeId)
+    if (nodeId !== null && node === undefined) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: `ノード ${nodeId} は学習するパラメータを持っていません`,
+        },
+      }
+    }
+    const parameterCount =
+      node === undefined
+        ? nodes.reduce((sum, n) => sum + n.channels * 9 * n.channels, 0)
+        : node.channels * 9 * node.channels
+    return { epochs, centerEpoch, nodeId, parameterCount }
+  }
 
   /** 学習ジョブを 1 つ作る(新規学習と再開で共通) */
   const createJob = (failing: boolean, config: RustStartTrainingRequest): string => {
@@ -755,6 +871,78 @@ export function createHandlers(options: MockOptions = {}) {
       removedSnapshots.add(params.modelId)
       return new HttpResponse(null, { status: 204 })
     }),
+
+    // 重みの軌跡と損失の地形。スナップショットのエポックを使う(本物と同じく、なければ 409)
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/weight-trajectory`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const url = new URL(request.url)
+        const target = analysisTargetOf(
+          model,
+          params.modelId,
+          url.searchParams.get('node_id'),
+          url.searchParams.get('center_epoch'),
+        )
+        if ('error' in target) return HttpResponse.json(target.error, { status: 409 })
+        const points = mockTrajectoryPoints(target.epochs, target.centerEpoch, target.nodeId)
+        const response: Schemas['WeightTrajectoryResponse'] = {
+          model_id: params.modelId,
+          node_id: target.nodeId,
+          center_epoch: target.centerEpoch,
+          parameter_count: target.parameterCount,
+          points,
+          explained_variance_ratio: target.epochs.length >= 4 ? [0.82, 0.12, 0.04] : [0.9, 0.1],
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.post<{ modelId: string }>(
+      `${base}/models/:modelId/loss-landscape`,
+      async ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const body = (await request.json()) as Schemas['LossLandscapeRequest']
+        const gridSize = body.grid_size ?? 15
+        const rangeScale = body.range_scale ?? 1.25
+        if (gridSize < 3 || gridSize > 41 || gridSize % 2 === 0) {
+          return HttpResponse.json(
+            { error: 'invalid_request', message: 'grid_size must be an odd number from 3 to 41' },
+            { status: 400 },
+          )
+        }
+        const target = analysisTargetOf(
+          model,
+          params.modelId,
+          body.node_id ?? null,
+          body.center_epoch === null || body.center_epoch === undefined
+            ? null
+            : String(body.center_epoch),
+        )
+        if ('error' in target) return HttpResponse.json(target.error, { status: 409 })
+        const random = target.epochs.length < 3
+        const trajectory = mockTrajectoryPoints(target.epochs, target.centerEpoch, target.nodeId)
+        const planar = trajectory.map((p) => ({ ...p, z: 0 }))
+        const response: Schemas['LossLandscapeResponse'] = {
+          model_id: params.modelId,
+          node_id: target.nodeId,
+          center_epoch: target.centerEpoch,
+          parameter_count: target.parameterCount,
+          direction_kind: random ? 'random' : 'pca',
+          ...mockLandscape(
+            random ? [{ epoch: 0, x: 0.5, y: 0.5, z: 0 }] : planar,
+            target.nodeId,
+            gridSize,
+            rangeScale,
+          ),
+          trajectory: random ? [] : planar,
+          explained_variance_ratio: random ? [] : [0.82, 0.12],
+        }
+        return HttpResponse.json(response)
+      },
+    ),
 
     http.post<{ modelId: string }>(
       `${base}/models/:modelId/resume`,
