@@ -7,6 +7,7 @@
 #include "training/entities/domain_objects/FloatPrecision.hpp"
 #include "training/entities/domain_objects/data_specs/DataSpec.hpp"
 #include "training/entities/domain_objects/optimizer/LearningRateSchedulerConfig.hpp"
+#include "training/entities/domain_objects/snapshot/SnapshotConfig.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -41,4 +42,7 @@ struct StartTrainingCommand
 
     // lrScheduler: 学習率スケジューラ。
     LearningRateSchedulerConfig lrScheduler;
+
+    // snapshot: 重みのスナップショットをいつ・どの精度で保存するか。既定は固定のエポック(0・2 の累乗・最終)を fp32 で。
+    SnapshotConfig snapshot;
 };

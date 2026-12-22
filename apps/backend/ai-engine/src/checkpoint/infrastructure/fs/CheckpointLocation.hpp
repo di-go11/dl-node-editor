@@ -14,3 +14,9 @@ std::string checkpointFilePath(const std::string &outputDir, const std::string &
 
 // modelId の checkpoint ファイルのうち、実際にあるものだけのパスを返す(Best, Last の順)。
 std::vector<std::string> listCheckpointFiles(const std::string &outputDir, const std::string &modelId);
+
+// 重みのスナップショットの置き場: <outputDir>/snapshots/<modelId>/
+std::string snapshotDirPath(const std::string &outputDir, const std::string &modelId);
+
+// <outputDir>/snapshots/<modelId>/e<epoch を 5 桁>.pt(epoch は終了したエポック数。初期の重みは 0)
+std::string snapshotFilePath(const std::string &outputDir, const std::string &modelId, unsigned int epoch);

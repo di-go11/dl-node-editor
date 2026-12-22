@@ -15,3 +15,9 @@ RemoveResult CheckpointComposition::removeCheckpoint(const std::string &checkpoi
     RemoveCheckpointUsecase removeCheckpointUsecase(removeCheckpointRemover);
     return removeCheckpointUsecase.execute(checkpointFilePath);
 }
+
+RemoveResult CheckpointComposition::removeSnapshots(const std::string &snapshotDirPath)
+{
+    RemoveCheckpointUsecase removeCheckpointUsecase(removeCheckpointRemover);
+    return removeCheckpointUsecase.removeDirectory(snapshotDirPath);
+}

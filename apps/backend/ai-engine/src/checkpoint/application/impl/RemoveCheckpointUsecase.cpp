@@ -9,3 +9,8 @@ RemoveResult RemoveCheckpointUsecase::execute(const std::string &checkpointFileP
 {
     return _checkpointFileRemover->removeCheckpointFiles(checkpointFilePath);
 }
+
+RemoveResult RemoveCheckpointUsecase::removeDirectory(const std::string &directoryPath)
+{
+    return _checkpointFileRemover->removeDirectory(directoryPath);
+}

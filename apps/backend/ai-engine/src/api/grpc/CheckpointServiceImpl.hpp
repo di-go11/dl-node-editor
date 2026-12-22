@@ -11,6 +11,7 @@ public:
     explicit CheckpointServiceImpl(std::string checkpointOutputDir);
 
     grpc::Status RemoveCheckpoint(grpc::ServerContext *context, const checkpoint::v1::RemoveCheckpointRequest *request, checkpoint::v1::RemoveCheckpointResponse *response) override;
+    grpc::Status RemoveSnapshots(grpc::ServerContext *context, const checkpoint::v1::RemoveSnapshotsRequest *request, checkpoint::v1::RemoveCheckpointResponse *response) override;
 
 private:
     std::string _checkpointOutputDir;

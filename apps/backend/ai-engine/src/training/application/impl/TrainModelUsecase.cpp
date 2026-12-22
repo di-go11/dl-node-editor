@@ -7,6 +7,8 @@
 #include "training/application/impl/TrainingDatasets.hpp"
 #include "training/application/impl/BestMetricTracker.hpp"
 #include "training/application/impl/TrainingStopToken.hpp"
+#include "training/application/impl/SnapshotSchedule.hpp"
+#include "training/application/interfaces/ISnapshotStore.hpp"
 #include "../interfaces/IModelTrainer.hpp"
 #include "training/application/interfaces/IModelEvaluator.hpp"
 #include "training/application/interfaces/ICheckpointStore.hpp"
@@ -17,6 +19,7 @@
 #include <exception>
 #include <iostream>
 #include <optional>
+#include <vector>
 
 namespace
 {
@@ -25,6 +28,36 @@ namespace
         return static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count());
     }
+
+    // スナップショットを書き、書けたら記録を pending に足す。失敗しても学習は続ける(checkpoint の保存の失敗と同じ扱い)。
+    // 書けたら true
+    bool saveSnapshot(ISnapshotStore &store, unsigned int epoch, const SnapshotReasons &reasons,
+                      SnapshotPrecision precision, std::vector<SnapshotRecord> &pending)
+    {
+        try
+        {
+            const std::optional<uint64_t> bytes = store.save(epoch, precision);
+            if (!bytes.has_value())
+            {
+                return false; // ディスクの空きが足りない(警告は store が出す)
+            }
+            SnapshotRecord record;
+            record.epoch = epoch;
+            record.isInit = reasons.isInit;
+            record.isFixed = reasons.isFixed;
+            record.isBest = reasons.isBest;
+            record.precision = precision;
+            record.bytes = *bytes;
+            pending.push_back(record);
+            std::cout << "  -> snapshot saved (epoch " << epoch << ", " << *bytes / (1024 * 1024) << " MiB)" << std::endl;
+            return true;
+        }
+        catch (const std::exception &e)
+        {
+            std::cerr << "  -> snapshot save failed (epoch " << epoch << "): " << e.what() << std::endl;
+            return false;
+        }
+    }
 }
 
 TrainModelUsecase::TrainModelUsecase(const std::shared_ptr<TrainParam> &param,
@@ -32,13 +65,17 @@ TrainModelUsecase::TrainModelUsecase(const std::shared_ptr<TrainParam> &param,
                                      const std::shared_ptr<IModelTrainer> &trainer,
                                      const std::shared_ptr<IModelEvaluator> &evaluator,
                                      const std::shared_ptr<ICheckpointStore> &checkpointStore,
-                                     const std::shared_ptr<ITrainingProgressObserver> &progressObserver)
+                                     const std::shared_ptr<ITrainingProgressObserver> &progressObserver,
+                                     const std::shared_ptr<ISnapshotStore> &snapshotStore,
+                                     const SnapshotConfig &snapshotConfig)
     : _param(param),
       _saveLastEvery(saveLastEvery),
       _trainer(trainer),
       _evaluator(evaluator),
       _checkpointStore(checkpointStore),
-      _progressObserver(progressObserver) {}
+      _progressObserver(progressObserver),
+      _snapshotStore(snapshotStore),
+      _snapshotConfig(snapshotConfig) {}
 
 TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
                                           const TrainingResumeState &resume,
@@ -81,6 +118,20 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
         std::cout << std::endl;
     }
 
+    // 重みのスナップショット。新規の学習なら、学習を始める前に初期の重み(エポック 0)を保存する。
+    // 初期の重みは、層ごとの統計の distance_from_init を再開のときに計算し直す基準なので、精度の指定によらず fp32 で書く。
+    // 保存した記録は、最初のエポックの報告に載せて送る。
+    std::optional<SnapshotSchedule> snapshotSchedule;
+    std::vector<SnapshotRecord> pendingSnapshots;
+    if (_snapshotStore && _snapshotConfig.policy != SnapshotPolicy::None)
+    {
+        snapshotSchedule.emplace(_snapshotConfig, totalEpochs);
+        if (resume.startEpoch == 0)
+        {
+            saveSnapshot(*_snapshotStore, 0u, snapshotSchedule->atStart(), SnapshotPrecision::FP32, pendingSnapshots);
+        }
+    }
+
     // 累計時間は今回の学習の開始から数える(checkpoint は経過時間を保存していないため、再開前の分は含まない)。
     const auto trainingStart = std::chrono::steady_clock::now();
 
@@ -99,17 +150,9 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
                               : BestMetricTracker(monitored.mode);
         }
 
-        EpochReport report;
-        report.epoch = epoch;
-        report.trainLoss = trainMetrics.loss;
-        report.validation = valMetrics;
-        report.epochElapsedMs = elapsedMs(epochStart);
-        report.totalElapsedMs = elapsedMs(trainingStart);
-        // 式から計算し直さず、Optimizer が実際に使った値を送る(フロントで式を二重に持たないため)
-        report.learningRate = _trainer->learningRate();
-        _progressObserver->onEpochCompleted(report);
-
-        if (bestTracker->update(monitored.value))
+        // best の判定とその保存は、報告の前に行う(スナップショットの理由に best の更新を使い、記録を報告に載せるため)
+        const bool bestUpdated = bestTracker->update(monitored.value);
+        if (bestUpdated)
         {
             try
             {
@@ -122,6 +165,32 @@ TrainingStatus TrainModelUsecase::execute(const TrainingDatasets &datasets,
                 std::cerr << "  -> checkpoint save failed: " << e.what() << std::endl;
             }
         }
+
+        // スナップショットのエポックは「終了したエポック数」(DB のエポックと同じ数え方)
+        const unsigned int completedEpochs = epoch + 1u;
+        if (snapshotSchedule.has_value())
+        {
+            const SnapshotReasons reasons = snapshotSchedule->afterEpoch(completedEpochs, bestUpdated);
+            if (reasons.any() &&
+                saveSnapshot(*_snapshotStore, completedEpochs, reasons, _snapshotConfig.precision, pendingSnapshots) &&
+                reasons.isBest)
+            {
+                snapshotSchedule->markBestSaved(completedEpochs);
+            }
+        }
+
+        EpochReport report;
+        report.epoch = epoch;
+        report.trainLoss = trainMetrics.loss;
+        report.validation = valMetrics;
+        report.epochElapsedMs = elapsedMs(epochStart);
+        report.totalElapsedMs = elapsedMs(trainingStart);
+        // 式から計算し直さず、Optimizer が実際に使った値を送る(フロントで式を二重に持たないため)
+        report.learningRate = _trainer->learningRate();
+        report.modelStats = _trainer->modelStats();
+        report.snapshots = std::move(pendingSnapshots);
+        pendingSnapshots.clear();
+        _progressObserver->onEpochCompleted(report);
 
         // 停止要求はエポックの区切りで確認する(エポックの途中では止めない)。
         const bool stopRequested = isStopRequested();

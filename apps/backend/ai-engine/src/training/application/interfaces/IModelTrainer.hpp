@@ -1,5 +1,9 @@
 #pragma once
 
+#include "training/entities/domain_objects/stats/ModelStatsReport.hpp"
+
+#include <optional>
+
 struct EpochMetrics;
 class IDatasetRepository;
 
@@ -16,4 +20,7 @@ public:
     // いま Optimizer が使っている学習率。trainOneEpoch の後に読むと、そのエポックの最後のバッチで使った値になる
     // (スケジューラを使わないときは Optimizer の設定値のまま)。進捗で送り、学習率のグラフにする
     virtual double learningRate() const = 0;
+
+    // 直前の trainOneEpoch で集計した、層ごとの学習の状態。集計しない学習器では nullopt(既定)
+    virtual std::optional<ModelStatsReport> modelStats() const { return std::nullopt; }
 };

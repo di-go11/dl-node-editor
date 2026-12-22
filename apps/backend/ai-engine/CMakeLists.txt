@@ -513,6 +513,32 @@ target_compile_definitions(attention_layers_test PRIVATE
 # =====CIテスト用の設定=====
 enable_testing()
 
+# 層ごとの学習の状態(勾配ノルム・パラメータの統計)の集計
+add_executable(model_stats_test tests/model_stats_test.cpp)
+target_include_directories(model_stats_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${TORCH_INCLUDE_DIRS}
+	${OpenCV_INCLUDE_DIRS}
+)
+target_link_libraries(model_stats_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}" ${OpenCV_LIBS})
+target_link_options(model_stats_test PRIVATE "-Wl,--allow-shlib-undefined")
+set_property(TARGET model_stats_test PROPERTY CXX_STANDARD 17)
+
+# 重みのスナップショット(保存するエポックの決め方・書き出し・usecase)
+add_executable(snapshot_test tests/snapshot_test.cpp)
+target_include_directories(snapshot_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${TORCH_INCLUDE_DIRS}
+	${OpenCV_INCLUDE_DIRS}
+)
+target_link_libraries(snapshot_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}" ${OpenCV_LIBS})
+target_link_options(snapshot_test PRIVATE "-Wl,--allow-shlib-undefined")
+set_property(TARGET snapshot_test PROPERTY CXX_STANDARD 17)
+target_compile_definitions(snapshot_test PRIVATE
+	SNAPSHOT_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/snapshot_test_tmp")
+
 add_test(NAME torch_loss_factory_test COMMAND torch_loss_factory_test)
 add_test(NAME image_pipeline_test COMMAND image_pipeline_test)
 add_test(NAME training_progress_store_test COMMAND training_progress_store_test)
@@ -540,6 +566,8 @@ add_test(NAME dataset_label_map_test COMMAND dataset_label_map_test)
 add_test(NAME model_graph_check_test COMMAND model_graph_check_test)
 add_test(NAME segmentation_augmenter_test COMMAND segmentation_augmenter_test)
 add_test(NAME segmentation_dataset_repository_test COMMAND segmentation_dataset_repository_test)
+add_test(NAME model_stats_test COMMAND model_stats_test)
+add_test(NAME snapshot_test COMMAND snapshot_test)
 
 set_tests_properties(torch_loss_factory_test PROPERTIES LABELS "cpu")
 set_tests_properties(image_pipeline_test PROPERTIES LABELS "cpu")
@@ -569,6 +597,8 @@ set_tests_properties(dataset_label_map_test PROPERTIES LABELS "cpu")
 set_tests_properties(model_graph_check_test PROPERTIES LABELS "cpu")
 set_tests_properties(segmentation_augmenter_test PROPERTIES LABELS "cpu")
 set_tests_properties(segmentation_dataset_repository_test PROPERTIES LABELS "cpu")
+set_tests_properties(model_stats_test PROPERTIES LABELS "cpu")
+set_tests_properties(snapshot_test PROPERTIES LABELS "cpu")
 
 # training_smoke_test は、実データ(TrainingDataset/train。リポジトリには含めていない)が無いと
 # 何も確認せずに終了コード 0 で終わる。Passed と区別できるよう、ctest の表示を Skipped にする。
