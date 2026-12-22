@@ -194,7 +194,21 @@ export function Heatmap({
           })}
         </svg>
       </div>
-      <figcaption style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+      {/* 凡例は、マスの並ぶ部分(行の名前の欄を除く)の下の中央に置く */}
+      <figcaption
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 8,
+          fontSize: 12,
+          marginTop: 4,
+          marginLeft: labelWidth,
+          width: cellWidth * epochs.length,
+          minWidth: 'max-content',
+        }}
+      >
         <span>{legend.low}</span>
         <svg width="120" height="10" aria-hidden="true">
           <defs>

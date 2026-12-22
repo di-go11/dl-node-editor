@@ -38,3 +38,11 @@ describe('Heatmap', () => {
     expect(cells()[0]?.getAttribute('x')).toBe('40')
   })
 })
+
+describe('Heatmap の凡例', () => {
+  it('マスの並ぶ部分の下の中央に置く', () => {
+    render(<Heatmap {...props} labelWidth={40} />)
+    const legend = screen.getByText('値なし').closest('figcaption')
+    expect(legend).toHaveStyle({ justifyContent: 'center', marginLeft: '40px' })
+  })
+})
