@@ -36,7 +36,7 @@
 }
 
 .back {
-  color: var(--color-accent);
+  composes: nav-link from global;
 }
 
 .title {
@@ -138,21 +138,37 @@
 
 /* 一覧の削除 */
 
-/* 操作の列で、リンクと並べても目立ちすぎないボタン */
+/* 操作の列(リンクのチップと削除のボタンを並べる) */
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rowLink {
+  composes: chip-link from global;
+}
+
+/* 操作の列で、リンクのチップと並べる削除のボタン(同じ形で、色は赤) */
 .linkButton {
-  padding: 0;
-  border: none;
-  background: none;
+  composes: chip-link from global;
+  border-color: color-mix(in srgb, var(--color-error) 40%, var(--color-border));
   color: var(--color-error);
-  font: inherit;
+  font-family: inherit;
   cursor: pointer;
-  text-decoration: underline;
+}
+
+.linkButton:hover:not(:disabled) {
+  border-color: var(--color-error);
+  background: var(--color-error-bg);
+  color: var(--color-error);
 }
 
 .linkButton:disabled {
+  border-color: var(--color-border);
   color: var(--color-text-muted);
   cursor: not-allowed;
-  text-decoration: none;
 }
 
 .confirm {
