@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * BatchNorm(バッチ正規化)。
@@ -42,6 +42,6 @@ export const batchNormType = {
       help: '推論時に使う移動平均の更新率。PyTorch の既定値は 0.1。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: 'C{num_features}',
 } satisfies NodeTypeDef

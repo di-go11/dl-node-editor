@@ -34,6 +34,15 @@ import type { ValidationRule } from '../validation-input'
  *   足し算                       add(すべての入力が同じはずなので最初の入力)
  *   結合                         concat(入力の合計)
  *   グラフ入力                   分からない(データセット次第。data_spec にも含まれない)
+ *
+ * トークン列 (N, L, D) では、埋め込みの次元 D をチャンネル数として扱う。
+ * TokensToFeatureMap で特徴マップに戻すと D がそのままチャンネル数になるため、
+ * 同じ量として追跡すれば、Conv → Transformer → Conv の経路をつなげて確かめられる。
+ *
+ *   出力の D が分かる層           patch_embedding(embed_dim)
+ *   そのまま通す層               positional_encoding、layer_norm、self_attention、
+ *                                transformer_encoder_layer、tokens_to_feature_map(D → C)
+ *   query をそのまま通す層       multi_head_attention
  */
 
 /** 入力のチャンネル数をそのまま出力する層 */
@@ -43,7 +52,33 @@ const PASS_THROUGH_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>([
   'indexed_pooling',
   'unpooling',
   'upsample',
+  'positional_encoding',
+  'layer_norm',
+  'self_attention',
+  'transformer_encoder_layer',
+  'tokens_to_feature_map',
 ])
+
+/**
+ * 「宣言したパラメータ = 上流の入力ポートのチャンネル数(D)」を確かめる層。
+ * 1 つの層に複数あるのは、MultiHeadAttention の query / key / value。
+ */
+const DECLARED_INPUT_CHANNELS: Readonly<
+  Partial<Record<NodeKind, readonly { readonly port: string; readonly param: string }[]>>
+> = {
+  conv2d: [{ port: 'x', param: 'in_channels' }],
+  batch_norm: [{ port: 'x', param: 'num_features' }],
+  patch_embedding: [{ port: 'x', param: 'in_channels' }],
+  positional_encoding: [{ port: 'x', param: 'embed_dim' }],
+  layer_norm: [{ port: 'x', param: 'num_features' }],
+  self_attention: [{ port: 'x', param: 'embed_dim' }],
+  transformer_encoder_layer: [{ port: 'x', param: 'embed_dim' }],
+  multi_head_attention: [
+    { port: 'query', param: 'embed_dim' },
+    { port: 'key', param: 'embed_dim' },
+    { port: 'value', param: 'embed_dim' },
+  ],
+}
 
 /**
  * 参照先の出力のチャンネル数。分からなければ undefined。
@@ -74,6 +109,13 @@ function outputChannelsOf(
         return readNumberParam(node.spec, 'num_features')
       case 'linear':
         return readNumberParam(node.spec, 'out_features')
+      case 'patch_embedding':
+        return readNumberParam(node.spec, 'embed_dim')
+      case 'multi_head_attention': {
+        // 出力のトークン数も D も query と同じ
+        const query = sourceOfPort(node, 'query')
+        return query === undefined ? undefined : outputChannelsOf(graph, query, visiting)
+      }
       case 'add': {
         // すべての入力が同じチャンネル数であることが前提なので、最初の 1 本で代表させる
         const first = sourceOfPort(node, 'x')
@@ -107,41 +149,33 @@ function upstreamChannelsOf(graph: ModelGraph, node: GraphNode, port: string): n
   return source === undefined ? undefined : outputChannelsOf(graph, source, new Set())
 }
 
+/** メッセージの単位。トークン列を受け取りうる層では D と C の両方を書く */
+function unitOf(kind: NodeKind): string {
+  return kind === 'conv2d' || kind === 'batch_norm' || kind === 'patch_embedding'
+    ? 'チャンネル'
+    : '次元(トークン列なら D、特徴マップなら C)'
+}
+
 export const validateChannelConsistency: ValidationRule = (input) => {
   const issues: Issue[] = []
   const { graph } = input
 
   for (const node of graph.nodes) {
+    for (const { port, param } of DECLARED_INPUT_CHANNELS[node.spec.kind] ?? []) {
+      const declared = readNumberParam(node.spec, param)
+      const upstream = upstreamChannelsOf(graph, node, port)
+      if (declared === undefined || upstream === undefined || declared === upstream) continue
+      issues.push(
+        issueWarning(
+          'channel/mismatch',
+          `${param} が ${declared} ですが、${port} につながっている上流の出力は ${upstream} ` +
+            `${unitOf(node.spec.kind)}です。合っていないと学習の開始時に失敗します。`,
+          { nodeId: node.id, port, paramName: param },
+        ),
+      )
+    }
+
     switch (node.spec.kind) {
-      case 'conv2d': {
-        const declared = readNumberParam(node.spec, 'in_channels')
-        const upstream = upstreamChannelsOf(graph, node, 'x')
-        if (declared === undefined || upstream === undefined || declared === upstream) break
-        issues.push(
-          issueWarning(
-            'channel/mismatch',
-            `in_channels が ${declared} ですが、上流の出力は ${upstream} チャンネルです。` +
-              `合っていないと学習の開始時に失敗します。`,
-            { nodeId: node.id, port: 'x', paramName: 'in_channels' },
-          ),
-        )
-        break
-      }
-
-      case 'batch_norm': {
-        const declared = readNumberParam(node.spec, 'num_features')
-        const upstream = upstreamChannelsOf(graph, node, 'x')
-        if (declared === undefined || upstream === undefined || declared === upstream) break
-        issues.push(
-          issueWarning(
-            'channel/mismatch',
-            `num_features が ${declared} ですが、上流の出力は ${upstream} チャンネルです。`,
-            { nodeId: node.id, port: 'x', paramName: 'num_features' },
-          ),
-        )
-        break
-      }
-
       case 'add': {
         // Add は入力すべてが同じ形状でなければならない
         const channels: number[] = []

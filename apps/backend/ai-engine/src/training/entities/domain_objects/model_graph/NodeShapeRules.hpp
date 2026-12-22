@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -190,28 +191,29 @@ inline ShapeResult inferOutputShapes(const UpsampleSpec &p, const std::vector<Po
     return ShapeResult::success({PortShape{out}});
 }
 
-// Add: inputsの要素は2つ以上。
+// Add: inputsの要素は2つ以上。すべて同じ種類(特徴マップどうし、またはトークン列どうし)で、同じ形であること。
+// トークン列どうしの Add は、Transformer の残差接続(x + Attention(x))に使う。
 inline ShapeResult inferOutputShapes(const AddSpec &, const std::vector<PortShape> &inputs)
 {
-    const auto *x = std::get_if<FeatureMapShape>(&inputs.at(0));
-    if (!x)
-    {
-        return shape_rules_detail::notFeatureMap("Add", inputs.at(0));
-    }
+    const PortShape &first = inputs.at(0);
     for (std::size_t i = 1; i < inputs.size(); ++i)
     {
-        const auto *y = std::get_if<FeatureMapShape>(&inputs.at(i));
-        if (!y)
+        const PortShape &other = inputs.at(i);
+        const bool same = std::visit(
+            [&other](const auto &a)
+            {
+                using T = std::decay_t<decltype(a)>;
+                const auto *b = std::get_if<T>(&other);
+                return b != nullptr && a == *b;
+            },
+            first);
+        if (!same)
         {
-            return shape_rules_detail::notFeatureMap("Add", inputs.at(i));
-        }
-        if (!(*x == *y))
-        {
-            return ShapeResult::failure("Add の入力の形が一致しません(入力0: " + toString(*x) +
-                                        ", 入力" + std::to_string(i) + ": " + toString(*y) + ")");
+            return ShapeResult::failure("Add の入力の形が一致しません(入力0: " + toString(first) +
+                                        ", 入力" + std::to_string(i) + ": " + toString(other) + ")");
         }
     }
-    return ShapeResult::success({inputs.at(0)});
+    return ShapeResult::success({first});
 }
 
 // Concat: inputsの要素は2つ以上。チャンネル方向に結合するので、HとWはすべて同じであること。
@@ -287,6 +289,211 @@ inline ShapeResult inferOutputShapes(const LinearSpec &p, const std::vector<Port
 // Activation: 形状は変わらない(種類は Any なので、入力の種類を引き継ぐ)。
 inline ShapeResult inferOutputShapes(const ActivationSpec &, const std::vector<PortShape> &inputs)
 {
+    return ShapeResult::success({inputs.at(0)});
+}
+
+// ---- Self-Attention / Transformer ----
+
+namespace shape_rules_detail
+{
+    inline ShapeResult notTokens(const std::string &layerName, const PortShape &actual)
+    {
+        return ShapeResult::failure(layerName + " の入力はトークン列である必要があります(実際: " +
+                                    toString(actual) + ")");
+    }
+
+    // 埋め込みの次元の一致を確かめる。一致しなければ失敗の理由、一致すれば空文字を返す。
+    inline std::string embedDimMismatch(const std::string &layerName, const std::string &portName,
+                                        int64_t declared, const TokenSequenceShape &actual)
+    {
+        if (declared == actual.embeddingDim)
+        {
+            return {};
+        }
+        return layerName + " の embed_dim(" + std::to_string(declared) + ")が、" + portName +
+               " の埋め込みの次元 D(" + std::to_string(actual.embeddingDim) + ")と一致しません";
+    }
+
+    // multi-head attention では、embed_dim をヘッドの数で等分する。
+    inline std::string headsNotDivisible(const std::string &layerName, int64_t embedDim, int64_t numHeads)
+    {
+        if (numHeads >= 1 && embedDim % numHeads == 0)
+        {
+            return {};
+        }
+        return layerName + " の embed_dim(" + std::to_string(embedDim) + ")が num_heads(" +
+               std::to_string(numHeads) + ")で割り切れません";
+    }
+}
+
+// PatchEmbedding: 特徴マップ (C, H, W) → トークン列 (L = (H/p)(W/p), D = embed_dim)。
+// C == in_channels。H と W は patch_size で割り切れること(端を捨てると格子に戻せなくなるため)。
+inline ShapeResult inferOutputShapes(const PatchEmbeddingSpec &p, const std::vector<PortShape> &inputs)
+{
+    const auto *in = std::get_if<FeatureMapShape>(&inputs.at(0));
+    if (!in)
+    {
+        return shape_rules_detail::notFeatureMap("PatchEmbedding", inputs.at(0));
+    }
+    if (in->channels != p.inChannels)
+    {
+        return ShapeResult::failure("PatchEmbedding の in_channels(" + std::to_string(p.inChannels) +
+                                    ")が、入力のチャンネル数(" + std::to_string(in->channels) + ")と一致しません");
+    }
+    if (p.patchSize < 1 || in->height % p.patchSize != 0 || in->width % p.patchSize != 0)
+    {
+        return ShapeResult::failure("PatchEmbedding の patch_size(" + std::to_string(p.patchSize) +
+                                    ")で、入力の H / W(" + std::to_string(in->height) + " x " +
+                                    std::to_string(in->width) + ")が割り切れません");
+    }
+
+    TokenSequenceShape out;
+    out.length = (in->height / p.patchSize) * (in->width / p.patchSize);
+    out.embeddingDim = p.embedDim;
+    return ShapeResult::success({PortShape{out}});
+}
+
+// TokensToFeatureMap: トークン列 (L, D) → 特徴マップ (D, height, width)。height × width == L。
+inline ShapeResult inferOutputShapes(const TokensToFeatureMapSpec &p, const std::vector<PortShape> &inputs)
+{
+    const auto *in = std::get_if<TokenSequenceShape>(&inputs.at(0));
+    if (!in)
+    {
+        return shape_rules_detail::notTokens("TokensToFeatureMap", inputs.at(0));
+    }
+    if (p.height < 1 || p.width < 1 || p.height * p.width != in->length)
+    {
+        return ShapeResult::failure("TokensToFeatureMap の height × width(" + std::to_string(p.height) + " x " +
+                                    std::to_string(p.width) + ")が、入力のトークン数 L(" +
+                                    std::to_string(in->length) + ")と一致しません");
+    }
+
+    FeatureMapShape out;
+    out.channels = in->embeddingDim;
+    out.height = p.height;
+    out.width = p.width;
+    return ShapeResult::success({PortShape{out}});
+}
+
+// PositionalEncoding: 形は変わらない。D == embed_dim。Learned なら L == num_tokens も必要(パラメータの形が決まっているため)。
+inline ShapeResult inferOutputShapes(const PositionalEncodingSpec &p, const std::vector<PortShape> &inputs)
+{
+    const auto *in = std::get_if<TokenSequenceShape>(&inputs.at(0));
+    if (!in)
+    {
+        return shape_rules_detail::notTokens("PositionalEncoding", inputs.at(0));
+    }
+    const std::string dimError = shape_rules_detail::embedDimMismatch("PositionalEncoding", "入力", p.embedDim, *in);
+    if (!dimError.empty())
+    {
+        return ShapeResult::failure(dimError);
+    }
+    if (p.encodingType == PositionalEncodingType::Learned && in->length != p.numTokens)
+    {
+        return ShapeResult::failure("PositionalEncoding の num_tokens(" + std::to_string(p.numTokens) +
+                                    ")が、入力のトークン数 L(" + std::to_string(in->length) + ")と一致しません");
+    }
+    return ShapeResult::success({inputs.at(0)});
+}
+
+// LayerNorm: 形は変わらない。トークン列なら D、特徴マップなら C が num_features と一致すること。
+inline ShapeResult inferOutputShapes(const LayerNormSpec &p, const std::vector<PortShape> &inputs)
+{
+    if (const auto *map = std::get_if<FeatureMapShape>(&inputs.at(0)))
+    {
+        if (map->channels != p.numFeatures)
+        {
+            return ShapeResult::failure("LayerNorm の num_features(" + std::to_string(p.numFeatures) +
+                                        ")が、入力のチャンネル数 C(" + std::to_string(map->channels) + ")と一致しません");
+        }
+        return ShapeResult::success({inputs.at(0)});
+    }
+
+    const auto &tokens = std::get<TokenSequenceShape>(inputs.at(0));
+    if (tokens.embeddingDim != p.numFeatures)
+    {
+        return ShapeResult::failure("LayerNorm の num_features(" + std::to_string(p.numFeatures) +
+                                    ")が、入力の埋め込みの次元 D(" + std::to_string(tokens.embeddingDim) + ")と一致しません");
+    }
+    return ShapeResult::success({inputs.at(0)});
+}
+
+// SelfAttention: 形は変わらない。D == embed_dim、embed_dim は num_heads で割り切れること。
+inline ShapeResult inferOutputShapes(const SelfAttentionSpec &p, const std::vector<PortShape> &inputs)
+{
+    const auto *in = std::get_if<TokenSequenceShape>(&inputs.at(0));
+    if (!in)
+    {
+        return shape_rules_detail::notTokens("SelfAttention", inputs.at(0));
+    }
+    for (const std::string &error : {shape_rules_detail::headsNotDivisible("SelfAttention", p.embedDim, p.numHeads),
+                                     shape_rules_detail::embedDimMismatch("SelfAttention", "入力", p.embedDim, *in)})
+    {
+        if (!error.empty())
+        {
+            return ShapeResult::failure(error);
+        }
+    }
+    return ShapeResult::success({inputs.at(0)});
+}
+
+// MultiHeadAttention: query (Lq, D), key (Lk, D), value (Lk, D) → y (Lq, D)。
+// 3 つとも D == embed_dim。key と value のトークン数は一致すること(key ごとに value を 1 つ取り出すため)。
+inline ShapeResult inferOutputShapes(const MultiHeadAttentionSpec &p, const std::vector<PortShape> &inputs)
+{
+    const char *names[] = {"query", "key", "value"};
+    const TokenSequenceShape *shapes[3] = {};
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        shapes[i] = std::get_if<TokenSequenceShape>(&inputs.at(i));
+        if (!shapes[i])
+        {
+            return shape_rules_detail::notTokens(std::string("MultiHeadAttention(") + names[i] + ")", inputs.at(i));
+        }
+    }
+
+    const std::string headsError = shape_rules_detail::headsNotDivisible("MultiHeadAttention", p.embedDim, p.numHeads);
+    if (!headsError.empty())
+    {
+        return ShapeResult::failure(headsError);
+    }
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        const std::string error = shape_rules_detail::embedDimMismatch("MultiHeadAttention", names[i], p.embedDim, *shapes[i]);
+        if (!error.empty())
+        {
+            return ShapeResult::failure(error);
+        }
+    }
+    if (shapes[1]->length != shapes[2]->length)
+    {
+        return ShapeResult::failure("MultiHeadAttention の key(L=" + std::to_string(shapes[1]->length) +
+                                    ")と value(L=" + std::to_string(shapes[2]->length) + ")のトークン数が一致しません");
+    }
+    return ShapeResult::success({PortShape{*shapes[0]}});
+}
+
+// TransformerEncoderLayer: 形は変わらない。D == embed_dim、embed_dim は num_heads で割り切れること。
+// 活性化関数は ReLU か GELU(FFN の中で使う)。
+inline ShapeResult inferOutputShapes(const TransformerEncoderLayerSpec &p, const std::vector<PortShape> &inputs)
+{
+    const auto *in = std::get_if<TokenSequenceShape>(&inputs.at(0));
+    if (!in)
+    {
+        return shape_rules_detail::notTokens("TransformerEncoderLayer", inputs.at(0));
+    }
+    if (p.activationType != ActivationType::ReLU && p.activationType != ActivationType::GELU)
+    {
+        return ShapeResult::failure("TransformerEncoderLayer の活性化関数は ReLU か GELU にしてください");
+    }
+    for (const std::string &error : {shape_rules_detail::headsNotDivisible("TransformerEncoderLayer", p.embedDim, p.numHeads),
+                                     shape_rules_detail::embedDimMismatch("TransformerEncoderLayer", "入力", p.embedDim, *in)})
+    {
+        if (!error.empty())
+        {
+            return ShapeResult::failure(error);
+        }
+    }
     return ShapeResult::success({inputs.at(0)});
 }
 

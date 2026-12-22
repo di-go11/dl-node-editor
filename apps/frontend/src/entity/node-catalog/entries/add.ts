@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Add(要素ごとの足し算)。ResNet の残差接続や FPN で使う。
@@ -27,6 +27,6 @@ export const addType = {
       help: '2 番目以降の入力にかける係数。1 なら単純な足し算になる。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: 'α={alpha}',
 } satisfies NodeTypeDef

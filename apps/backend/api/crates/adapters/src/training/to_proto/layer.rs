@@ -65,6 +65,7 @@ impl From<&ActivationType> for model_pb::ActivationType {
             ActivationType::Sigmoid => model_pb::ActivationType::Sigmoid,
             ActivationType::Softmax => model_pb::ActivationType::Softmax,
             ActivationType::Tanh => model_pb::ActivationType::Tanh,
+            ActivationType::Gelu => model_pb::ActivationType::Gelu,
         }
     }
 }
@@ -126,5 +127,88 @@ impl From<&model::layer::AddSpec> for model_pb::AddSpec {
 impl From<&model::layer::ConcatSpec> for model_pb::ConcatSpec {
     fn from(_value: &ConcatSpec) -> Self {
         model_pb::ConcatSpec {}
+    }
+}
+
+impl From<&PatchEmbeddingSpec> for model_pb::PatchEmbeddingSpec {
+    fn from(value: &PatchEmbeddingSpec) -> Self {
+        model_pb::PatchEmbeddingSpec {
+            in_channels: value.in_channels,
+            embed_dim: value.embed_dim,
+            patch_size: value.patch_size,
+        }
+    }
+}
+
+impl From<&TokensToFeatureMapSpec> for model_pb::TokensToFeatureMapSpec {
+    fn from(value: &TokensToFeatureMapSpec) -> Self {
+        model_pb::TokensToFeatureMapSpec {
+            height: value.height,
+            width: value.width,
+        }
+    }
+}
+
+impl From<&PositionalEncodingType> for model_pb::PositionalEncodingType {
+    fn from(value: &PositionalEncodingType) -> Self {
+        match value {
+            PositionalEncodingType::Unspecified => model_pb::PositionalEncodingType::Unspecified,
+            PositionalEncodingType::Learned => model_pb::PositionalEncodingType::Learned,
+            PositionalEncodingType::Sinusoidal => model_pb::PositionalEncodingType::Sinusoidal,
+        }
+    }
+}
+
+impl From<&PositionalEncodingSpec> for model_pb::PositionalEncodingSpec {
+    fn from(value: &PositionalEncodingSpec) -> Self {
+        model_pb::PositionalEncodingSpec {
+            encoding_type: model_pb::PositionalEncodingType::from(&value.encoding_type) as i32,
+            num_tokens: value.num_tokens,
+            embed_dim: value.embed_dim,
+        }
+    }
+}
+
+impl From<&LayerNormSpec> for model_pb::LayerNormSpec {
+    fn from(value: &LayerNormSpec) -> Self {
+        model_pb::LayerNormSpec {
+            num_features: value.num_features,
+            eps: value.eps,
+        }
+    }
+}
+
+impl From<&SelfAttentionSpec> for model_pb::SelfAttentionSpec {
+    fn from(value: &SelfAttentionSpec) -> Self {
+        model_pb::SelfAttentionSpec {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            dropout: value.dropout,
+            bias: value.bias,
+        }
+    }
+}
+
+impl From<&MultiHeadAttentionSpec> for model_pb::MultiHeadAttentionSpec {
+    fn from(value: &MultiHeadAttentionSpec) -> Self {
+        model_pb::MultiHeadAttentionSpec {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            dropout: value.dropout,
+            bias: value.bias,
+        }
+    }
+}
+
+impl From<&TransformerEncoderLayerSpec> for model_pb::TransformerEncoderLayerSpec {
+    fn from(value: &TransformerEncoderLayerSpec) -> Self {
+        model_pb::TransformerEncoderLayerSpec {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            feedforward_dim: value.feedforward_dim,
+            dropout: value.dropout,
+            activation_type: model_pb::ActivationType::from(&value.activation_type) as i32,
+            norm_first: value.norm_first,
+        }
     }
 }

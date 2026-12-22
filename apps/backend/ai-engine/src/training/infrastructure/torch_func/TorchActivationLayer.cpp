@@ -3,6 +3,7 @@
 #include "training/infrastructure/torch_func/Sigmoid.hpp"
 #include "training/infrastructure/torch_func/Softmax.hpp"
 #include "training/infrastructure/torch_func/Tanh.hpp"
+#include "training/infrastructure/torch_func/GELU.hpp"
 
 #include <torch/torch.h>
 
@@ -21,6 +22,9 @@ TorchActivationLayer::TorchActivationLayer(const ActivationSpec &params)
         break;
     case ActivationType::Tanh:
         _activation = std::make_shared<Tanh>();
+        break;
+    case ActivationType::GELU:
+        _activation = std::make_shared<GELU>();
         break;
 
     default:

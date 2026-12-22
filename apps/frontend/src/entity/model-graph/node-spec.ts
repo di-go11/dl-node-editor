@@ -32,6 +32,13 @@ export const NODE_KINDS = [
   'upsample',
   'add',
   'concat',
+  'patch_embedding',
+  'tokens_to_feature_map',
+  'positional_encoding',
+  'layer_norm',
+  'self_attention',
+  'multi_head_attention',
+  'transformer_encoder_layer',
 ] as const
 
 export type NodeKind = (typeof NODE_KINDS)[number]

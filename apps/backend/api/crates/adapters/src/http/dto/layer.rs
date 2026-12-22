@@ -1,6 +1,8 @@
 use entities::model::layer::{
     ActivationSpec, ActivationType, AddSpec, BatchNormalizerSpec, ConcatSpec, Conv2DSpec,
-    IndexedPoolingSpec, LinearSpec, NodeSpec, Pooling2DSpec, PoolingType, UnpoolingSpec,
+    IndexedPoolingSpec, LayerNormSpec, LinearSpec, MultiHeadAttentionSpec, NodeSpec,
+    PatchEmbeddingSpec, Pooling2DSpec, PoolingType, PositionalEncodingSpec, PositionalEncodingType,
+    SelfAttentionSpec, TokensToFeatureMapSpec, TransformerEncoderLayerSpec, UnpoolingSpec,
     UpsampleMode, UpsampleSpec,
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,13 @@ pub enum NodeSpecDto {
     Upsample(UpsampleSpecDto),
     Add(AddSpecDto),
     Concat, // パラメータはない
+    PatchEmbedding(PatchEmbeddingSpecDto),
+    TokensToFeatureMap(TokensToFeatureMapSpecDto),
+    PositionalEncoding(PositionalEncodingSpecDto),
+    LayerNorm(LayerNormSpecDto),
+    SelfAttention(AttentionSpecDto),
+    MultiHeadAttention(AttentionSpecDto),
+    TransformerEncoderLayer(TransformerEncoderLayerSpecDto),
 }
 
 impl From<NodeSpecDto> for NodeSpec {
@@ -37,6 +46,27 @@ impl From<NodeSpecDto> for NodeSpec {
             NodeSpecDto::Upsample(spec) => NodeSpec::Upsample(spec.into()),
             NodeSpecDto::Add(spec) => NodeSpec::Add(spec.into()),
             NodeSpecDto::Concat => NodeSpec::Concat(ConcatSpec),
+            NodeSpecDto::PatchEmbedding(spec) => NodeSpec::PatchEmbedding(spec.into()),
+            NodeSpecDto::TokensToFeatureMap(spec) => NodeSpec::TokensToFeatureMap(spec.into()),
+            NodeSpecDto::PositionalEncoding(spec) => NodeSpec::PositionalEncoding(spec.into()),
+            NodeSpecDto::LayerNorm(spec) => NodeSpec::LayerNorm(spec.into()),
+            NodeSpecDto::SelfAttention(spec) => NodeSpec::SelfAttention(SelfAttentionSpec {
+                embed_dim: spec.embed_dim,
+                num_heads: spec.num_heads,
+                dropout: spec.dropout,
+                bias: spec.bias,
+            }),
+            NodeSpecDto::MultiHeadAttention(spec) => {
+                NodeSpec::MultiHeadAttention(MultiHeadAttentionSpec {
+                    embed_dim: spec.embed_dim,
+                    num_heads: spec.num_heads,
+                    dropout: spec.dropout,
+                    bias: spec.bias,
+                })
+            }
+            NodeSpecDto::TransformerEncoderLayer(spec) => {
+                NodeSpec::TransformerEncoderLayer(spec.into())
+            }
         }
     }
 }
@@ -153,6 +183,7 @@ pub enum ActivationTypeDto {
     Sigmoid,
     Softmax,
     Tanh,
+    Gelu,
 }
 
 impl From<ActivationTypeDto> for ActivationType {
@@ -163,6 +194,7 @@ impl From<ActivationTypeDto> for ActivationType {
             ActivationTypeDto::Sigmoid => ActivationType::Sigmoid,
             ActivationTypeDto::Softmax => ActivationType::Softmax,
             ActivationTypeDto::Tanh => ActivationType::Tanh,
+            ActivationTypeDto::Gelu => ActivationType::Gelu,
         }
     }
 }
@@ -268,6 +300,128 @@ impl From<AddSpecDto> for AddSpec {
     }
 }
 
+// PatchEmbeddingのDTO
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PatchEmbeddingSpecDto {
+    pub in_channels: i64,
+    pub embed_dim: i64,
+    pub patch_size: i64,
+}
+
+impl From<PatchEmbeddingSpecDto> for PatchEmbeddingSpec {
+    fn from(value: PatchEmbeddingSpecDto) -> Self {
+        PatchEmbeddingSpec {
+            in_channels: value.in_channels,
+            embed_dim: value.embed_dim,
+            patch_size: value.patch_size,
+        }
+    }
+}
+
+// TokensToFeatureMapのDTO
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TokensToFeatureMapSpecDto {
+    pub height: i64,
+    pub width: i64,
+}
+
+impl From<TokensToFeatureMapSpecDto> for TokensToFeatureMapSpec {
+    fn from(value: TokensToFeatureMapSpecDto) -> Self {
+        TokensToFeatureMapSpec {
+            height: value.height,
+            width: value.width,
+        }
+    }
+}
+
+// PositionalEncodingTypeのDTO
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PositionalEncodingTypeDto {
+    // entity からの変換(応答)を漏れなく書くためだけにある。GUI からは受け付けない
+    #[serde(skip_deserializing)]
+    Unspecified,
+    Learned,
+    Sinusoidal,
+}
+
+impl From<PositionalEncodingTypeDto> for PositionalEncodingType {
+    fn from(value: PositionalEncodingTypeDto) -> Self {
+        match value {
+            PositionalEncodingTypeDto::Unspecified => PositionalEncodingType::Unspecified,
+            PositionalEncodingTypeDto::Learned => PositionalEncodingType::Learned,
+            PositionalEncodingTypeDto::Sinusoidal => PositionalEncodingType::Sinusoidal,
+        }
+    }
+}
+
+// PositionalEncodingのDTO
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PositionalEncodingSpecDto {
+    pub encoding_type: PositionalEncodingTypeDto,
+    pub num_tokens: i64,
+    pub embed_dim: i64,
+}
+
+impl From<PositionalEncodingSpecDto> for PositionalEncodingSpec {
+    fn from(value: PositionalEncodingSpecDto) -> Self {
+        PositionalEncodingSpec {
+            encoding_type: value.encoding_type.into(),
+            num_tokens: value.num_tokens,
+            embed_dim: value.embed_dim,
+        }
+    }
+}
+
+// LayerNormのDTO
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LayerNormSpecDto {
+    pub num_features: i64,
+    pub eps: f64,
+}
+
+impl From<LayerNormSpecDto> for LayerNormSpec {
+    fn from(value: LayerNormSpecDto) -> Self {
+        LayerNormSpec {
+            num_features: value.num_features,
+            eps: value.eps,
+        }
+    }
+}
+
+// SelfAttention / MultiHeadAttention のDTO(パラメータは同じ。違うのは入力ポートだけ)
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AttentionSpecDto {
+    pub embed_dim: i64,
+    pub num_heads: i64,
+    pub dropout: f64,
+    pub bias: bool,
+}
+
+// TransformerEncoderLayerのDTO
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TransformerEncoderLayerSpecDto {
+    pub embed_dim: i64,
+    pub num_heads: i64,
+    pub feedforward_dim: i64,
+    pub dropout: f64,
+    pub activation_type: ActivationTypeDto,
+    pub norm_first: bool,
+}
+
+impl From<TransformerEncoderLayerSpecDto> for TransformerEncoderLayerSpec {
+    fn from(value: TransformerEncoderLayerSpecDto) -> Self {
+        TransformerEncoderLayerSpec {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            feedforward_dim: value.feedforward_dim,
+            dropout: value.dropout,
+            activation_type: value.activation_type.into(),
+            norm_first: value.norm_first,
+        }
+    }
+}
+
 // ===== entity -> DTO(GET /models/{model_id}/config の応答用) =====
 
 impl From<NodeSpec> for NodeSpecDto {
@@ -283,6 +437,27 @@ impl From<NodeSpec> for NodeSpecDto {
             NodeSpec::Upsample(spec) => NodeSpecDto::Upsample(spec.into()),
             NodeSpec::Add(spec) => NodeSpecDto::Add(spec.into()),
             NodeSpec::Concat(ConcatSpec) => NodeSpecDto::Concat,
+            NodeSpec::PatchEmbedding(spec) => NodeSpecDto::PatchEmbedding(spec.into()),
+            NodeSpec::TokensToFeatureMap(spec) => NodeSpecDto::TokensToFeatureMap(spec.into()),
+            NodeSpec::PositionalEncoding(spec) => NodeSpecDto::PositionalEncoding(spec.into()),
+            NodeSpec::LayerNorm(spec) => NodeSpecDto::LayerNorm(spec.into()),
+            NodeSpec::SelfAttention(spec) => NodeSpecDto::SelfAttention(AttentionSpecDto {
+                embed_dim: spec.embed_dim,
+                num_heads: spec.num_heads,
+                dropout: spec.dropout,
+                bias: spec.bias,
+            }),
+            NodeSpec::MultiHeadAttention(spec) => {
+                NodeSpecDto::MultiHeadAttention(AttentionSpecDto {
+                    embed_dim: spec.embed_dim,
+                    num_heads: spec.num_heads,
+                    dropout: spec.dropout,
+                    bias: spec.bias,
+                })
+            }
+            NodeSpec::TransformerEncoderLayer(spec) => {
+                NodeSpecDto::TransformerEncoderLayer(spec.into())
+            }
         }
     }
 }
@@ -349,6 +524,7 @@ impl From<ActivationType> for ActivationTypeDto {
             ActivationType::Sigmoid => ActivationTypeDto::Sigmoid,
             ActivationType::Softmax => ActivationTypeDto::Softmax,
             ActivationType::Tanh => ActivationTypeDto::Tanh,
+            ActivationType::Gelu => ActivationTypeDto::Gelu,
         }
     }
 }
@@ -407,6 +583,67 @@ impl From<AddSpec> for AddSpecDto {
     }
 }
 
+impl From<PatchEmbeddingSpec> for PatchEmbeddingSpecDto {
+    fn from(value: PatchEmbeddingSpec) -> Self {
+        PatchEmbeddingSpecDto {
+            in_channels: value.in_channels,
+            embed_dim: value.embed_dim,
+            patch_size: value.patch_size,
+        }
+    }
+}
+
+impl From<TokensToFeatureMapSpec> for TokensToFeatureMapSpecDto {
+    fn from(value: TokensToFeatureMapSpec) -> Self {
+        TokensToFeatureMapSpecDto {
+            height: value.height,
+            width: value.width,
+        }
+    }
+}
+
+impl From<PositionalEncodingType> for PositionalEncodingTypeDto {
+    fn from(value: PositionalEncodingType) -> Self {
+        match value {
+            PositionalEncodingType::Unspecified => PositionalEncodingTypeDto::Unspecified,
+            PositionalEncodingType::Learned => PositionalEncodingTypeDto::Learned,
+            PositionalEncodingType::Sinusoidal => PositionalEncodingTypeDto::Sinusoidal,
+        }
+    }
+}
+
+impl From<PositionalEncodingSpec> for PositionalEncodingSpecDto {
+    fn from(value: PositionalEncodingSpec) -> Self {
+        PositionalEncodingSpecDto {
+            encoding_type: value.encoding_type.into(),
+            num_tokens: value.num_tokens,
+            embed_dim: value.embed_dim,
+        }
+    }
+}
+
+impl From<LayerNormSpec> for LayerNormSpecDto {
+    fn from(value: LayerNormSpec) -> Self {
+        LayerNormSpecDto {
+            num_features: value.num_features,
+            eps: value.eps,
+        }
+    }
+}
+
+impl From<TransformerEncoderLayerSpec> for TransformerEncoderLayerSpecDto {
+    fn from(value: TransformerEncoderLayerSpec) -> Self {
+        TransformerEncoderLayerSpecDto {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            feedforward_dim: value.feedforward_dim,
+            dropout: value.dropout,
+            activation_type: value.activation_type.into(),
+            norm_first: value.norm_first,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +654,59 @@ mod tests {
         assert!(serde_json::from_str::<PoolingTypeDto>(r#""unspecified""#).is_err());
         assert!(serde_json::from_str::<ActivationTypeDto>(r#""unspecified""#).is_err());
         assert!(serde_json::from_str::<UpsampleModeDto>(r#""unspecified""#).is_err());
+        assert!(serde_json::from_str::<PositionalEncodingTypeDto>(r#""unspecified""#).is_err());
+    }
+
+    // GUI が送る JSON の形(type のタグと、パラメータが同じ階層に並ぶ)
+    #[test]
+    fn attention_layers_are_parsed() {
+        let json = r#"{"type": "multi_head_attention", "embed_dim": 64, "num_heads": 8, "dropout": 0.1, "bias": true}"#;
+        let spec: NodeSpec = serde_json::from_str::<NodeSpecDto>(json).unwrap().into();
+        assert_eq!(
+            spec,
+            NodeSpec::MultiHeadAttention(MultiHeadAttentionSpec {
+                embed_dim: 64,
+                num_heads: 8,
+                dropout: 0.1,
+                bias: true,
+            })
+        );
+
+        let json = r#"{"type": "transformer_encoder_layer", "embed_dim": 64, "num_heads": 8, "feedforward_dim": 256, "dropout": 0.1, "activation_type": "gelu", "norm_first": true}"#;
+        let spec: NodeSpec = serde_json::from_str::<NodeSpecDto>(json).unwrap().into();
+        assert!(matches!(
+            spec,
+            NodeSpec::TransformerEncoderLayer(TransformerEncoderLayerSpec {
+                activation_type: ActivationType::Gelu,
+                norm_first: true,
+                ..
+            })
+        ));
+
+        let json = r#"{"type": "positional_encoding", "encoding_type": "sinusoidal", "num_tokens": 256, "embed_dim": 64}"#;
+        let spec: NodeSpec = serde_json::from_str::<NodeSpecDto>(json).unwrap().into();
+        assert!(matches!(
+            spec,
+            NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+                encoding_type: PositionalEncodingType::Sinusoidal,
+                ..
+            })
+        ));
+    }
+
+    // 応答(entity → DTO)でも、送られたときと同じ type のタグになる
+    #[test]
+    fn attention_layers_round_trip() {
+        let spec = NodeSpec::SelfAttention(SelfAttentionSpec {
+            embed_dim: 32,
+            num_heads: 4,
+            dropout: 0.0,
+            bias: false,
+        });
+        let json = serde_json::to_value(NodeSpecDto::from(spec.clone())).unwrap();
+        assert_eq!(json["type"], "self_attention");
+        let back: NodeSpec = serde_json::from_value::<NodeSpecDto>(json).unwrap().into();
+        assert_eq!(back, spec);
     }
 
     #[test]

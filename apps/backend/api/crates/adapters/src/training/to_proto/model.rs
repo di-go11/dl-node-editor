@@ -58,9 +58,63 @@ impl From<&NodeSpec> for model_pb::NodeSpec {
             NodeSpec::Upsample(spec) => Params::Upsample(spec.into()),
             NodeSpec::Add(spec) => Params::Add(spec.into()),
             NodeSpec::Concat(spec) => Params::Concat(spec.into()),
+            NodeSpec::PatchEmbedding(spec) => Params::PatchEmbedding(spec.into()),
+            NodeSpec::TokensToFeatureMap(spec) => Params::TokensToFeatureMap(spec.into()),
+            NodeSpec::PositionalEncoding(spec) => Params::PositionalEncoding(spec.into()),
+            NodeSpec::LayerNorm(spec) => Params::LayerNorm(spec.into()),
+            NodeSpec::SelfAttention(spec) => Params::SelfAttention(spec.into()),
+            NodeSpec::MultiHeadAttention(spec) => Params::MultiHeadAttention(spec.into()),
+            NodeSpec::TransformerEncoderLayer(spec) => Params::TransformerEncoderLayer(spec.into()),
         };
         model_pb::NodeSpec {
             params: Some(params),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use entities::model::layer::{
+        ActivationType, PositionalEncodingSpec, PositionalEncodingType, TransformerEncoderLayerSpec,
+    };
+    use model_pb::node_spec::Params;
+
+    #[test]
+    fn transformer_encoder_layer_to_proto() {
+        let spec = NodeSpec::TransformerEncoderLayer(TransformerEncoderLayerSpec {
+            embed_dim: 64,
+            num_heads: 8,
+            feedforward_dim: 256,
+            dropout: 0.1,
+            activation_type: ActivationType::Gelu,
+            norm_first: true,
+        });
+        let Some(Params::TransformerEncoderLayer(p)) = model_pb::NodeSpec::from(&spec).params
+        else {
+            panic!("TransformerEncoderLayer に写っていない");
+        };
+        assert_eq!(
+            (p.embed_dim, p.num_heads, p.feedforward_dim, p.norm_first),
+            (64, 8, 256, true)
+        );
+        assert_eq!(p.activation_type, model_pb::ActivationType::Gelu as i32);
+    }
+
+    #[test]
+    fn positional_encoding_to_proto() {
+        let spec = NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+            encoding_type: PositionalEncodingType::Sinusoidal,
+            num_tokens: 196,
+            embed_dim: 64,
+        });
+        let Some(Params::PositionalEncoding(p)) = model_pb::NodeSpec::from(&spec).params else {
+            panic!("PositionalEncoding に写っていない");
+        };
+        assert_eq!(
+            p.encoding_type,
+            model_pb::PositionalEncodingType::Sinusoidal as i32
+        );
+        assert_eq!((p.num_tokens, p.embed_dim), (196, 64));
     }
 }

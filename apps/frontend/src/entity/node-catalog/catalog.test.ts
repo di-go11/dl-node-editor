@@ -68,9 +68,19 @@ describe('nodeTypesForContext', () => {
     expect(types.map((def) => def.typeId)).toEqual(['__input__', '__output__'])
   })
 
-  it('2D / Transformer でも Input / Output だけになる(Transformer 用のノードは未実装)', () => {
-    const types = nodeTypesForContext(defaultNodeCatalog, { dataDim: '2d', method: 'transformer' })
-    expect(types.map((def) => def.typeId)).toEqual(['__input__', '__output__'])
+  it('2D / Transformer では、CNN の層に加えて Attention 系の層も使える', () => {
+    const transformer = nodeTypesForContext(defaultNodeCatalog, {
+      dataDim: '2d',
+      method: 'transformer',
+    }).map((def) => def.typeId)
+    const cnn = nodeTypesForContext(defaultNodeCatalog, { dataDim: '2d', method: 'cnn' }).map(
+      (def) => def.typeId,
+    )
+    expect(transformer).toEqual(expect.arrayContaining(cnn))
+    expect(transformer).toEqual(
+      expect.arrayContaining(['patch_embedding', 'self_attention', 'transformer_encoder_layer']),
+    )
+    expect(cnn).not.toContain('self_attention')
   })
 })
 

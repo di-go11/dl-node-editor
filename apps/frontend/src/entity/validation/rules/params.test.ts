@@ -47,7 +47,7 @@ describe('validateParams', () => {
       {
         id: 'relu1',
         kind: 'activation',
-        params: { activation_type: 'ACTIVATION_TYPE_GELU' },
+        params: { activation_type: 'ACTIVATION_TYPE_SWISH' },
         inputs: { x: 'graph-input' },
       },
     ])

@@ -178,4 +178,112 @@ describe('validateChannelConsistency', () => {
     ])
     expect(() => run(graph)).not.toThrow()
   })
+  describe('トークン列(埋め込みの次元 D をチャンネル数として追跡する)', () => {
+    it('Conv → PatchEmbedding → Transformer → TokensToFeatureMap → Conv がそろっていれば何も報告しない', () => {
+      const graph = buildGraph([
+        { id: 'conv1', kind: 'conv2d', params: { out_channels: 32 }, inputs: { x: 'graph-input' } },
+        {
+          id: 'patch',
+          kind: 'patch_embedding',
+          params: { in_channels: 32, embed_dim: 64 },
+          inputs: { x: ['conv1', 'y'] },
+        },
+        {
+          id: 'pos',
+          kind: 'positional_encoding',
+          params: { embed_dim: 64 },
+          inputs: { x: ['patch', 'y'] },
+        },
+        {
+          id: 'enc',
+          kind: 'transformer_encoder_layer',
+          params: { embed_dim: 64 },
+          inputs: { x: ['pos', 'y'] },
+        },
+        {
+          id: 'norm',
+          kind: 'layer_norm',
+          params: { num_features: 64 },
+          inputs: { x: ['enc', 'y'] },
+        },
+        { id: 'to_map', kind: 'tokens_to_feature_map', inputs: { x: ['norm', 'y'] } },
+        {
+          id: 'conv2',
+          kind: 'conv2d',
+          params: { in_channels: 64 },
+          inputs: { x: ['to_map', 'y'] },
+        },
+      ])
+      expect(run(graph)).toEqual([])
+    })
+
+    it('PatchEmbedding の in_channels が上流と違えば報告する', () => {
+      const graph = buildGraph([
+        { id: 'conv1', kind: 'conv2d', params: { out_channels: 32 }, inputs: { x: 'graph-input' } },
+        {
+          id: 'patch',
+          kind: 'patch_embedding',
+          params: { in_channels: 16, embed_dim: 64 },
+          inputs: { x: ['conv1', 'y'] },
+        },
+      ])
+      expect(run(graph)).toMatchObject([{ nodeId: 'patch', paramName: 'in_channels' }])
+    })
+
+    it('Attention の embed_dim が上流の D と違えば報告する', () => {
+      const graph = buildGraph([
+        { id: 'conv1', kind: 'conv2d', params: { out_channels: 32 }, inputs: { x: 'graph-input' } },
+        {
+          id: 'patch',
+          kind: 'patch_embedding',
+          params: { in_channels: 32, embed_dim: 64 },
+          inputs: { x: ['conv1', 'y'] },
+        },
+        {
+          id: 'attn',
+          kind: 'self_attention',
+          params: { embed_dim: 128 },
+          inputs: { x: ['patch', 'y'] },
+        },
+      ])
+      const issues = run(graph)
+      expect(issues).toMatchObject([{ nodeId: 'attn', paramName: 'embed_dim', port: 'x' }])
+      expect(issues[0]?.message).toContain('128')
+      expect(issues[0]?.message).toContain('64')
+    })
+
+    it('MultiHeadAttention は query / key / value のそれぞれを確かめ、出力の D は query に合わせる', () => {
+      const graph = buildGraph([
+        { id: 'a', kind: 'conv2d', params: { out_channels: 8 }, inputs: { x: 'graph-input' } },
+        {
+          id: 'q',
+          kind: 'patch_embedding',
+          params: { in_channels: 8, embed_dim: 64 },
+          inputs: { x: ['a', 'y'] },
+        },
+        {
+          id: 'kv',
+          kind: 'patch_embedding',
+          params: { in_channels: 8, embed_dim: 32 },
+          inputs: { x: ['a', 'y'] },
+        },
+        {
+          id: 'mha',
+          kind: 'multi_head_attention',
+          params: { embed_dim: 64 },
+          inputs: { query: ['q', 'y'], key: ['kv', 'y'], value: ['kv', 'y'] },
+        },
+        {
+          id: 'norm',
+          kind: 'layer_norm',
+          params: { num_features: 64 },
+          inputs: { x: ['mha', 'y'] },
+        },
+      ])
+      expect(run(graph)).toMatchObject([
+        { nodeId: 'mha', port: 'key', paramName: 'embed_dim' },
+        { nodeId: 'mha', port: 'value', paramName: 'embed_dim' },
+      ])
+    })
+  })
 })

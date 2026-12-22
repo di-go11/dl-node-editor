@@ -5,7 +5,14 @@ import {
   activationType,
   concatType,
   conv2dType,
+  layerNormType,
+  multiHeadAttentionType,
+  patchEmbeddingType,
   pooling2dType,
+  positionalEncodingType,
+  selfAttentionType,
+  tokensToFeatureMapType,
+  transformerEncoderLayerType,
   upsampleType,
 } from '../entity/node-catalog/entries'
 // 下の 5 つは typeof でキーを取り出すためだけに使う(値としては参照しない)。
@@ -114,6 +121,62 @@ describe('カタログのパラメータ名と契約の *Spec の一致', () => 
     expect(matches).toBe(true)
     expect(Object.keys(concatType.params)).toEqual([])
   })
+
+  it('PatchEmbedding', () => {
+    const matches: Equal<
+      keyof typeof patchEmbeddingType.params,
+      ParamsOf<Schemas['PatchEmbeddingSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('TokensToFeatureMap', () => {
+    const matches: Equal<
+      keyof typeof tokensToFeatureMapType.params,
+      ParamsOf<Schemas['TokensToFeatureMapSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('PositionalEncoding', () => {
+    const matches: Equal<
+      keyof typeof positionalEncodingType.params,
+      ParamsOf<Schemas['PositionalEncodingSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('LayerNorm', () => {
+    const matches: Equal<
+      keyof typeof layerNormType.params,
+      ParamsOf<Schemas['LayerNormSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('SelfAttention', () => {
+    const matches: Equal<
+      keyof typeof selfAttentionType.params,
+      ParamsOf<Schemas['SelfAttentionSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('MultiHeadAttention', () => {
+    const matches: Equal<
+      keyof typeof multiHeadAttentionType.params,
+      ParamsOf<Schemas['MultiHeadAttentionSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
+
+  it('TransformerEncoderLayer', () => {
+    const matches: Equal<
+      keyof typeof transformerEncoderLayerType.params,
+      ParamsOf<Schemas['TransformerEncoderLayerSpec']>
+    > = true
+    expect(matches).toBe(true)
+  })
 })
 
 describe('カタログの既定値が契約の型として成り立つ', () => {
@@ -135,7 +198,13 @@ describe('カタログの既定値が契約の型として成り立つ', () => {
   // カタログの enum は proto の名前のまま持つので、HTTP 用に変換した値を契約と比べる
 
   it('Activation の enum の選択肢を変換すると、契約の enum の値すべてになる', () => {
-    const allowed: readonly Schemas['ActivationType'][] = ['relu', 'sigmoid', 'softmax', 'tanh']
+    const allowed: readonly Schemas['ActivationType'][] = [
+      'relu',
+      'sigmoid',
+      'softmax',
+      'tanh',
+      'gelu',
+    ]
     const converted = activationType.params.activation_type.options.map(
       (option) =>
         toRustNodeSpec({ activation: { activation_type: option.value } })['activation_type'],
@@ -157,6 +226,45 @@ describe('カタログの既定値が契約の型として成り立つ', () => {
       (option) => toRustNodeSpec({ upsample: { upsample_mode: option.value } })['upsample_mode'],
     )
     expect(converted).toEqual(allowed)
+  })
+
+  it('PositionalEncoding の enum の選択肢を変換すると、契約の enum の値すべてになる', () => {
+    const allowed: readonly Schemas['PositionalEncodingType'][] = ['learned', 'sinusoidal']
+    const converted = positionalEncodingType.params.encoding_type.options.map(
+      (option) =>
+        toRustNodeSpec({ positional_encoding: { encoding_type: option.value } })['encoding_type'],
+    )
+    expect(converted).toEqual(allowed)
+  })
+
+  it('TransformerEncoderLayer の活性化関数は、契約の ActivationType の値になる', () => {
+    const allowed: readonly Schemas['ActivationType'][] = ['relu', 'gelu']
+    const converted = transformerEncoderLayerType.params.activation_type.options.map(
+      (option) =>
+        toRustNodeSpec({ transformer_encoder_layer: { activation_type: option.value } })[
+          'activation_type'
+        ],
+    )
+    expect(converted).toEqual(allowed)
+  })
+
+  it('Attention 系の層の既定値を変換すると、HTTP 用のスキーマを通る', () => {
+    const defaultsOf = (
+      params: Readonly<Record<string, { readonly default: string | number | boolean }>>,
+    ) => Object.fromEntries(Object.entries(params).map(([name, def]) => [name, def.default]))
+    const entries = [
+      patchEmbeddingType,
+      tokensToFeatureMapType,
+      positionalEncodingType,
+      layerNormType,
+      selfAttentionType,
+      multiHeadAttentionType,
+      transformerEncoderLayerType,
+    ] as const
+    for (const entry of entries) {
+      const spec = toRustNodeSpec({ [entry.typeId]: defaultsOf(entry.params) })
+      expect(rustNodeSpecSchema.safeParse(spec).success, entry.typeId).toBe(true)
+    }
   })
 
   it('既定値の層を変換すると、HTTP 用のスキーマを通る', () => {

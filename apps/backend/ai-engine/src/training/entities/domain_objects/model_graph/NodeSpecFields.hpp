@@ -31,7 +31,14 @@ enum class NodeKind : std::int64_t
     Unpooling = 6,
     Upsample = 7,
     Add = 8,
-    Concat = 9
+    Concat = 9,
+    PatchEmbedding = 10,
+    TokensToFeatureMap = 11,
+    PositionalEncoding = 12,
+    LayerNorm = 13,
+    SelfAttention = 14,
+    MultiHeadAttention = 15,
+    TransformerEncoderLayer = 16
 };
 
 inline NodeKind nodeKindOf(const Conv2DSpec &) { return NodeKind::Conv2D; }
@@ -44,6 +51,13 @@ inline NodeKind nodeKindOf(const UnpoolingSpec &) { return NodeKind::Unpooling; 
 inline NodeKind nodeKindOf(const UpsampleSpec &) { return NodeKind::Upsample; }
 inline NodeKind nodeKindOf(const AddSpec &) { return NodeKind::Add; }
 inline NodeKind nodeKindOf(const ConcatSpec &) { return NodeKind::Concat; }
+inline NodeKind nodeKindOf(const PatchEmbeddingSpec &) { return NodeKind::PatchEmbedding; }
+inline NodeKind nodeKindOf(const TokensToFeatureMapSpec &) { return NodeKind::TokensToFeatureMap; }
+inline NodeKind nodeKindOf(const PositionalEncodingSpec &) { return NodeKind::PositionalEncoding; }
+inline NodeKind nodeKindOf(const LayerNormSpec &) { return NodeKind::LayerNorm; }
+inline NodeKind nodeKindOf(const SelfAttentionSpec &) { return NodeKind::SelfAttention; }
+inline NodeKind nodeKindOf(const MultiHeadAttentionSpec &) { return NodeKind::MultiHeadAttention; }
+inline NodeKind nodeKindOf(const TransformerEncoderLayerSpec &) { return NodeKind::TransformerEncoderLayer; }
 
 // fingerprint の正規化文字列に使う層種名。
 inline std::string nodeKindTag(NodeKind kind)
@@ -70,6 +84,20 @@ inline std::string nodeKindTag(NodeKind kind)
         return "add";
     case NodeKind::Concat:
         return "concat";
+    case NodeKind::PatchEmbedding:
+        return "patch_embedding";
+    case NodeKind::TokensToFeatureMap:
+        return "tokens_to_feature_map";
+    case NodeKind::PositionalEncoding:
+        return "positional_encoding";
+    case NodeKind::LayerNorm:
+        return "layernorm";
+    case NodeKind::SelfAttention:
+        return "self_attention";
+    case NodeKind::MultiHeadAttention:
+        return "multi_head_attention";
+    case NodeKind::TransformerEncoderLayer:
+        return "transformer_encoder_layer";
     }
 
     throw std::runtime_error("nodeKindTag: 未知の NodeKind (" +
@@ -145,6 +173,44 @@ void visitSpecFields(Spec &p, F &&f)
     else if constexpr (std::is_same_v<T, ConcatSpec>)
     {
         // パラメータなし
+    }
+    else if constexpr (std::is_same_v<T, PatchEmbeddingSpec>)
+    {
+        f("in_channels", p.inChannels);
+        f("embed_dim", p.embedDim);
+        f("patch_size", p.patchSize);
+    }
+    else if constexpr (std::is_same_v<T, TokensToFeatureMapSpec>)
+    {
+        f("height", p.height);
+        f("width", p.width);
+    }
+    else if constexpr (std::is_same_v<T, PositionalEncodingSpec>)
+    {
+        f("encoding_type", p.encodingType);
+        f("num_tokens", p.numTokens);
+        f("embed_dim", p.embedDim);
+    }
+    else if constexpr (std::is_same_v<T, LayerNormSpec>)
+    {
+        f("num_features", p.numFeatures);
+        f("eps", p.eps);
+    }
+    else if constexpr (std::is_same_v<T, SelfAttentionSpec> || std::is_same_v<T, MultiHeadAttentionSpec>)
+    {
+        f("embed_dim", p.embedDim);
+        f("num_heads", p.numHeads);
+        f("dropout", p.dropout);
+        f("bias", p.bias);
+    }
+    else if constexpr (std::is_same_v<T, TransformerEncoderLayerSpec>)
+    {
+        f("embed_dim", p.embedDim);
+        f("num_heads", p.numHeads);
+        f("feedforward_dim", p.feedforwardDim);
+        f("dropout", p.dropout);
+        f("activation_type", p.activationType);
+        f("norm_first", p.normFirst);
     }
     else
     {

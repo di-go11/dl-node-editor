@@ -69,7 +69,7 @@ describe('validateContextCompat', () => {
       validationInput(validSegnetGraph(), { dataDim: '1d', method: 'cnn' }),
     )
     expect(issues[0]?.message).toBe(
-      'このノード(Conv2D)は現在の条件(1D / CNN)では使えません。使える条件: 2D / CNN',
+      'このノード(Conv2D)は現在の条件(1D / CNN)では使えません。使える条件: 2D / CNN、2D / Transformer',
     )
   })
 
@@ -91,7 +91,7 @@ describe('validateContextCompat', () => {
 
   it('該当するノードを指し示す(ログのクリックでフォーカスするため)', () => {
     const issues = validateContextCompat(
-      validationInput(validSegnetGraph(), { dataDim: '2d', method: 'transformer' }),
+      validationInput(validSegnetGraph(), { dataDim: '1d', method: 'cnn' }),
     )
     expect(issues.map((issue) => issue.nodeId)).toEqual([
       'conv1',

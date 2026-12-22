@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Upsample(補間による拡大)。
@@ -37,6 +37,6 @@ export const upsampleType = {
       help: '縦横をこの倍数に拡大する。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: '{upsample_mode} ×{scale_factor}',
 } satisfies NodeTypeDef

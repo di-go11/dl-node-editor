@@ -194,6 +194,7 @@ proto の定義は完了している。残りは C++ 側の対応。
   - `ModelArchitectureType` に `Unet` を追加し(encoder 3 段 + decoder 3 段、concat の skip connection)、CLI と grpcurl の両方で学習できることを確認する
 - [ ] 第 2 段(必要になったら): ConvTranspose2D、AdaptiveAvgPool、Dropout、Flatten、GroupNorm
 - [ ] 第 3 段(Self-Attention / Transformer): PatchEmbedding、TokensToFeatureMap、PositionalEncoding、LayerNorm、SelfAttention、MultiHeadAttention、TransformerEncoderLayer、TransformerDecoderLayer
+  - TransformerDecoderLayer 以外は実装済み(`feat/attention`。設計は `docs/issues/2026-12-21/Attention(Self-Attention・Transformer)の層の追加.md`)。GELU、トークン列どうしの Add、Linear のトークン列対応も済み
   - 前提: 形状推論でトークン列 `(L, D)` を扱えること、`PortKind::Tokens` による接続の確認
   - `ActivationType` に GELU を足す
   - DETR のような検出では出力が複数(クラスとボックス)になるため、「出力は 1 つ」の制限を外す設計が別に必要

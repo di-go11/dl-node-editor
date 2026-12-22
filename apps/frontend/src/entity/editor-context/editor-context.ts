@@ -50,12 +50,7 @@ export const DATA_DIM_OPTIONS: readonly ContextOption<DataDim>[] = [
 
 export const FEATURE_METHOD_OPTIONS: readonly ContextOption<FeatureMethod>[] = [
   { value: 'cnn', label: 'CNN', available: true },
-  {
-    value: 'transformer',
-    label: 'Transformer',
-    available: false,
-    note: 'Transformer 用のノードは近日実装予定です',
-  },
+  { value: 'transformer', label: 'Transformer', available: true },
 ]
 
 /** 起動時の条件。2D / CNN がメインの構成(指示書 4.3) */
