@@ -1,6 +1,6 @@
 #include "ConsoleProgressObserver.hpp"
 
-#include "training/entities/domain-objects/Metrics/MonitoredMetric.hpp"
+#include "training/entities/domain_objects/metrics/MonitoredMetric.hpp"
 
 #include <iostream>
 

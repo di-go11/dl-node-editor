@@ -339,7 +339,7 @@ target_compile_definitions(training_smoke_test PRIVATE
 #       libtorch 非依存。ai_engine_lib には依存せず、ThreadExecutor.cpp だけをビルドする。
 add_executable(thread_executor_test
 	tests/thread_executor_test.cpp
-	src/training/adapters/impl/parallelProcessFn/ThreadExecutor.cpp)
+	src/training/adapters/impl/parallel_process_fn/ThreadExecutor.cpp)
 target_include_directories(thread_executor_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src
 	${CMAKE_CURRENT_SOURCE_DIR}
@@ -361,8 +361,8 @@ set_property(TARGET device_config_test PROPERTY CXX_STANDARD 17)
 #       libtorch 非依存(entities のみ)。ai_engine_lib には依存せず、必要な .cpp だけをビルドする。
 add_executable(graph_shape_inference_test
 	tests/graph_shape_inference_test.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphValidation.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphShapeInference.cpp
+	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp
+	src/training/entities/domain_objects/model_graph/dag/GraphShapeInference.cpp
 )
 target_include_directories(graph_shape_inference_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -424,7 +424,7 @@ set_property(TARGET training_job_manager_test PROPERTY CXX_STANDARD 17)
 # GraphValidation.cpp(entities のみ、torch 非依存)だけを直接ビルドする。
 add_executable(training_proto_mapper_test
 	tests/training_proto_mapper_test.cpp
-	src/training/entities/domain-objects/ModelGraph/DAG/GraphValidation.cpp)
+	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp)
 target_include_directories(training_proto_mapper_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(training_proto_mapper_test PRIVATE ai_engine_grpc ai_engine_proto)
@@ -497,6 +497,19 @@ target_include_directories(optimizer_resume_options_test PRIVATE
 target_link_libraries(optimizer_resume_options_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}")
 target_link_options(optimizer_resume_options_test PRIVATE "-Wl,--allow-shlib-undefined")
 set_property(TARGET optimizer_resume_options_test PROPERTY CXX_STANDARD 17)
+
+## 7. Self-Attention / Transformer の層(形状推論との一致、CNN + Transformer のグラフの学習と checkpoint の往復)
+add_executable(attention_layers_test tests/attention_layers_test.cpp)
+target_include_directories(attention_layers_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/src
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${TORCH_INCLUDE_DIRS}
+)
+target_link_libraries(attention_layers_test PRIVATE ai_engine_lib "${TORCH_LIBRARIES}")
+target_link_options(attention_layers_test PRIVATE "-Wl,--allow-shlib-undefined")
+set_property(TARGET attention_layers_test PROPERTY CXX_STANDARD 17)
+target_compile_definitions(attention_layers_test PRIVATE
+	ATTENTION_LAYERS_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/attention_layers_tmp")
 # =====CIテスト用の設定=====
 enable_testing()
 
@@ -520,6 +533,7 @@ add_test(NAME device_parity_test COMMAND device_parity_test)
 add_test(NAME loss_function_test COMMAND loss_function_test)
 add_test(NAME torch_add_test COMMAND torch_add_test)
 add_test(NAME torch_concat_test COMMAND torch_concat_test)
+add_test(NAME attention_layers_test COMMAND attention_layers_test)
 add_test(NAME optimizer_resume_options_test COMMAND optimizer_resume_options_test)
 add_test(NAME thread_executor_test COMMAND thread_executor_test)
 add_test(NAME dataset_label_map_test COMMAND dataset_label_map_test)
@@ -548,6 +562,7 @@ set_tests_properties(device_parity_test PROPERTIES LABELS "cpu")
 set_tests_properties(loss_function_test PROPERTIES LABELS "cpu")
 set_tests_properties(torch_add_test PROPERTIES LABELS "cpu")
 set_tests_properties(torch_concat_test PROPERTIES LABELS "cpu")
+set_tests_properties(attention_layers_test PROPERTIES LABELS "cpu")
 set_tests_properties(optimizer_resume_options_test PROPERTIES LABELS "cpu")
 set_tests_properties(thread_executor_test PROPERTIES LABELS "cpu")
 set_tests_properties(dataset_label_map_test PROPERTIES LABELS "cpu")

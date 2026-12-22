@@ -4,7 +4,7 @@
 #include <string>
 
 #include "training/application/impl/TrainingResumeState.hpp"
-#include "training/entities/domain-objects/TrainingStatus.hpp"
+#include "training/entities/domain_objects/TrainingStatus.hpp"
 
 // インターフェース、クラスの前方宣言
 class TrainParam;

@@ -1,8 +1,8 @@
 // TrainModelUsecaseが学習過程(EpochMetrics)のオブジェクトに書き込むたびに発火してgRPCに伝える。
 #pragma once
 
-#include "training/entities/domain-objects/TrainingStatus.hpp"
-#include "training/entities/domain-objects/EpochReport.hpp"
+#include "training/entities/domain_objects/TrainingStatus.hpp"
+#include "training/entities/domain_objects/EpochReport.hpp"
 
 #include <string>
 

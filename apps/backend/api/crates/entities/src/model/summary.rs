@@ -64,7 +64,7 @@ impl ModelSummary {
     pub fn last_run(&self) -> &LastRunSummary {
         &self.last_run
     }
-    /// そのモデルの全 run を通して記録された完了エポック数(epoch は 0 始まりなので、最大値 + 1)。
+    /// そのモデルの全 run を通して記録された完了エポック数(記録された epoch の最大値。epoch は 1 始まりの「終了したエポック数」)。
     /// save_last_every > 1 だと checkpoint はこれより前のエポックのことがある(issue doc 作業 5 の注意)
     pub fn completed_epochs(&self) -> u32 {
         self.completed_epochs

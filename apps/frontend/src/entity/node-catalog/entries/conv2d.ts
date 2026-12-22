@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Conv2D(2 次元の畳み込み)。
@@ -64,6 +64,6 @@ export const conv2dType = {
       help: 'カーネルの要素の間隔。大きくすると計算量を増やさず広い範囲を見られる。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: '{in_channels}→{out_channels}, k{kernel_size}',
 } satisfies NodeTypeDef

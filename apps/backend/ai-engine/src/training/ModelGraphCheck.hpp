@@ -1,8 +1,8 @@
 #pragma once
 
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
 
 #include <string>
 #include <vector>

@@ -1,5 +1,5 @@
 #include "checkpoint/infrastructure/torch/ModelGraphArchive.hpp"
-#include "training/entities/domain-objects/ModelGraph/NodeSpecFields.hpp"
+#include "training/entities/domain_objects/model_graph/NodeSpecFields.hpp"
 
 #include <torch/torch.h>
 
@@ -15,9 +15,11 @@ namespace checkpoint::infrastructure::libtorch
 namespace
 {
     // NodeSpec の alternative が増減したらここで気付けるようにする。
-    // 増やした場合は NodeSpecFields.hpp(NodeKind・フィールド列挙)の更新と、
-    // 下の readLayer の分岐追加、kModelGraphArchiveVersion のインクリメントが必要。
-    static_assert(std::variant_size_v<NodeSpec> == 10,
+    // 増やした場合は NodeSpecFields.hpp(NodeKind・フィールド列挙)の更新と、下の readLayer の分岐追加が必要。
+    // 種類を末尾に足すだけなら、読み書きの形は変わらないので kModelGraphArchiveVersion は上げない
+    // (上げると、それより前の checkpoint が「古いフォーマット」として読めなくなる)。
+    // 既存の種類のフィールドを変えるときは上げる。
+    static_assert(std::variant_size_v<NodeSpec> == 17,
                   "NodeSpec の要素数が変わりました。ModelGraphArchive の対応を更新してください。");
 
     // archive への読み書きヘルパ。スカラーは 1 要素テンソルとして保存する
@@ -175,6 +177,20 @@ namespace
             return NodeSpec{readSpec<AddSpec>(r)};
         case NodeKind::Concat:
             return NodeSpec{readSpec<ConcatSpec>(r)};
+        case NodeKind::PatchEmbedding:
+            return NodeSpec{readSpec<PatchEmbeddingSpec>(r)};
+        case NodeKind::TokensToFeatureMap:
+            return NodeSpec{readSpec<TokensToFeatureMapSpec>(r)};
+        case NodeKind::PositionalEncoding:
+            return NodeSpec{readSpec<PositionalEncodingSpec>(r)};
+        case NodeKind::LayerNorm:
+            return NodeSpec{readSpec<LayerNormSpec>(r)};
+        case NodeKind::SelfAttention:
+            return NodeSpec{readSpec<SelfAttentionSpec>(r)};
+        case NodeKind::MultiHeadAttention:
+            return NodeSpec{readSpec<MultiHeadAttentionSpec>(r)};
+        case NodeKind::TransformerEncoderLayer:
+            return NodeSpec{readSpec<TransformerEncoderLayerSpec>(r)};
         }
 
         throw std::runtime_error(

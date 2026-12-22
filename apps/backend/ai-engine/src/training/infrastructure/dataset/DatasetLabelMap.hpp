@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "training/entities/domain-objects/ImageAnnotationConfig.hpp"
+#include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
 #include "training/entities/image/ColorLabelMap.hpp"
 
 // データセットの形式に応じて、マスクの色とクラス ID の対応(ColorLabelMap)を作る。

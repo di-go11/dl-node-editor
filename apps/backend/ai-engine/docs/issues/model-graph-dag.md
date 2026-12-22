@@ -261,8 +261,8 @@ C++ 側(1〜6)で ADR の範囲は完了する。Rust・フロントエンド・
 
 | ファイル | 内容 |
 |---|---|
-| `domain-objects/GraphNode.hpp` | `PortRef{nodeId, port}`(`nodeId` が空 = グラフ入力)、`NodeInput{port, source}`、`GraphNode{id, layer, inputs}` |
-| `domain-objects/LayerPorts.hpp` | ノード型カタログ。`LayersParams` の各型 → 入力ポート(名前・必須・可変長)と出力ポートの一覧。`LayersParamsFields.hpp` と同じく「層を足したらここを直す」唯一の場所にする |
+| `domain_objects/GraphNode.hpp` | `PortRef{nodeId, port}`(`nodeId` が空 = グラフ入力)、`NodeInput{port, source}`、`GraphNode{id, layer, inputs}` |
+| `domain_objects/LayerPorts.hpp` | ノード型カタログ。`LayersParams` の各型 → 入力ポート(名前・必須・可変長)と出力ポートの一覧。`LayersParamsFields.hpp` と同じく「層を足したらここを直す」唯一の場所にする |
 | `graph/GraphTopology.{hpp,cpp}` | `topologicalOrder(graph)`(Kahn 法。同順位は `nodes` の並び順)、閉路を見つけたら例外 |
 | `graph/GraphStructureValidator.{hpp,cpp}` | 構造の検証: ID の重複と文字種、参照先のノードとポートの存在、未知のポート名、必須ポートの未接続、1 つの入力ポートへの重複接続、`outputs` が 1 つであること、閉路。エラーは「どのノードのどのポートか」をメッセージに含める |
 | `graph/LinearGraphConverter.{hpp,cpp}` | `linearToGraph(std::vector<LayersConfig>)`。ID は `n0, n1, ...`。各ノードの `x` = 直前のノードの `y`。IndexedPooling / Unpooling の対応は、ここで LIFO を使って解決し、`indices` のエッジにする(対応しない場合は例外) |

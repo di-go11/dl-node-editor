@@ -4,19 +4,19 @@
 
 #include <torch/torch.h>
 
-#include "training/entities/domain-objects/LossConfig.hpp"
-#include "training/entities/domain-objects/LossType.hpp"
+#include "training/entities/domain_objects/LossConfig.hpp"
+#include "training/entities/domain_objects/LossType.hpp"
 
 #include "training/adapters/interfaces/ILoss.hpp"
 #include "training/adapters/interfaces/ILossFactory.hpp"
 
-#include "training/infrastructure/torchFunc/TorchLossFactory.hpp"
-#include "training/infrastructure/torchFunc/BoundaryLoss.hpp"
-#include "training/infrastructure/torchFunc/CrossEntropy.hpp"
-#include "training/infrastructure/torchFunc/ComboLoss.hpp"
-#include "training/infrastructure/torchFunc/DiceLoss.hpp"
-#include "training/infrastructure/torchFunc/FocalLoss.hpp"
-#include "training/infrastructure/torchFunc/MseLoss.hpp"
+#include "training/infrastructure/torch_func/TorchLossFactory.hpp"
+#include "training/infrastructure/torch_func/BoundaryLoss.hpp"
+#include "training/infrastructure/torch_func/CrossEntropy.hpp"
+#include "training/infrastructure/torch_func/ComboLoss.hpp"
+#include "training/infrastructure/torch_func/DiceLoss.hpp"
+#include "training/infrastructure/torch_func/FocalLoss.hpp"
+#include "training/infrastructure/torch_func/MseLoss.hpp"
 
 namespace
 {

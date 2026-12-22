@@ -250,7 +250,7 @@ val.wait_hasNext                59      1584.108      26.849       0.000      42
 
 実装(ユーザー自身による実装。3段階で進めた)
 
-- `IParallelExecutor`(`application/interfaces/parallelProcessFn/`): `parallelFor(count, body)` の契約。`body` は `const std::function<void(size_t)> &`(右辺値のラムダを直接渡せるようにするため `const` 参照にした)
+- `IParallelExecutor`(`application/interfaces/parallel_process_fn/`): `parallelFor(count, body)` の契約。`body` は `const std::function<void(size_t)> &`(右辺値のラムダを直接渡せるようにするため `const` 参照にした)
 - `SequentialExecutor`: 呼び出したスレッドで、逐次に実行する版。基準(正解)として使う。`.config` の `thread_count = 1` で選ばれる
 - `ThreadExecutor`: `std::thread` を `min(threadCount, count)` 本作り、共有の `std::atomic<size_t>` カウンタ(`fetch_add`)から、各スレッドが次の添字を早い者勝ちで取っていく(動的スケジューリング)。JPEG のデコード時間が画像ごとに大きくばらつくため、静的な範囲分割より、動的な割り当てのほうが負荷が均等になりやすいと判断した
 - `SegmentationDatasetRepository::getNextBatch()` の `for` ループを `_parallelExecutor->parallelFor(count, ...)` に置き換えた。結果は `std::vector<NormalizedImageData> inputs(count)` / `std::vector<std::optional<ImageData>> targets(count)`(`ImageData` は既定コンストラクタを持たないため `optional`)に、添字の位置へ書き込む
@@ -347,7 +347,7 @@ val.wait_hasNext                59      1584.108      26.849       0.000      42
 ### 影響範囲
 
 - 段階2: 新規 Decorator(`ISegmentationData` / `IImagePreprocessor` / `IImageDecoder` 用)、`DatasetRepositoryFactory`(`ITimeRecorder` を受け取る)、`TrainingApp.cpp`
-- 並列化(実装済み): 新規 `IParallelExecutor` / `SequentialExecutor` / `ThreadExecutor`(`application/interfaces/parallelProcessFn/`、`adapters/impl/parallelProcessFn/`)、`SegmentationDatasetRepository`、`DatasetRepositoryFactory`、`TrainingApp.cpp`、`AppConfig.hpp` / `ConfigReader.cpp` / `.config`(`thread_count`)、`tests/training_smoke_test.cpp`
+- 並列化(実装済み): 新規 `IParallelExecutor` / `SequentialExecutor` / `ThreadExecutor`(`application/interfaces/parallel_process_fn/`、`adapters/impl/parallel_process_fn/`)、`SegmentationDatasetRepository`、`DatasetRepositoryFactory`、`TrainingApp.cpp`、`AppConfig.hpp` / `ConfigReader.cpp` / `.config`(`thread_count`)、`tests/training_smoke_test.cpp`
 
 ### 完了条件
 

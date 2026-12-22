@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Unpooling(indices を使って元の位置に戻す拡大)。
@@ -30,6 +30,6 @@ export const unpoolingType = {
     stride: { kind: 'int', label: 'ストライド', default: 2, min: 1 },
     padding: { kind: 'int', label: 'パディング', default: 0, min: 0 },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: 'k{kernel_size}',
 } satisfies NodeTypeDef

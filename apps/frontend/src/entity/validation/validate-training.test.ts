@@ -118,9 +118,9 @@ describe('float_precision', () => {
     expect(check(validSettings({ device: 'cpu', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual([
       'training/precision-unsupported @ float_precision',
     ])
-    expect(check(validSettings({ device: 'cuda:1', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual(
-      ['training/precision-unsupported @ float_precision'],
-    )
+    expect(check(validSettings({ device: 'cuda:1', floatPrecision: 'bf16' }), ['cuda:0'])).toEqual([
+      'training/precision-unsupported @ float_precision',
+    ])
   })
 
   it('一覧がまだなければ確かめない(学習の開始前に C++ が確かめる)', () => {

@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "training/infrastructure/torchFunc/SeedApplier.hpp"
+#include "training/infrastructure/torch_func/SeedApplier.hpp"
 
 namespace
 {

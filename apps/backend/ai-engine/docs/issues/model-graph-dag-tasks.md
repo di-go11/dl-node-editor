@@ -27,7 +27,7 @@
   - デフォルト構築ができないので、「未設定」を `optional` の `nullopt` で表す。`StartTrainingCommand command;` と宣言してからフィールドを埋める既存の書き方と両立する。`TrainingJob` は `has_value()` で未設定を例外にする
 - **checkpoint まわりは、データとしての `ModelGraph` のまま。** `RestoredCheckpoint::graph` と `TorchCheckpointStore` は `ModelGraph` を持ち、`CheckpointModelLoader` が、読んだグラフを `create` で検証してからモデルを組む(ファイルは外から来る入力のため)。
 - **fingerprint の文字列は v2。** ノードは `nodes` の並び順のまま書く(実行順に直さない)。重みの初期値と `parameters()` の順番が並び順で決まるため。ノード ID、入力の接続、`outputs` を含める。
-- **`ModelGraphBuilder`(新規、`DAG/ModelGraphBuilder.hpp`)は検証しない。** `build()` が返すのは検証前の `ModelGraph` で、`ValidatedModelGraph::create` が検証する(検証の責務を 1 か所に集める)。`add(layer)` は直前のノードの `y` を `x` につなぎ、`add(layer, inputs)` は入力を明示する(SegNet の `indices`)。
+- **`ModelGraphBuilder`(新規、`dag/ModelGraphBuilder.hpp`)は検証しない。** `build()` が返すのは検証前の `ModelGraph` で、`ValidatedModelGraph::create` が検証する(検証の責務を 1 か所に集める)。`add(layer)` は直前のノードの `y` を `x` につなぎ、`add(layer, inputs)` は入力を明示する(SegNet の `indices`)。
 
 ### 完了したもの(コミット別)
 
@@ -40,7 +40,7 @@
 - [x] 変更前の計算結果を記録するテスト(`tests/model_graph_golden_test.cpp`、`2c50f64`)
   - 小さい SegNet 型のグラフを CPU・固定 seed で動かし、構築直後のパラメータ、順伝播の出力、学習 3 ステップの loss、学習後の出力を期待値と比べる
   - 期待値は線形リスト版のコードで取得した。DAG 化の後も値を変えないこと
-- [x] ModelGraph 関係のファイルを `entities/domain-objects/ModelGraph/` にまとめた(`41b64aa`。移動と include の書き換えだけ)
+- [x] ModelGraph 関係のファイルを `entities/domain_objects/model_graph/` にまとめた(`41b64aa`。移動と include の書き換えだけ)
 - [x] proto: 層とグラフの定義を `model_graph.proto`(パッケージ `model.v1`)に分け、`ModelGraph` を `nodes` / `outputs` にした(`bdc292a`)
 - [x] entities: `GraphNode` / `NodeInput` / `PortRef` を追加し、`ModelGraph` を `nodes` / `outputs` にした(`bdc292a`)
 - [x] entities: `ValidatedModelGraph`(検証とトポロジカルソートを通ったグラフ。`create` からしか作れない)(`bdc292a`)
@@ -55,7 +55,7 @@
 | 項目 | ADR の記述 | 実際 |
 |---|---|---|
 | ブランチ | `feat/model-graph-dag` | `feat/DAG-struct` |
-| 置き場所 | `entities/graph/`、`domain-objects/GraphNode.hpp`、`domain-objects/LayerPorts.hpp` | `domain-objects/ModelGraph/DAG/`、`domain-objects/ModelGraph/NodePorts.hpp` |
+| 置き場所 | `entities/graph/`、`domain_objects/GraphNode.hpp`、`domain_objects/LayerPorts.hpp` | `domain_objects/model_graph/dag/`、`domain_objects/model_graph/NodePorts.hpp` |
 | 進める順番 | C++ のドメイン → proto | proto を先に変更した(そのため、今はビルドできない) |
 | proto のパッケージ | `training.v1` の中 | 層とグラフは `model.v1`(`model_graph.proto`)に分けた |
 | 検証の結果の持ち方 | 関数 `validateGraph` | 型 `ValidatedModelGraph`(検証済みであることを型で表す) |
@@ -65,21 +65,21 @@
 ### 今のディレクトリ構成
 
 ```
-src/training/entities/domain-objects/ModelGraph/
+src/training/entities/domain_objects/model_graph/
 ├── ModelGraph.hpp                  nodes / outputs
 ├── ModelGraphFingerprint.{hpp,cpp} 正規化文字列は v2(nodes と接続を含む)
 ├── PortShape.hpp                   形状(C, H, W)
-├── NodeSpec.hpp                    ノードの仕様の variant(Layers/ の型を並べる)
+├── NodeSpec.hpp                    ノードの仕様の variant(layers/ の型を並べる)
 ├── NodeSpecFields.hpp              NodeKind と、各 *Spec のフィールドの列挙
 ├── NodePorts.hpp / PortKinds.hpp    ノードの種類ごとのポートの定義
 ├── NodeShapeRules.hpp              ノードの種類ごとの形状の規則
-├── DAG/
+├── dag/
 │   ├── GraphNode.hpp               PortRef / NodeInput / GraphNode
 │   ├── GraphValidation.{hpp,cpp}   GraphValidationError / ValidatedModelGraph
 │   ├── GraphShapeInference.{hpp,cpp} 形状推論(validateGraphShapes)
 │   ├── ModelGraphBuilder.hpp       層を足していって ModelGraph を組み立てる(検証はしない)
 │   └── NodeChecker.hpp             ノード ID の文字種の確認
-└── Layers/                         各ノードの *Spec(Add / Concat などパラメータのないものも含む)
+└── layers/                         各ノードの *Spec(Add / Concat などパラメータのないものも含む)
     └── 各ノードの *Spec.hpp、ActivationType、PoolingType、UpsampleMode
 ```
 
@@ -89,7 +89,7 @@ A → B の順に進める。A のポートの定義は、B の `TorchModel` で
 
 ### A. 検証まわり(entities)
 
-- [x] **ノード ID の文字種を「使える文字だけを許す」方式にする**(`DAG/NodeChecker.hpp`)(済み: 英数字・`-`・`_` だけを通す。空は `false`、上限は 64 文字)
+- [x] **ノード ID の文字種を「使える文字だけを許す」方式にする**(`dag/NodeChecker.hpp`)(済み: 英数字・`-`・`_` だけを通す。空は `false`、上限は 64 文字)
   - 今は禁止する文字を並べる方式で、`;` `[` `]` `=`、日本語、制御文字などが通る。fingerprint の正規化文字列が `;` `:` `|` `[` `]` を区切りに使うため、少なくともこれらは通してはいけない
   - `validateGraphStructure` のエラーメッセージは「英数字・`-`・`_` のみ」と書いているので、実装をそれに合わせる(`std::isalnum` または `-` `_`)
   - ID が空のときに例外を投げているのをやめ、`false` を返す(空の確認は `validateGraphStructure` 側にある)
@@ -133,19 +133,19 @@ A → B の順に進める。A のポートの定義は、B の `TorchModel` で
 - [x] **先に決める: `StartTrainingCommand` と `IModelFactory::create` が受け取る型**(決定: `ValidatedModelGraph`。`StartTrainingCommand` では `optional` で持つ。「現在の状態」の「決めたこと」を参照)
   - `ValidatedModelGraph` にする(検証を通していないグラフではコンパイルが通らない。mapper・CLI のプリセット・checkpoint の読み込みが、それぞれ `create` を呼ぶ)← 推奨
   - `ModelGraph` のままにして、`TorchModel` のコンストラクタで `create` を呼ぶ(変更は少ないが、エラーが出るのがモデルを作る時点まで遅れる)
-- [x] a. `ModelGraph/ModelGraphFingerprint.cpp`: `graph.nodes` を回す。正規化文字列にノード ID、入力の接続、`outputs` を足し、先頭を `v2;` にする
+- [x] a. `model_graph/ModelGraphFingerprint.cpp`: `graph.nodes` を回す。正規化文字列にノード ID、入力の接続、`outputs` を足し、先頭を `v2;` にする
 - [x] b. `application/impl/StartTrainingCommand.hpp`、`adapters/interfaces/IModelFactory.hpp`: 上で決めた型に合わせる
 - [x] c. `adapters/interfaces/ILayer.hpp`: `forward` を `std::vector<at::Tensor> forward(const std::vector<at::Tensor> &inputs)` にする(並びは `nodePortsOf` のポート順)。`IIndicesSource.hpp` / `IIndicesSink.hpp` を削除する
-- [x] d. `infrastructure/torchFunc/Torch*Layer.{hpp,cpp}`(7 種類): 新しい `forward` に合わせる
+- [x] d. `infrastructure/torch_func/Torch*Layer.{hpp,cpp}`(7 種類): 新しい `forward` に合わせる
   - 5 種類は `{_module->forward(inputs[0])}` を返すだけ
   - `TorchIndexPoolingLayer` は `{pooled, indices}` を返す。`TorchUnpoolingLayer` は `inputs[0]`(x)と `inputs[1]`(indices)を受け取る
   - `_lastIndices` / `takeIndices` / `provideIndices` を削除する
-- [x] e. `infrastructure/torchModel/TorchModel.{hpp,cpp}`: DAG のインタプリタにする
+- [x] e. `infrastructure/torch_model/TorchModel.{hpp,cpp}`: DAG のインタプリタにする
   - 層は **`nodes` の並び順**で作る(`getOrder()` の順ではない)。重みの初期値と `parameters()` の順番がこれで決まる
   - 構築時に、接続を添字に直して持つ(入力ごとに「グラフ入力か」「どのノードの何番目の出力か」)。ポート名から位置を引くのに `nodePortsOf` を使う
   - `forward`: `getOrder()` の順に回し、ノードごとの出力を表に入れて受け渡す。最後に `outputs[0]` が指すテンソルを返す
   - LIFO スタック、`_useIndices`、`dynamic_cast` を削除する
-- [x] f. `infrastructure/torchModel/ModelGraphArchive.{hpp,cpp}`: format を v3 にする
+- [x] f. `infrastructure/torch_model/ModelGraphArchive.{hpp,cpp}`: format を v3 にする
   - 保存するもの: ノード数、各ノードの ID・層(今の `writeLayer` を流用)・入力の接続、`outputs`
   - v2 以前は「未対応の古いフォーマット」の例外にする
 - [x] g. 型の変更への追従: `CheckpointArchiveIO.cpp`、`CheckpointModelLoader.cpp`、`TorchCheckpointStore.cpp`、`TorchModelFactory.cpp`、`TrainingJob.cpp`(`layers.empty()` → `nodes.empty()`)。checkpoint から読んだグラフも `create` を通す
@@ -166,7 +166,7 @@ A → B の順に進める。A のポートの定義は、B の `TorchModel` で
 
 ### C. 形状推論による検証
 
-- [x] `validateGraphShapes(graph, 入力の C / H / W, クラス数)` を entities に追加する(`DAG/GraphShapeInference.{hpp,cpp}`、層ごとの規則は `NodeShapeRules.hpp`。Linear は最後の次元に作用する。最終出力の H / W = 入力の H / W も確認する)
+- [x] `validateGraphShapes(graph, 入力の C / H / W, クラス数)` を entities に追加する(`dag/GraphShapeInference.{hpp,cpp}`、層ごとの規則は `NodeShapeRules.hpp`。Linear は最後の次元に作用する。最終出力の H / W = 入力の H / W も確認する)
   - 層ごとの規則: Conv2D / Pooling は PyTorch の出力サイズの式(dilation を含む)、Unpooling は `(H-1)*stride - 2*padding + kernel`、BatchNorm は `num_features == C`、Linear は最後の次元 `== in_features`
   - 確認: 前の層の出力チャンネル数 = Conv2D の `in_channels`、Unpooling の `x` と `indices` の形状が一致、出力サイズが 1 以上、最終出力のチャンネル数 = クラス数
 - [ ] `runTrainingJob` で、labelmap を読んでクラス数が決まった直後(モデルを組み立てる前)に呼ぶ
@@ -188,12 +188,13 @@ proto の定義は完了している。残りは C++ 側の対応。
 
 ### E. 層の追加
 
-層ごとに: `Layers/*Spec.hpp`、`ModelGraph/NodeSpec.hpp` の include と variant(末尾に追加)、`ModelGraph/NodeSpecFields.hpp`(`NodeKind` は末尾に追加、`nodeKindOf`、`visitSpecFields`)、形状の規則、`Torch*Layer`、`TorchLayerBuilder`、proto の `NodeSpec`、mapper、テスト。ポートの定義は `NodePorts.hpp` に書いてある。`ModelGraphArchive` の `static_assert` の要素数も更新する。
+層ごとに: `layers/*Spec.hpp`、`model_graph/NodeSpec.hpp` の include と variant(末尾に追加)、`model_graph/NodeSpecFields.hpp`(`NodeKind` は末尾に追加、`nodeKindOf`、`visitSpecFields`)、形状の規則、`Torch*Layer`、`TorchLayerBuilder`、proto の `NodeSpec`、mapper、テスト。ポートの定義は `NodePorts.hpp` に書いてある。`ModelGraphArchive` の `static_assert` の要素数も更新する。
 
 - [ ] **第 1 段(分岐と合流を動かす)**: Add、Concat、Upsample
   - `ModelArchitectureType` に `Unet` を追加し(encoder 3 段 + decoder 3 段、concat の skip connection)、CLI と grpcurl の両方で学習できることを確認する
 - [ ] 第 2 段(必要になったら): ConvTranspose2D、AdaptiveAvgPool、Dropout、Flatten、GroupNorm
 - [ ] 第 3 段(Self-Attention / Transformer): PatchEmbedding、TokensToFeatureMap、PositionalEncoding、LayerNorm、SelfAttention、MultiHeadAttention、TransformerEncoderLayer、TransformerDecoderLayer
+  - TransformerDecoderLayer 以外は実装済み(`feat/attention`。設計は `docs/issues/2026-12-21/Attention(Self-Attention・Transformer)の層の追加.md`)。GELU、トークン列どうしの Add、Linear のトークン列対応も済み
   - 前提: 形状推論でトークン列 `(L, D)` を扱えること、`PortKind::Tokens` による接続の確認
   - `ActivationType` に GELU を足す
   - DETR のような検出では出力が複数(クラスとボックス)になるため、「出力は 1 つ」の制限を外す設計が別に必要

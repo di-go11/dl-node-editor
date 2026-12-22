@@ -12,10 +12,16 @@ package model.v1;
 //   - outputs は、当面 1 つだけ
 //
 // ポート名(層の種類ごと):
-//   層                 入力ポート        出力ポート
-//   Unpooling          x, indices        y
-//   IndexedPooling     x                 y, indices
-//   それ以外           x                 y
+//   層                 入力ポート            出力ポート
+//   Unpooling          x, indices            y
+//   IndexedPooling     x                     y, indices
+//   MultiHeadAttention query, key, value     y
+//   それ以外           x                     y
+//
+// ポートの種類(特徴マップ (N, C, H, W) / トークン列 (N, L, D))は、層ごとに決まっている。
+//   特徴マップ → トークン列: PatchEmbedding。トークン列 → 特徴マップ: TokensToFeatureMap
+//   トークン列だけ: PositionalEncoding, SelfAttention, MultiHeadAttention, TransformerEncoderLayer
+//   どちらでもよい: Activation, Add(入力はすべて同じ種類), LayerNorm, Linear
 //
 // 形状(チャンネル数など)の整合は、ここでは確認しない。合っていなければ、学習の開始時に失敗する。
 // 実際に送れる例: apps/backend/ai-engine/configs/segnet_dag.json
@@ -67,6 +73,13 @@ message NodeSpec {
         UpsampleSpec upsample = 8;
         AddSpec add = 9;
         ConcatSpec concat = 10;
+        PatchEmbeddingSpec patch_embedding = 11;
+        TokensToFeatureMapSpec tokens_to_feature_map = 12;
+        PositionalEncodingSpec positional_encoding = 13;
+        LayerNormSpec layer_norm = 14;
+        SelfAttentionSpec self_attention = 15;
+        MultiHeadAttentionSpec multi_head_attention = 16;
+        TransformerEncoderLayerSpec transformer_encoder_layer = 17;
     }
 }
 
@@ -98,6 +111,7 @@ enum ActivationType {
     ACTIVATION_TYPE_SIGMOID = 2;
     ACTIVATION_TYPE_SOFTMAX = 3;
     ACTIVATION_TYPE_TANH = 4;
+    ACTIVATION_TYPE_GELU = 5;
 }
 message IndexedPoolingSpec {int64 kernel_size = 1; int64 stride = 2; int64 padding = 3;}
 message UnpoolingSpec {int64 kernel_size = 1; int64 stride = 2; int64 padding = 3;}
@@ -115,4 +129,76 @@ message AddSpec {
 
 // 入力をチャンネル方向に結合する。結合する次元は固定なので、パラメータはない。
 message ConcatSpec {
+}
+
+// ----Self-Attention / Transformer----
+// トークン列 (N, L, D) を扱う層(L = トークン数、D = 埋め込みの次元)。
+// embed_dim は、つながっているトークン列の D と一致していること。
+// num_heads を持つ層では、embed_dim が num_heads で割り切れること。
+
+// 特徴マップ (N, C, H, W) をパッチに分けて、トークン列 (N, L, D) にする(ViT の入口)。
+// kernel = stride = patch_size の畳み込みで埋め込み、L = (H / patch_size) * (W / patch_size)。
+// H と W は patch_size で割り切れること。トークンは行優先(左上から右へ)に並ぶ。
+message PatchEmbeddingSpec {
+    int64 in_channels = 1;
+    int64 embed_dim = 2;
+    int64 patch_size = 3;
+}
+
+// トークン列 (N, L, D) を特徴マップ (N, D, height, width) に並べ直す。height * width = L であること。
+// 並びは PatchEmbedding と同じ行優先。学習するパラメータはない。
+message TokensToFeatureMapSpec {
+    int64 height = 1;
+    int64 width = 2;
+}
+
+enum PositionalEncodingType {
+    POSITIONAL_ENCODING_TYPE_UNSPECIFIED = 0;
+    POSITIONAL_ENCODING_TYPE_LEARNED = 1;    // 学習するパラメータ (1, num_tokens, embed_dim) を足す
+    POSITIONAL_ENCODING_TYPE_SINUSOIDAL = 2; // sin / cos の固定値を足す。num_tokens は使わない
+}
+
+// トークン列に位置の情報を足す。形は変わらない。
+// learned では、入力のトークン数 L = num_tokens であること。
+message PositionalEncodingSpec {
+    PositionalEncodingType encoding_type = 1;
+    int64 num_tokens = 2;
+    int64 embed_dim = 3;
+}
+
+// Layer Normalization。形は変わらない。
+// トークン列では D、特徴マップでは画素ごとに C の方向で正規化する。num_features はその次元の大きさ。
+message LayerNormSpec {
+    int64 num_features = 1;
+    double eps = 2; // 0 より大きいこと
+}
+
+// Multi-head Self-Attention(query = key = value = x)。形は変わらない。
+message SelfAttentionSpec {
+    int64 embed_dim = 1;
+    int64 num_heads = 2;
+    double dropout = 3; // attention の重みにかける dropout の確率。0 以上 1 未満
+    bool bias = 4;      // 入力・出力の射影にバイアスを持たせるか
+}
+
+// Multi-head Attention。query (Lq, D), key (Lk, D), value (Lk, D) → y (Lq, D)。
+// 3 つの入力ポートに同じ出力をつなげば SelfAttention と同じになる。
+message MultiHeadAttentionSpec {
+    int64 embed_dim = 1;
+    int64 num_heads = 2;
+    double dropout = 3; // attention の重みにかける dropout の確率。0 以上 1 未満
+    bool bias = 4;      // 入力・出力の射影にバイアスを持たせるか
+}
+
+// Transformer の encoder 1 ブロック(Self-Attention + 全結合 2 層 + 残差接続 + LayerNorm)。形は変わらない。
+//   norm_first = true : pre-norm(ViT)。x = x + Attn(LN(x)); x = x + FFN(LN(x))
+//   norm_first = false: post-norm(原論文)。x = LN(x + Attn(x)); x = LN(x + FFN(x))
+// FFN は embed_dim → feedforward_dim → embed_dim。LayerNorm の eps は 1e-5 に固定。
+message TransformerEncoderLayerSpec {
+    int64 embed_dim = 1;
+    int64 num_heads = 2;
+    int64 feedforward_dim = 3;
+    double dropout = 4;                 // 0 以上 1 未満
+    ActivationType activation_type = 5; // FFN の活性化関数。RELU か GELU
+    bool norm_first = 6;
 }

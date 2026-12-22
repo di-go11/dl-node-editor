@@ -1,9 +1,9 @@
 #include "./TrainModelUsecase.hpp"
 
-#include "../../entities/domain-objects/TrainParam.hpp"
-#include "../../entities/domain-objects/EpochReport.hpp"
-#include "../../entities/domain-objects/Metrics/EpochMetrics.hpp"
-#include "../../entities/domain-objects/Metrics/MonitoredMetric.hpp"
+#include "../../entities/domain_objects/TrainParam.hpp"
+#include "../../entities/domain_objects/EpochReport.hpp"
+#include "../../entities/domain_objects/metrics/EpochMetrics.hpp"
+#include "../../entities/domain_objects/metrics/MonitoredMetric.hpp"
 #include "training/application/impl/TrainingDatasets.hpp"
 #include "training/application/impl/BestMetricTracker.hpp"
 #include "training/application/impl/TrainingStopToken.hpp"

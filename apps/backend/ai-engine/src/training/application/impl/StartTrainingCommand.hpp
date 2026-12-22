@@ -1,12 +1,12 @@
 #pragma once
 
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/OptimizerConfig.hpp"
-#include "training/entities/domain-objects/LossConfig.hpp"
-#include "training/entities/domain-objects/ComputeDevice.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
-#include "training/entities/domain-objects/DataSpecs/DataSpec.hpp"
-#include "training/entities/domain-objects/Optimizer/LearningRateSchedulerConfig.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/OptimizerConfig.hpp"
+#include "training/entities/domain_objects/LossConfig.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/data_specs/DataSpec.hpp"
+#include "training/entities/domain_objects/optimizer/LearningRateSchedulerConfig.hpp"
 
 #include <cstdint>
 #include <optional>

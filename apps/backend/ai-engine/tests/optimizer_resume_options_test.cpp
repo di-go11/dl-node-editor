@@ -24,10 +24,10 @@
 #include <torch/torch.h>
 
 #include "training/adapters/interfaces/IOptimizer.hpp"
-#include "training/infrastructure/torchFunc/AdamOptimizer.hpp"
-#include "training/infrastructure/torchFunc/AdamWOptimizer.hpp"
-#include "training/infrastructure/torchFunc/SGDOptimizer.hpp"
-#include "training/infrastructure/torchModel/TorchCheckpointArchive.hpp"
+#include "training/infrastructure/torch_func/AdamOptimizer.hpp"
+#include "training/infrastructure/torch_func/AdamWOptimizer.hpp"
+#include "training/infrastructure/torch_func/SGDOptimizer.hpp"
+#include "training/infrastructure/torch_model/TorchCheckpointArchive.hpp"
 
 namespace
 {

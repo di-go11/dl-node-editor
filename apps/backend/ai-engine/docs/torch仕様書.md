@@ -70,7 +70,7 @@ CUDA ビルドの `libtorch_cuda.so` は、構造化スパース演算(cuSPARSEL
 ```
 
 `torch/torch.h` は「学習・推論を C++ で**書く**ために必要なものすべて」を含む。
-本プロジェクトの [TrainingApp.cpp](../src/training/TrainingApp.cpp)（学習の合成層。旧 main.cpp の中身）や各 `infrastructure/torchFunc/*.cpp` はこれを使っている。
+本プロジェクトの [TrainingApp.cpp](../src/training/TrainingApp.cpp)（学習の合成層。旧 main.cpp の中身）や各 `infrastructure/torch_func/*.cpp` はこれを使っている。
 **TorchScript のロードは含まれない**(§10-6)。
 
 ```cpp
@@ -81,7 +81,7 @@ CUDA ビルドの `libtorch_cuda.so` は、構造化スパース演算(cuSPARSEL
 
 `torch/torch.h` は巨大で、include するだけでコンパイルが数秒重くなる。
 **ヘッダファイル側**では必要な部分だけを取り込むと速い。本プロジェクトの
-[TorchConv2DLayer.hpp](../src/training/infrastructure/torchFunc/TorchConv2DLayer.hpp) などが実践している:
+[TorchConv2DLayer.hpp](../src/training/infrastructure/torch_func/TorchConv2DLayer.hpp) などが実践している:
 
 ```cpp
 #include <torch/nn/modules/conv.h>       // torch::nn::Conv2d だけ
@@ -107,7 +107,7 @@ CUDA ビルドの `libtorch_cuda.so` は、構造化スパース演算(cuSPARSEL
 ### 3-3. 名前空間のエイリアス
 
 `torch::nn::functional` は毎回書くと長いため、慣習的に `.cpp` のローカルで別名を付ける
-([CrossEntropy.cpp](../src/training/infrastructure/torchFunc/CrossEntropy.cpp) で実践):
+([CrossEntropy.cpp](../src/training/infrastructure/torch_func/CrossEntropy.cpp) で実践):
 
 ```cpp
 namespace F = torch::nn::functional;   // 関数スコープ or 無名名前空間で。ヘッダには書かない
@@ -251,7 +251,7 @@ w.grad().zero_();                     // 勾配は加算されるので、次の
 
 ### 5-3. 本プロジェクトの学習ループ
 
-[TorchModel.cpp](../src/training/infrastructure/torchModel/TorchModel.cpp) の `train()`:
+[TorchModel.cpp](../src/training/infrastructure/torch_model/TorchModel.cpp) の `train()`:
 
 ```cpp
 optimizer.resetGradients();   // = optim->zero_grad()。前ステップの勾配を消す
@@ -352,10 +352,10 @@ torch::Tensor logits = net->forward(x);
 ### 6-6. 本プロジェクトでの `torch::nn` の扱い
 
 [ILayer](../src/training/adapters/interfaces/ILayer.hpp) という自前インターフェースで `torch::nn` を抽象化し、
-具象ラッパー([TorchConv2DLayer](../src/training/infrastructure/torchFunc/TorchConv2DLayer.cpp) 等)が
+具象ラッパー([TorchConv2DLayer](../src/training/infrastructure/torch_func/TorchConv2DLayer.cpp) 等)が
 `torch::nn::Conv2d` などをメンバに持つ。`ILayer::forward(input, output)` の中で `_module->forward(input)` を呼ぶ。
 
-[TorchPoolingLayer](../src/training/infrastructure/torchFunc/TorchPoolingLayer.cpp) は
+[TorchPoolingLayer](../src/training/infrastructure/torch_func/TorchPoolingLayer.cpp) は
 `std::variant<torch::nn::MaxPool2d, torch::nn::AvgPool2d>` で 2 種のプーリングを保持し、
 `std::visit` でディスパッチしている(Holder が値型なので variant に入れられる)。
 
@@ -426,8 +426,8 @@ F::mse_loss(pred, target, F::MSELossFuncOptions().reduction(torch::kSum));
 
 `torch::softmax(x, dim)` / `torch::relu(x)` / `torch::conv2d(...)` のように、
 `torch::` 直下にも同じ演算がある(ATen 由来)。`F::` 版はこれらに `FuncOptions` インターフェースを
-被せたもので、中身は同じ。本プロジェクトの [Softmax.cpp](../src/training/infrastructure/torchFunc/Softmax.cpp) は
-`torch::softmax(input, _dim)` を直接使い、[CrossEntropy.cpp](../src/training/infrastructure/torchFunc/CrossEntropy.cpp) は
+被せたもので、中身は同じ。本プロジェクトの [Softmax.cpp](../src/training/infrastructure/torch_func/Softmax.cpp) は
+`torch::softmax(input, _dim)` を直接使い、[CrossEntropy.cpp](../src/training/infrastructure/torch_func/CrossEntropy.cpp) は
 `F::cross_entropy(...)` を使っている(`ignore_index` を明示したいので Options 版が便利)。
 
 ---
@@ -459,7 +459,7 @@ optim.step();
 | `Adagrad` | `AdagradOptions(lr).lr_decay().weight_decay()` |
 | `LBFGS` | `LBFGSOptions(lr).max_iter().history_size()`(`step` にクロージャを渡す特殊形) |
 
-本プロジェクトの [AdamOptimizer.cpp](../src/training/infrastructure/torchFunc/AdamOptimizer.cpp) 等:
+本プロジェクトの [AdamOptimizer.cpp](../src/training/infrastructure/torch_func/AdamOptimizer.cpp) 等:
 
 ```cpp
 _optim = std::make_unique<torch::optim::Adam>(
@@ -635,7 +635,7 @@ TorchScript は「Python の学習資産を C++ 本番環境で動かす」た�
 `save(const IModel&, path)` / `load(IModel&, path)` を宣言し、
 具象 `TorchModelStore`(infrastructure 層、実装中)が `torch::save` / `serialize::OutputArchive` を使う想定。
 
-課題:[TorchModel](../src/training/infrastructure/torchModel/TorchModel.hpp) は
+課題:[TorchModel](../src/training/infrastructure/torch_model/TorchModel.hpp) は
 `std::vector<std::shared_ptr<ILayer>>` を持つ**自前の集約**であって `torch::nn::Module` ではない。
 そのため `torch::save(module, path)` を直接は使えず、以下のいずれかを選ぶ:
 
@@ -754,7 +754,7 @@ infrastructure   : torch::nn / torch::optim / torch::save を直接使う具象�
   `ILayer::forward(input, output)` は出力を参照引数で返す形。
 - **損失**:`CrossEntropy`(`ignore_index=255`)、`MseLoss` 実装済み。
 - **optimizer**:Adam / AdamW / SGD 実装済み。`unique_ptr` で不完全型を回避。
-- **学習ループ**:[TorchModel::train](../src/training/infrastructure/torchModel/TorchModel.cpp) に
+- **学習ループ**:[TorchModel::train](../src/training/infrastructure/torch_model/TorchModel.cpp) に
   forward → loss → `backward()` → `step()` の 1 イテレーションが実装済み。損失値を `std::cout` に出力。
 - **保存/読み込み**:[IModelStore](../src/training/application/interfaces/IModelStore.hpp) インターフェースのみ定義。
   `TorchModelStore` は未実装(§10-8 の方針を検討中)。

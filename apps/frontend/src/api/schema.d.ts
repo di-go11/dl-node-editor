@@ -363,7 +363,7 @@ export interface components {
             outputs: components["schemas"]["PortRef"][];
         };
         /** @description 層の種類とパラメータ。Input / Output はエディタ専用のノードであり、ここには含まれない */
-        NodeSpec: components["schemas"]["Conv2DSpec"] | components["schemas"]["Pooling2DSpec"] | components["schemas"]["BatchNormSpec"] | components["schemas"]["LinearSpec"] | components["schemas"]["ActivationSpec"] | components["schemas"]["IndexedPoolingSpec"] | components["schemas"]["UnpoolingSpec"] | components["schemas"]["UpsampleSpec"] | components["schemas"]["AddSpec"] | components["schemas"]["ConcatSpec"];
+        NodeSpec: components["schemas"]["Conv2DSpec"] | components["schemas"]["Pooling2DSpec"] | components["schemas"]["BatchNormSpec"] | components["schemas"]["LinearSpec"] | components["schemas"]["ActivationSpec"] | components["schemas"]["IndexedPoolingSpec"] | components["schemas"]["UnpoolingSpec"] | components["schemas"]["UpsampleSpec"] | components["schemas"]["AddSpec"] | components["schemas"]["ConcatSpec"] | components["schemas"]["PatchEmbeddingSpec"] | components["schemas"]["TokensToFeatureMapSpec"] | components["schemas"]["PositionalEncodingSpec"] | components["schemas"]["LayerNormSpec"] | components["schemas"]["SelfAttentionSpec"] | components["schemas"]["MultiHeadAttentionSpec"] | components["schemas"]["TransformerEncoderLayerSpec"];
         Conv2DSpec: {
             /** @enum {string} */
             type: "conv2d";
@@ -422,7 +422,7 @@ export interface components {
             bias: boolean;
         };
         /** @enum {string} */
-        ActivationType: "relu" | "sigmoid" | "softmax" | "tanh";
+        ActivationType: "relu" | "sigmoid" | "softmax" | "tanh" | "gelu";
         ActivationSpec: {
             /** @enum {string} */
             type: "activation";
@@ -477,6 +477,99 @@ export interface components {
         ConcatSpec: {
             /** @enum {string} */
             type: "concat";
+        };
+        /**
+         * @description 特徴マップ (N, C, H, W) をパッチに分けて、トークン列 (N, L, D) にする(ViT の入口)。
+         *     L = (H / patch_size) * (W / patch_size)。H と W は patch_size で割り切れること
+         */
+        PatchEmbeddingSpec: {
+            /** @enum {string} */
+            type: "patch_embedding";
+            /** Format: int64 */
+            in_channels: number;
+            /** Format: int64 */
+            embed_dim: number;
+            /** Format: int64 */
+            patch_size: number;
+        };
+        /** @description トークン列 (N, L, D) を特徴マップ (N, D, height, width) に並べ直す。height * width = L であること */
+        TokensToFeatureMapSpec: {
+            /** @enum {string} */
+            type: "tokens_to_feature_map";
+            /** Format: int64 */
+            height: number;
+            /** Format: int64 */
+            width: number;
+        };
+        /**
+         * @description learned は学習するパラメータ、sinusoidal は sin / cos の固定値
+         * @enum {string}
+         */
+        PositionalEncodingType: "learned" | "sinusoidal";
+        /** @description トークン列に位置の情報を足す。learned では入力のトークン数 L = num_tokens であること(sinusoidal では使わない) */
+        PositionalEncodingSpec: {
+            /** @enum {string} */
+            type: "positional_encoding";
+            encoding_type: components["schemas"]["PositionalEncodingType"];
+            /** Format: int64 */
+            num_tokens: number;
+            /** Format: int64 */
+            embed_dim: number;
+        };
+        /** @description Layer Normalization。トークン列では D、特徴マップでは画素ごとに C の方向で正規化する */
+        LayerNormSpec: {
+            /** @enum {string} */
+            type: "layer_norm";
+            /** Format: int64 */
+            num_features: number;
+            /** Format: double */
+            eps: number;
+        };
+        /** @description Multi-head Self-Attention(query = key = value = x)。embed_dim は num_heads で割り切れること */
+        SelfAttentionSpec: {
+            /** @enum {string} */
+            type: "self_attention";
+            /** Format: int64 */
+            embed_dim: number;
+            /** Format: int64 */
+            num_heads: number;
+            /** Format: double */
+            dropout: number;
+            bias: boolean;
+        };
+        /**
+         * @description Multi-head Attention。入力ポートは query, key, value(Cross-Attention)。
+         *     embed_dim は num_heads で割り切れること
+         */
+        MultiHeadAttentionSpec: {
+            /** @enum {string} */
+            type: "multi_head_attention";
+            /** Format: int64 */
+            embed_dim: number;
+            /** Format: int64 */
+            num_heads: number;
+            /** Format: double */
+            dropout: number;
+            bias: boolean;
+        };
+        /**
+         * @description Transformer の encoder 1 ブロック(Self-Attention + 全結合 2 層 + 残差接続 + LayerNorm)。
+         *     embed_dim は num_heads で割り切れること。activation_type は relu か gelu
+         */
+        TransformerEncoderLayerSpec: {
+            /** @enum {string} */
+            type: "transformer_encoder_layer";
+            /** Format: int64 */
+            embed_dim: number;
+            /** Format: int64 */
+            num_heads: number;
+            /** Format: int64 */
+            feedforward_dim: number;
+            /** Format: double */
+            dropout: number;
+            activation_type: components["schemas"]["ActivationType"];
+            /** @description true なら pre-norm(ViT)、false なら post-norm(原論文) */
+            norm_first: boolean;
         };
         AdamConfig: {
             /** @enum {string} */

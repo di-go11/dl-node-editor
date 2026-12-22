@@ -1,7 +1,7 @@
 // ThreadExecutor(並列の for)の単体テスト。
 // 特に、別スレッドで投げられた例外が std::terminate にならず、呼び出し元に届くことを確かめる。
 
-#include "training/adapters/impl/parallelProcessFn/ThreadExecutor.hpp"
+#include "training/adapters/impl/parallel_process_fn/ThreadExecutor.hpp"
 
 #include <atomic>
 #include <iostream>

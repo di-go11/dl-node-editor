@@ -5,9 +5,9 @@
 #include "training/application/interfaces/image/ISegmentationAugmenter.hpp"
 #include "training/infrastructure/dataset/interfaces/ISegmentationData.hpp"
 
-#include "training/entities/domain-objects/TrainParam.hpp"
+#include "training/entities/domain_objects/TrainParam.hpp"
 
-#include "training/application/interfaces/parallelProcessFn/IParallelExecutor.hpp"
+#include "training/application/interfaces/parallel_process_fn/IParallelExecutor.hpp"
 
 #include <cstdint>
 #include <memory>

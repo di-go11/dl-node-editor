@@ -5,22 +5,22 @@
 #include <torch/torch.h>
 
 // entities
-#include "training/entities/domain-objects/TrainParam.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraph.hpp"
-#include "training/entities/domain-objects/ModelGraph/ModelGraphFingerprint.hpp"
-#include "training/entities/domain-objects/DatasetSplit.hpp"
-#include "training/entities/domain-objects/ProcessTimeSpan.hpp"
+#include "training/entities/domain_objects/TrainParam.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraph.hpp"
+#include "training/entities/domain_objects/model_graph/ModelGraphFingerprint.hpp"
+#include "training/entities/domain_objects/DatasetSplit.hpp"
+#include "training/entities/domain_objects/ProcessTimeSpan.hpp"
 
 #include <stdexcept>
 
 // infrastructure(具象クラス)
-#include "training/infrastructure/torchFunc/TorchOptimizerFactory.hpp"
-#include "training/infrastructure/torchFunc/TorchLossFactory.hpp"
-#include "training/infrastructure/torchModel/TorchModel.hpp"
-#include "training/infrastructure/torchModel/TorchModelFactory.hpp"
+#include "training/infrastructure/torch_func/TorchOptimizerFactory.hpp"
+#include "training/infrastructure/torch_func/TorchLossFactory.hpp"
+#include "training/infrastructure/torch_model/TorchModel.hpp"
+#include "training/infrastructure/torch_model/TorchModelFactory.hpp"
 #include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
-#include "training/infrastructure/torchModel/CheckpointModelLoader.hpp"
+#include "training/infrastructure/torch_model/CheckpointModelLoader.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
 using checkpoint::infrastructure::libtorch::readCheckpointMeta;
 using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
@@ -29,18 +29,18 @@ using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
 #include "training/infrastructure/image/OpenCvImageDecoder.hpp"
 #include "training/entities/image/LetterboxPolicy.hpp"
 #include "training/infrastructure/dataset/DatasetLabelMap.hpp"
-#include "training/infrastructure/torchFunc/DeviceToTorch.hpp"
+#include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 #include "training/infrastructure/dataset/TimedDatasetRepository.hpp"
 #include "training/infrastructure/timer/CoutTimeReportWriter.hpp"
-#include "training/infrastructure/torchModel/TorchModelEvaluator.hpp"
-#include "training/infrastructure/torchFunc/SeedApplier.hpp"
+#include "training/infrastructure/torch_model/TorchModelEvaluator.hpp"
+#include "training/infrastructure/torch_func/SeedApplier.hpp"
 
 #include <filesystem>
 #include <iostream>
 #include <random>
 
 // application(インターフェース)
-#include "training/application/interfaces/parallelProcessFn/IParallelExecutor.hpp"
+#include "training/application/interfaces/parallel_process_fn/IParallelExecutor.hpp"
 
 // adapters(インタフェース)
 #include "training/adapters/interfaces/IModel.hpp"
@@ -60,9 +60,9 @@ using checkpoint::infrastructure::libtorch::readModelGraphFromCheckpoint;
 #include "training/application/interfaces/ITrainingProgressObserver.hpp"
 #include "training/application/interfaces/ITrainingJobManager.hpp" // TrainingPreconditionError
 #include "training/adapters/impl/timer/TimedImageDecoder.hpp"
-#include "training/adapters/impl/parallelProcessFn/SequentialExecutor.hpp"
-#include "training/adapters/impl/parallelProcessFn/ThreadExecutor.hpp"
-#include "training/infrastructure/torchFunc/precision/BF16Support.hpp"
+#include "training/adapters/impl/parallel_process_fn/SequentialExecutor.hpp"
+#include "training/adapters/impl/parallel_process_fn/ThreadExecutor.hpp"
+#include "training/infrastructure/torch_func/precision/BF16Support.hpp"
 
 namespace
 {
@@ -213,9 +213,9 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
         throw std::runtime_error("runTrainingJob: command.modelGraph が設定されていません");
     }
 
-    training::infrastructure::torchFunc::ensureComputeDeviceAvailable(command.device);
+    training::infrastructure::torch_func::ensureComputeDeviceAvailable(command.device);
     // デバイスが使えることを確かめてから、精度との組み合わせを確かめる(エラー文に GPU 名を出すため)
-    training::infrastructure::torchFunc::ensureFloatPrecisionSupported(command.device, command.floatPrecision);
+    training::infrastructure::torch_func::ensureFloatPrecisionSupported(command.device, command.floatPrecision);
 
     // TrainParamの設定
     auto param = std::make_shared<TrainParam>(command.epochSize, command.batchSize);

@@ -602,6 +602,13 @@ components:
         - $ref: "#/components/schemas/UpsampleSpec"
         - $ref: "#/components/schemas/AddSpec"
         - $ref: "#/components/schemas/ConcatSpec"
+        - $ref: "#/components/schemas/PatchEmbeddingSpec"
+        - $ref: "#/components/schemas/TokensToFeatureMapSpec"
+        - $ref: "#/components/schemas/PositionalEncodingSpec"
+        - $ref: "#/components/schemas/LayerNormSpec"
+        - $ref: "#/components/schemas/SelfAttentionSpec"
+        - $ref: "#/components/schemas/MultiHeadAttentionSpec"
+        - $ref: "#/components/schemas/TransformerEncoderLayerSpec"
 
     Conv2DSpec:
       type: object
@@ -714,7 +721,7 @@ components:
 
     ActivationType:
       type: string
-      enum: [relu, sigmoid, softmax, tanh]
+      enum: [relu, sigmoid, softmax, tanh, gelu]
 
     ActivationSpec:
       type: object
@@ -810,6 +817,183 @@ components:
         type:
           type: string
           enum: [concat]
+
+    # ---- Self-Attention / Transformer ----
+    # トークン列 (N, L, D) を扱う層。embed_dim は、つながっているトークン列の D と一致していること
+    # (形の整合は ai-engine が学習の開始時に確かめる)。
+
+    PatchEmbeddingSpec:
+      type: object
+      description: |
+        特徴マップ (N, C, H, W) をパッチに分けて、トークン列 (N, L, D) にする(ViT の入口)。
+        L = (H / patch_size) * (W / patch_size)。H と W は patch_size で割り切れること
+      required: [type, in_channels, embed_dim, patch_size]
+      properties:
+        type:
+          type: string
+          enum: [patch_embedding]
+        in_channels:
+          type: integer
+          format: int64
+          minimum: 1
+        embed_dim:
+          type: integer
+          format: int64
+          minimum: 1
+        patch_size:
+          type: integer
+          format: int64
+          minimum: 1
+
+    TokensToFeatureMapSpec:
+      type: object
+      description: トークン列 (N, L, D) を特徴マップ (N, D, height, width) に並べ直す。height * width = L であること
+      required: [type, height, width]
+      properties:
+        type:
+          type: string
+          enum: [tokens_to_feature_map]
+        height:
+          type: integer
+          format: int64
+          minimum: 1
+        width:
+          type: integer
+          format: int64
+          minimum: 1
+
+    PositionalEncodingType:
+      type: string
+      description: learned は学習するパラメータ、sinusoidal は sin / cos の固定値
+      enum: [learned, sinusoidal]
+
+    PositionalEncodingSpec:
+      type: object
+      description: トークン列に位置の情報を足す。learned では入力のトークン数 L = num_tokens であること(sinusoidal では使わない)
+      required: [type, encoding_type, num_tokens, embed_dim]
+      properties:
+        type:
+          type: string
+          enum: [positional_encoding]
+        encoding_type:
+          $ref: "#/components/schemas/PositionalEncodingType"
+        num_tokens:
+          type: integer
+          format: int64
+          minimum: 1
+        embed_dim:
+          type: integer
+          format: int64
+          minimum: 1
+
+    LayerNormSpec:
+      type: object
+      description: Layer Normalization。トークン列では D、特徴マップでは画素ごとに C の方向で正規化する
+      required: [type, num_features, eps]
+      properties:
+        type:
+          type: string
+          enum: [layer_norm]
+        num_features:
+          type: integer
+          format: int64
+          minimum: 1
+        eps:
+          type: number
+          format: double
+          exclusiveMinimum: 0
+
+    SelfAttentionSpec:
+      type: object
+      description: Multi-head Self-Attention(query = key = value = x)。embed_dim は num_heads で割り切れること
+      required: [type, embed_dim, num_heads, dropout, bias]
+      properties:
+        type:
+          type: string
+          enum: [self_attention]
+        embed_dim:
+          type: integer
+          format: int64
+          minimum: 1
+        num_heads:
+          type: integer
+          format: int64
+          minimum: 1
+        dropout:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMaximum: 1
+        bias:
+          type: boolean
+
+    MultiHeadAttentionSpec:
+      type: object
+      description: |
+        Multi-head Attention。入力ポートは query, key, value(Cross-Attention)。
+        embed_dim は num_heads で割り切れること
+      required: [type, embed_dim, num_heads, dropout, bias]
+      properties:
+        type:
+          type: string
+          enum: [multi_head_attention]
+        embed_dim:
+          type: integer
+          format: int64
+          minimum: 1
+        num_heads:
+          type: integer
+          format: int64
+          minimum: 1
+        dropout:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMaximum: 1
+        bias:
+          type: boolean
+
+    TransformerEncoderLayerSpec:
+      type: object
+      description: |
+        Transformer の encoder 1 ブロック(Self-Attention + 全結合 2 層 + 残差接続 + LayerNorm)。
+        embed_dim は num_heads で割り切れること。activation_type は relu か gelu
+      required:
+        [
+          type,
+          embed_dim,
+          num_heads,
+          feedforward_dim,
+          dropout,
+          activation_type,
+          norm_first,
+        ]
+      properties:
+        type:
+          type: string
+          enum: [transformer_encoder_layer]
+        embed_dim:
+          type: integer
+          format: int64
+          minimum: 1
+        num_heads:
+          type: integer
+          format: int64
+          minimum: 1
+        feedforward_dim:
+          type: integer
+          format: int64
+          minimum: 1
+        dropout:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMaximum: 1
+        activation_type:
+          $ref: "#/components/schemas/ActivationType"
+        norm_first:
+          type: boolean
+          description: true なら pre-norm(ViT)、false なら post-norm(原論文)
 
     # ------------------------------------------------------------
     # optimizer

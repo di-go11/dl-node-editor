@@ -58,7 +58,7 @@ apps/backend/
         TrainingApp.{hpp,cpp}   # 学習側の composition root(旧 main.cpp の中身)
         application/interfaces/
           ICapabilityProvider.hpp          # application が握るポート
-        infrastructure/torchFunc/
+        infrastructure/torch_func/
           CudaCapabilityProvider.{hpp,cpp} # torch::cuda::* 実装
   api/                           # ★未着手: 新規 Rust crate（当初 training-api の名前で計画。詳細は training-api-setup.md）
     Cargo.toml
@@ -175,7 +175,7 @@ public:
 ### 3. `CudaCapabilityProvider`（infrastructure 実装）
 
 `torch::cuda::is_available()` / `device_count()` から `CapabilitySnapshot` を組む
-（`src/training/infrastructure/torchFunc/CudaCapabilityProvider.cpp`）。
+（`src/training/infrastructure/torch_func/CudaCapabilityProvider.cpp`）。
 `at::cuda::getDeviceProperties` 等の詳細情報は `.proto` を縮小したため未使用。
 
 ### 4. `CapabilitiesServiceImpl`（gRPC adapter）

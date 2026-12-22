@@ -2,7 +2,7 @@
 
 #include <string>
 #include <vector>
-#include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
 
 // 1台のデバイス情報(gRPCのDeviceInfo二対応する。生成コード非依存の値型)
 struct DeviceSnapshot

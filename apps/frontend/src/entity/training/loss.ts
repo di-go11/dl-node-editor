@@ -9,7 +9,7 @@ import type { Variant, VariantDef } from './variant'
  *                   モデルの最後に Softmax を置く必要がある(Dice / Focal / Combo / Boundary)
  *   raw           … 値をそのまま比べる。活性化への期待はない(MSE)
  *
- * C++ の実装(training/infrastructure/torchFunc/*.cpp)をそのまま写したものである。
+ * C++ の実装(training/infrastructure/torch_func/*.cpp)をそのまま写したものである。
  * C++ 側の作りが変わったら、ここの値を変える。
  */
 export type LossInput = 'logits' | 'probabilities' | 'raw'

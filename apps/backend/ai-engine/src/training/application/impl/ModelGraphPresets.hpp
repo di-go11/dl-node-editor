@@ -3,8 +3,8 @@
 // 現段階(2026/10/20)では、SegNet と U-Net の 2 種類のみをサポートする。
 
 // entities
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/ModelGraphBuilder.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
+#include "training/entities/domain_objects/model_graph/dag/ModelGraphBuilder.hpp"
 
 #include <string>
 

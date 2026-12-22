@@ -10,7 +10,7 @@ checkpoint から読み直したモデルは、BatchNorm の統計量が初期�
 
 ### 原因
 
-`TorchModel::writeTo` / `readFrom`(`src/training/infrastructure/torchModel/TorchModel.cpp`)は `parameters()` だけを読み書きしている。
+`TorchModel::writeTo` / `readFrom`(`src/training/infrastructure/torch_model/TorchModel.cpp`)は `parameters()` だけを読み書きしている。
 
 - BatchNorm の `running_mean` / `running_var` / `num_batches_tracked` は parameter ではなく **buffer** なので、`parameters()` に入らない
 - 学習中の評価は、メモリ上の統計量をそのまま使うので問題が見えなかった。読み直したときだけ崩れる
@@ -53,10 +53,10 @@ virtual std::vector<at::Tensor> buffers() const { return {}; }
 
 | ファイル | 変更 |
 |---|---|
-| `torchFunc/TorchBatchNormLayer.{hpp,cpp}` | `buffers()` を override し、`_module->buffers()`(running_mean, running_var, num_batches_tracked)を返す |
-| `torchModel/TorchModel.{hpp,cpp}` | `buffers()`: 全層の `buffers()` を実行順につなげる(`parameters()` と同じ順序の決め方) |
-| `torchModel/TorchModel.cpp` の `writeTo` | `model_buffer_count` と `model_buffer_<i>` を書く |
-| `torchModel/TorchModel.cpp` の `readFrom` | 下の手順で読む |
+| `torch_func/TorchBatchNormLayer.{hpp,cpp}` | `buffers()` を override し、`_module->buffers()`(running_mean, running_var, num_batches_tracked)を返す |
+| `torch_model/TorchModel.{hpp,cpp}` | `buffers()`: 全層の `buffers()` を実行順につなげる(`parameters()` と同じ順序の決め方) |
+| `torch_model/TorchModel.cpp` の `writeTo` | `model_buffer_count` と `model_buffer_<i>` を書く |
+| `torch_model/TorchModel.cpp` の `readFrom` | 下の手順で読む |
 
 `readFrom` の手順:
 

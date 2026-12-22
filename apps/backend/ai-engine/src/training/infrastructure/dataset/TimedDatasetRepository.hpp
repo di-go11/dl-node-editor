@@ -2,8 +2,8 @@
 
 #include "training/application/interfaces/ITimeRecorder.hpp"
 #include "training/application/interfaces/IDatasetRepository.hpp"
-#include "training/entities/domain-objects/TrainingBatch.hpp"
-#include "training/entities/domain-objects/ProcessTimeSpan.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/ProcessTimeSpan.hpp"
 
 #include <memory>
 #include <string>

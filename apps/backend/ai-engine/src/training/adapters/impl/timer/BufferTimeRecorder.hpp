@@ -2,7 +2,7 @@
 
 #include "training/application/interfaces/ITimeRecorder.hpp"
 #include "training/adapters/interfaces/ITimeReportWriter.hpp"
-#include "training/entities/domain-objects/ProcessTimeSpan.hpp"
+#include "training/entities/domain_objects/ProcessTimeSpan.hpp"
 
 #include <memory>
 #include <vector>

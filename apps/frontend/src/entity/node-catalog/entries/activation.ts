@@ -1,5 +1,5 @@
 import type { NodeTypeDef } from '../node-type'
-import { inputPort, outputPort } from '../node-type'
+import { CONTEXTS_2D, inputPort, outputPort } from '../node-type'
 
 /**
  * Activation(活性化関数)。
@@ -30,8 +30,9 @@ export const activationType = {
         { value: 'ACTIVATION_TYPE_SIGMOID', label: 'Sigmoid' },
         { value: 'ACTIVATION_TYPE_SOFTMAX', label: 'Softmax' },
         { value: 'ACTIVATION_TYPE_TANH', label: 'Tanh' },
+        { value: 'ACTIVATION_TYPE_GELU', label: 'GELU' },
       ],
-      help: '中間層は ReLU が基本。Softmax は分類の出力層でクラス確率にするときに使う。',
+      help: '中間層は ReLU が基本(Transformer では GELU)。Softmax は分類の出力層でクラス確率にするときに使う。',
     },
     dim: {
       kind: 'int',
@@ -40,6 +41,6 @@ export const activationType = {
       help: 'Softmax を取る次元。チャンネル方向なら 1。ほかの種類では使われない。',
     },
   },
-  contexts: [{ dataDim: '2d', method: 'cnn' }],
+  contexts: CONTEXTS_2D,
   summaryTemplate: '{activation_type}',
 } satisfies NodeTypeDef

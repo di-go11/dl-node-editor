@@ -49,7 +49,7 @@ describe('HTTP 用のスキーマと OpenAPI 生成型の一致', () => {
     // 契約に層を足すとここが型エラーになる。NODE_KINDS の更新漏れを防ぐ要になる検査。
     const matches: Equal<NodeKind, WireNodeSpec['type']> = true
     expect(matches).toBe(true)
-    expect(NODE_KINDS).toHaveLength(10)
+    expect(NODE_KINDS).toHaveLength(17)
   })
 
   it('ModelGraph のキーが一致する', () => {

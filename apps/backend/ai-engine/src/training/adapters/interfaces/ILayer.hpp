@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/ComputeDevice.hpp"
+#include "training/entities/domain_objects/ComputeDevice.hpp"
 
 #include <vector>
 

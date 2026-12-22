@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "training/entities/domain-objects/BatchData.hpp"
+#include "training/entities/domain_objects/BatchData.hpp"
 #include "training/entities/image/ImageData.hpp"
 #include "training/entities/image/NormalizedImageData.hpp"
 

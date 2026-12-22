@@ -1,8 +1,8 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
 #include "checkpoint/entities/ModelId.hpp"
-#include "training/entities/domain-objects/FloatPrecision.hpp"
-#include "training/entities/domain-objects/ModelGraph/DAG/GraphValidation.hpp"
+#include "training/entities/domain_objects/FloatPrecision.hpp"
+#include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
 #include "training/entities/utils/Overloaded.hpp"
 
 #include <cmath>
@@ -42,6 +42,27 @@ namespace
         if (!(value > 0.0))
         {
             invalid(name + " は 0 より大きくしてください(" + std::to_string(value) + ")");
+        }
+    }
+
+    // dropout の確率。1 にするとすべて 0 になって学習できないので、1 は含めない。
+    void requireProbability(double value, const std::string &name)
+    {
+        if (!(value >= 0.0 && value < 1.0))
+        {
+            invalid(name + " は 0 以上 1 未満にしてください(" + std::to_string(value) + ")");
+        }
+    }
+
+    // multi-head attention では embed_dim をヘッドの数で等分する。
+    void requireHeadsDivide(int64_t embedDim, int64_t numHeads, const std::string &at)
+    {
+        requirePositive(embedDim, at + ".embed_dim");
+        requirePositive(numHeads, at + ".num_heads");
+        if (embedDim % numHeads != 0)
+        {
+            invalid(at + ".embed_dim(" + std::to_string(embedDim) + ")が num_heads(" +
+                    std::to_string(numHeads) + ")で割り切れません");
         }
     }
 
@@ -147,6 +168,9 @@ namespace
             case model::v1::ACTIVATION_TYPE_TANH:
                 activation.activationType = ActivationType::Tanh;
                 break;
+            case model::v1::ACTIVATION_TYPE_GELU:
+                activation.activationType = ActivationType::GELU;
+                break;
             default:
                 invalid(at + ".activation.activation_type が指定されていません");
             }
@@ -213,6 +237,108 @@ namespace
         }
         case model::v1::NodeSpec::kConcat:
             return NodeSpec{ConcatSpec{}};
+        case model::v1::NodeSpec::kPatchEmbedding:
+        {
+            const auto &p = layer.patch_embedding();
+            PatchEmbeddingSpec patch;
+            patch.inChannels = p.in_channels();
+            patch.embedDim = p.embed_dim();
+            patch.patchSize = p.patch_size();
+            requirePositive(patch.inChannels, at + ".patch_embedding.in_channels");
+            requirePositive(patch.embedDim, at + ".patch_embedding.embed_dim");
+            requirePositive(patch.patchSize, at + ".patch_embedding.patch_size");
+            return NodeSpec{patch};
+        }
+        case model::v1::NodeSpec::kTokensToFeatureMap:
+        {
+            const auto &p = layer.tokens_to_feature_map();
+            TokensToFeatureMapSpec toMap;
+            toMap.height = p.height();
+            toMap.width = p.width();
+            requirePositive(toMap.height, at + ".tokens_to_feature_map.height");
+            requirePositive(toMap.width, at + ".tokens_to_feature_map.width");
+            return NodeSpec{toMap};
+        }
+        case model::v1::NodeSpec::kPositionalEncoding:
+        {
+            const auto &p = layer.positional_encoding();
+            PositionalEncodingSpec encoding;
+            switch (p.encoding_type())
+            {
+            case model::v1::POSITIONAL_ENCODING_TYPE_LEARNED:
+                encoding.encodingType = PositionalEncodingType::Learned;
+                break;
+            case model::v1::POSITIONAL_ENCODING_TYPE_SINUSOIDAL:
+                encoding.encodingType = PositionalEncodingType::Sinusoidal;
+                break;
+            default:
+                invalid(at + ".positional_encoding.encoding_type が指定されていません");
+            }
+            encoding.numTokens = p.num_tokens();
+            encoding.embedDim = p.embed_dim();
+            requirePositive(encoding.numTokens, at + ".positional_encoding.num_tokens");
+            requirePositive(encoding.embedDim, at + ".positional_encoding.embed_dim");
+            return NodeSpec{encoding};
+        }
+        case model::v1::NodeSpec::kLayerNorm:
+        {
+            const auto &p = layer.layer_norm();
+            LayerNormSpec norm;
+            norm.numFeatures = p.num_features();
+            norm.eps = p.eps();
+            requirePositive(norm.numFeatures, at + ".layer_norm.num_features");
+            requireGreaterThanZero(norm.eps, at + ".layer_norm.eps");
+            return NodeSpec{norm};
+        }
+        case model::v1::NodeSpec::kSelfAttention:
+        {
+            const auto &p = layer.self_attention();
+            SelfAttentionSpec attention;
+            attention.embedDim = p.embed_dim();
+            attention.numHeads = p.num_heads();
+            attention.dropout = p.dropout();
+            attention.bias = p.bias();
+            requireHeadsDivide(attention.embedDim, attention.numHeads, at + ".self_attention");
+            requireProbability(attention.dropout, at + ".self_attention.dropout");
+            return NodeSpec{attention};
+        }
+        case model::v1::NodeSpec::kMultiHeadAttention:
+        {
+            const auto &p = layer.multi_head_attention();
+            MultiHeadAttentionSpec attention;
+            attention.embedDim = p.embed_dim();
+            attention.numHeads = p.num_heads();
+            attention.dropout = p.dropout();
+            attention.bias = p.bias();
+            requireHeadsDivide(attention.embedDim, attention.numHeads, at + ".multi_head_attention");
+            requireProbability(attention.dropout, at + ".multi_head_attention.dropout");
+            return NodeSpec{attention};
+        }
+        case model::v1::NodeSpec::kTransformerEncoderLayer:
+        {
+            const auto &p = layer.transformer_encoder_layer();
+            TransformerEncoderLayerSpec encoder;
+            encoder.embedDim = p.embed_dim();
+            encoder.numHeads = p.num_heads();
+            encoder.feedforwardDim = p.feedforward_dim();
+            encoder.dropout = p.dropout();
+            encoder.normFirst = p.norm_first();
+            switch (p.activation_type())
+            {
+            case model::v1::ACTIVATION_TYPE_RELU:
+                encoder.activationType = ActivationType::ReLU;
+                break;
+            case model::v1::ACTIVATION_TYPE_GELU:
+                encoder.activationType = ActivationType::GELU;
+                break;
+            default:
+                invalid(at + ".transformer_encoder_layer.activation_type は RELU か GELU にしてください");
+            }
+            requireHeadsDivide(encoder.embedDim, encoder.numHeads, at + ".transformer_encoder_layer");
+            requirePositive(encoder.feedforwardDim, at + ".transformer_encoder_layer.feedforward_dim");
+            requireProbability(encoder.dropout, at + ".transformer_encoder_layer.dropout");
+            return NodeSpec{encoder};
+        }
         case model::v1::NodeSpec::PARAMS_NOT_SET:
             break;
         }

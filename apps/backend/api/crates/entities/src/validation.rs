@@ -45,6 +45,13 @@ impl Violations {
         }
     }
 
+    // dropout の確率。1 にするとすべて 0 になって学習できないので、1 は含めない
+    pub(crate) fn probability(&mut self, field: &str, value: f64) {
+        if value.is_nan() || !(0.0..1.0).contains(&value) {
+            self.push(field, format!("0 以上 1 未満にしてください({value})"));
+        }
+    }
+
     pub(crate) fn finite(&mut self, field: &str, value: f64) {
         if !value.is_finite() {
             self.push(field, format!("有限の値にしてください({value})"));

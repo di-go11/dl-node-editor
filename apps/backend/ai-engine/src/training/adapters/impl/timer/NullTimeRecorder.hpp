@@ -1,7 +1,7 @@
 #pragma once
 
 #include "training/application/interfaces/ITimeRecorder.hpp"
-#include "training/entities/domain-objects/ProcessTimeSpan.hpp"
+#include "training/entities/domain_objects/ProcessTimeSpan.hpp"
 
 class NullTimeRecorder : public ITimeRecorder
 {

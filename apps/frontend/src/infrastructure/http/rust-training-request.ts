@@ -38,6 +38,13 @@ const nonNegativeInteger = integer.nonnegative()
 
 const windowParams = { kernel_size: integer, stride: integer, padding: integer }
 
+const attentionParams = {
+  embed_dim: integer,
+  num_heads: integer,
+  dropout: z.number(),
+  bias: z.boolean(),
+}
+
 export const rustNodeSpecSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('conv2d'),
@@ -67,7 +74,7 @@ export const rustNodeSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('activation'),
-    activation_type: z.enum(['relu', 'sigmoid', 'softmax', 'tanh']),
+    activation_type: z.enum(['relu', 'sigmoid', 'softmax', 'tanh', 'gelu']),
     dim: integer,
   }),
   z.object({ type: z.literal('indexed_pooling'), ...windowParams }),
@@ -79,6 +86,31 @@ export const rustNodeSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('add'), alpha: z.number() }),
   z.object({ type: z.literal('concat') }),
+  z.object({
+    type: z.literal('patch_embedding'),
+    in_channels: integer,
+    embed_dim: integer,
+    patch_size: integer,
+  }),
+  z.object({ type: z.literal('tokens_to_feature_map'), height: integer, width: integer }),
+  z.object({
+    type: z.literal('positional_encoding'),
+    encoding_type: z.enum(['learned', 'sinusoidal']),
+    num_tokens: integer,
+    embed_dim: integer,
+  }),
+  z.object({ type: z.literal('layer_norm'), num_features: integer, eps: z.number() }),
+  z.object({ type: z.literal('self_attention'), ...attentionParams }),
+  z.object({ type: z.literal('multi_head_attention'), ...attentionParams }),
+  z.object({
+    type: z.literal('transformer_encoder_layer'),
+    embed_dim: integer,
+    num_heads: integer,
+    feedforward_dim: integer,
+    dropout: z.number(),
+    activation_type: z.enum(['relu', 'gelu']),
+    norm_first: z.boolean(),
+  }),
 ])
 
 export const rustPortRefSchema = z.object({
@@ -210,6 +242,7 @@ const ENUM_PREFIXES: Readonly<Record<string, string>> = {
   activation_type: 'ACTIVATION_TYPE_',
   pooling_type: 'POOLING_TYPE_',
   upsample_mode: 'UPSAMPLE_MODE_',
+  encoding_type: 'POSITIONAL_ENCODING_TYPE_',
 }
 
 /** `{ "種類": { ...パラメータ } }` を `{ "type": "種類", ...パラメータ }` にする */

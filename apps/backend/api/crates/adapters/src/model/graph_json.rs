@@ -4,7 +4,9 @@
 // そのため、このファイルの Stored* のフィールド名・タグ名を変えるときは、保存済みデータの移行が必要になる。
 use entities::model::layer::{
     ActivationSpec, ActivationType, AddSpec, BatchNormalizerSpec, ConcatSpec, Conv2DSpec,
-    IndexedPoolingSpec, LinearSpec, NodeSpec, Pooling2DSpec, PoolingType, UnpoolingSpec,
+    IndexedPoolingSpec, LayerNormSpec, LinearSpec, MultiHeadAttentionSpec, NodeSpec,
+    PatchEmbeddingSpec, Pooling2DSpec, PoolingType, PositionalEncodingSpec, PositionalEncodingType,
+    SelfAttentionSpec, TokensToFeatureMapSpec, TransformerEncoderLayerSpec, UnpoolingSpec,
     UpsampleMode, UpsampleSpec,
 };
 use entities::model::{ModelGraph, Node, NodeInput, PortRef};
@@ -138,6 +140,13 @@ enum StoredNodeSpec {
     Upsample(StoredUpsampleSpec),
     Add(StoredAddSpec),
     Concat, // パラメータはない
+    PatchEmbedding(StoredPatchEmbeddingSpec),
+    TokensToFeatureMap(StoredTokensToFeatureMapSpec),
+    PositionalEncoding(StoredPositionalEncodingSpec),
+    LayerNorm(StoredLayerNormSpec),
+    SelfAttention(StoredAttentionSpec),
+    MultiHeadAttention(StoredAttentionSpec),
+    TransformerEncoderLayer(StoredTransformerEncoderLayerSpec),
 }
 
 impl From<&NodeSpec> for StoredNodeSpec {
@@ -153,6 +162,23 @@ impl From<&NodeSpec> for StoredNodeSpec {
             NodeSpec::Upsample(spec) => Self::Upsample(spec.into()),
             NodeSpec::Add(spec) => Self::Add(spec.into()),
             NodeSpec::Concat(ConcatSpec) => Self::Concat,
+            NodeSpec::PatchEmbedding(spec) => Self::PatchEmbedding(spec.into()),
+            NodeSpec::TokensToFeatureMap(spec) => Self::TokensToFeatureMap(spec.into()),
+            NodeSpec::PositionalEncoding(spec) => Self::PositionalEncoding(spec.into()),
+            NodeSpec::LayerNorm(spec) => Self::LayerNorm(spec.into()),
+            NodeSpec::SelfAttention(spec) => Self::SelfAttention(StoredAttentionSpec {
+                embed_dim: spec.embed_dim,
+                num_heads: spec.num_heads,
+                dropout: spec.dropout,
+                bias: spec.bias,
+            }),
+            NodeSpec::MultiHeadAttention(spec) => Self::MultiHeadAttention(StoredAttentionSpec {
+                embed_dim: spec.embed_dim,
+                num_heads: spec.num_heads,
+                dropout: spec.dropout,
+                bias: spec.bias,
+            }),
+            NodeSpec::TransformerEncoderLayer(spec) => Self::TransformerEncoderLayer(spec.into()),
         }
     }
 }
@@ -170,6 +196,27 @@ impl From<StoredNodeSpec> for NodeSpec {
             StoredNodeSpec::Upsample(spec) => Self::Upsample(spec.into()),
             StoredNodeSpec::Add(spec) => Self::Add(spec.into()),
             StoredNodeSpec::Concat => Self::Concat(ConcatSpec),
+            StoredNodeSpec::PatchEmbedding(spec) => Self::PatchEmbedding(spec.into()),
+            StoredNodeSpec::TokensToFeatureMap(spec) => Self::TokensToFeatureMap(spec.into()),
+            StoredNodeSpec::PositionalEncoding(spec) => Self::PositionalEncoding(spec.into()),
+            StoredNodeSpec::LayerNorm(spec) => Self::LayerNorm(spec.into()),
+            StoredNodeSpec::SelfAttention(spec) => Self::SelfAttention(SelfAttentionSpec {
+                embed_dim: spec.embed_dim,
+                num_heads: spec.num_heads,
+                dropout: spec.dropout,
+                bias: spec.bias,
+            }),
+            StoredNodeSpec::MultiHeadAttention(spec) => {
+                Self::MultiHeadAttention(MultiHeadAttentionSpec {
+                    embed_dim: spec.embed_dim,
+                    num_heads: spec.num_heads,
+                    dropout: spec.dropout,
+                    bias: spec.bias,
+                })
+            }
+            StoredNodeSpec::TransformerEncoderLayer(spec) => {
+                Self::TransformerEncoderLayer(spec.into())
+            }
         }
     }
 }
@@ -332,6 +379,7 @@ enum StoredActivationType {
     Sigmoid,
     Softmax,
     Tanh,
+    Gelu,
 }
 
 impl From<&ActivationType> for StoredActivationType {
@@ -342,6 +390,7 @@ impl From<&ActivationType> for StoredActivationType {
             ActivationType::Sigmoid => Self::Sigmoid,
             ActivationType::Softmax => Self::Softmax,
             ActivationType::Tanh => Self::Tanh,
+            ActivationType::Gelu => Self::Gelu,
         }
     }
 }
@@ -354,6 +403,7 @@ impl From<StoredActivationType> for ActivationType {
             StoredActivationType::Sigmoid => Self::Sigmoid,
             StoredActivationType::Softmax => Self::Softmax,
             StoredActivationType::Tanh => Self::Tanh,
+            StoredActivationType::Gelu => Self::Gelu,
         }
     }
 }
@@ -502,6 +552,181 @@ impl From<&AddSpec> for StoredAddSpec {
 impl From<StoredAddSpec> for AddSpec {
     fn from(value: StoredAddSpec) -> Self {
         Self { alpha: value.alpha }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredPatchEmbeddingSpec {
+    in_channels: i64,
+    embed_dim: i64,
+    patch_size: i64,
+}
+
+impl From<&PatchEmbeddingSpec> for StoredPatchEmbeddingSpec {
+    fn from(value: &PatchEmbeddingSpec) -> Self {
+        Self {
+            in_channels: value.in_channels,
+            embed_dim: value.embed_dim,
+            patch_size: value.patch_size,
+        }
+    }
+}
+
+impl From<StoredPatchEmbeddingSpec> for PatchEmbeddingSpec {
+    fn from(value: StoredPatchEmbeddingSpec) -> Self {
+        Self {
+            in_channels: value.in_channels,
+            embed_dim: value.embed_dim,
+            patch_size: value.patch_size,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredTokensToFeatureMapSpec {
+    height: i64,
+    width: i64,
+}
+
+impl From<&TokensToFeatureMapSpec> for StoredTokensToFeatureMapSpec {
+    fn from(value: &TokensToFeatureMapSpec) -> Self {
+        Self {
+            height: value.height,
+            width: value.width,
+        }
+    }
+}
+
+impl From<StoredTokensToFeatureMapSpec> for TokensToFeatureMapSpec {
+    fn from(value: StoredTokensToFeatureMapSpec) -> Self {
+        Self {
+            height: value.height,
+            width: value.width,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredPositionalEncodingType {
+    Unspecified,
+    Learned,
+    Sinusoidal,
+}
+
+impl From<&PositionalEncodingType> for StoredPositionalEncodingType {
+    fn from(value: &PositionalEncodingType) -> Self {
+        match value {
+            PositionalEncodingType::Unspecified => Self::Unspecified,
+            PositionalEncodingType::Learned => Self::Learned,
+            PositionalEncodingType::Sinusoidal => Self::Sinusoidal,
+        }
+    }
+}
+
+impl From<StoredPositionalEncodingType> for PositionalEncodingType {
+    fn from(value: StoredPositionalEncodingType) -> Self {
+        match value {
+            StoredPositionalEncodingType::Unspecified => Self::Unspecified,
+            StoredPositionalEncodingType::Learned => Self::Learned,
+            StoredPositionalEncodingType::Sinusoidal => Self::Sinusoidal,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredPositionalEncodingSpec {
+    encoding_type: StoredPositionalEncodingType,
+    num_tokens: i64,
+    embed_dim: i64,
+}
+
+impl From<&PositionalEncodingSpec> for StoredPositionalEncodingSpec {
+    fn from(value: &PositionalEncodingSpec) -> Self {
+        Self {
+            encoding_type: (&value.encoding_type).into(),
+            num_tokens: value.num_tokens,
+            embed_dim: value.embed_dim,
+        }
+    }
+}
+
+impl From<StoredPositionalEncodingSpec> for PositionalEncodingSpec {
+    fn from(value: StoredPositionalEncodingSpec) -> Self {
+        Self {
+            encoding_type: value.encoding_type.into(),
+            num_tokens: value.num_tokens,
+            embed_dim: value.embed_dim,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredLayerNormSpec {
+    num_features: i64,
+    eps: f64,
+}
+
+impl From<&LayerNormSpec> for StoredLayerNormSpec {
+    fn from(value: &LayerNormSpec) -> Self {
+        Self {
+            num_features: value.num_features,
+            eps: value.eps,
+        }
+    }
+}
+
+impl From<StoredLayerNormSpec> for LayerNormSpec {
+    fn from(value: StoredLayerNormSpec) -> Self {
+        Self {
+            num_features: value.num_features,
+            eps: value.eps,
+        }
+    }
+}
+
+// SelfAttention / MultiHeadAttention で共通(パラメータは同じ。種類は type のタグで区別する)
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredAttentionSpec {
+    embed_dim: i64,
+    num_heads: i64,
+    dropout: f64,
+    bias: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredTransformerEncoderLayerSpec {
+    embed_dim: i64,
+    num_heads: i64,
+    feedforward_dim: i64,
+    dropout: f64,
+    activation_type: StoredActivationType,
+    norm_first: bool,
+}
+
+impl From<&TransformerEncoderLayerSpec> for StoredTransformerEncoderLayerSpec {
+    fn from(value: &TransformerEncoderLayerSpec) -> Self {
+        Self {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            feedforward_dim: value.feedforward_dim,
+            dropout: value.dropout,
+            activation_type: (&value.activation_type).into(),
+            norm_first: value.norm_first,
+        }
+    }
+}
+
+impl From<StoredTransformerEncoderLayerSpec> for TransformerEncoderLayerSpec {
+    fn from(value: StoredTransformerEncoderLayerSpec) -> Self {
+        Self {
+            embed_dim: value.embed_dim,
+            num_heads: value.num_heads,
+            feedforward_dim: value.feedforward_dim,
+            dropout: value.dropout,
+            activation_type: value.activation_type.into(),
+            norm_first: value.norm_first,
+        }
     }
 }
 
@@ -691,6 +916,102 @@ mod tests {
                         input("x0", Some("add"), "y"),
                         input("x1", Some("conv"), "y"),
                     ],
+                ),
+                node(
+                    "gelu",
+                    NodeSpec::Activation(ActivationSpec {
+                        activation_type: ActivationType::Gelu,
+                        dim: 0,
+                    }),
+                    vec![input("x", Some("conv"), "y")],
+                ),
+                node(
+                    "patch",
+                    NodeSpec::PatchEmbedding(PatchEmbeddingSpec {
+                        in_channels: 16,
+                        embed_dim: 32,
+                        patch_size: 4,
+                    }),
+                    vec![input("x", Some("conv"), "y")],
+                ),
+                node(
+                    "pos_learned",
+                    NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+                        encoding_type: PositionalEncodingType::Learned,
+                        num_tokens: 64,
+                        embed_dim: 32,
+                    }),
+                    vec![input("x", Some("patch"), "y")],
+                ),
+                node(
+                    "pos_sinusoidal",
+                    NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+                        encoding_type: PositionalEncodingType::Sinusoidal,
+                        num_tokens: 64,
+                        embed_dim: 32,
+                    }),
+                    vec![input("x", Some("patch"), "y")],
+                ),
+                node(
+                    "pos_unspecified",
+                    NodeSpec::PositionalEncoding(PositionalEncodingSpec {
+                        encoding_type: PositionalEncodingType::Unspecified,
+                        num_tokens: 64,
+                        embed_dim: 32,
+                    }),
+                    vec![input("x", Some("patch"), "y")],
+                ),
+                node(
+                    "encoder",
+                    NodeSpec::TransformerEncoderLayer(TransformerEncoderLayerSpec {
+                        embed_dim: 32,
+                        num_heads: 4,
+                        feedforward_dim: 128,
+                        dropout: 0.1,
+                        activation_type: ActivationType::Gelu,
+                        norm_first: true,
+                    }),
+                    vec![input("x", Some("pos_learned"), "y")],
+                ),
+                node(
+                    "self_attention",
+                    NodeSpec::SelfAttention(SelfAttentionSpec {
+                        embed_dim: 32,
+                        num_heads: 2,
+                        dropout: 0.0,
+                        bias: false,
+                    }),
+                    vec![input("x", Some("encoder"), "y")],
+                ),
+                node(
+                    "cross_attention",
+                    NodeSpec::MultiHeadAttention(MultiHeadAttentionSpec {
+                        embed_dim: 32,
+                        num_heads: 8,
+                        dropout: 0.2,
+                        bias: true,
+                    }),
+                    vec![
+                        input("query", Some("self_attention"), "y"),
+                        input("key", Some("patch"), "y"),
+                        input("value", Some("patch"), "y"),
+                    ],
+                ),
+                node(
+                    "norm",
+                    NodeSpec::LayerNorm(LayerNormSpec {
+                        num_features: 32,
+                        eps: 1e-6,
+                    }),
+                    vec![input("x", Some("cross_attention"), "y")],
+                ),
+                node(
+                    "to_map",
+                    NodeSpec::TokensToFeatureMap(TokensToFeatureMapSpec {
+                        height: 8,
+                        width: 8,
+                    }),
+                    vec![input("x", Some("norm"), "y")],
                 ),
             ],
             outputs: vec![PortRef {

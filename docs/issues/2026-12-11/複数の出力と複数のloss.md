@@ -126,7 +126,7 @@ struct LossTerm
 std::vector<LossTerm> losses;
 ```
 
-`LossTerm` は `entities/domain-objects/LossTerm.hpp` に置く(`LossConfig` と同じ層)。
+`LossTerm` は `entities/domain_objects/LossTerm.hpp` に置く(`LossConfig` と同じ層)。
 
 #### グラフの検証
 

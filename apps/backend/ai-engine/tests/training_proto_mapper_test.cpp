@@ -107,6 +107,80 @@ namespace
         return merge;
     }
 
+    // model_graph を、CNN と Transformer を混ぜたグラフに置き換える。
+    //   conv1 → patch → pos → encoder → attention(query = encoder、key / value = patch)→ norm → to_map → モデルの出力
+    // 各層の値は、既定値と区別できる値にする。
+    struct TransformerNodes
+    {
+        model::v1::Node *patch;
+        model::v1::Node *pos;
+        model::v1::Node *encoder;
+        model::v1::Node *attention;
+        model::v1::Node *norm;
+        model::v1::Node *toMap;
+    };
+
+    TransformerNodes replaceWithTransformerGraph(training::v1::StartTrainingRequest &r)
+    {
+        r.mutable_model_graph()->Clear();
+        connect(addConvNode(r, "conv1"), "x", "", "");
+        model::v1::ModelGraph *graph = r.mutable_model_graph();
+        TransformerNodes n{};
+
+        n.patch = graph->add_nodes();
+        n.patch->set_id("patch");
+        auto *patch = n.patch->mutable_spec()->mutable_patch_embedding();
+        patch->set_in_channels(3);
+        patch->set_embed_dim(16);
+        patch->set_patch_size(4);
+        connect(n.patch, "x", "conv1", "y");
+
+        n.pos = graph->add_nodes();
+        n.pos->set_id("pos");
+        auto *pos = n.pos->mutable_spec()->mutable_positional_encoding();
+        pos->set_encoding_type(model::v1::POSITIONAL_ENCODING_TYPE_SINUSOIDAL);
+        pos->set_num_tokens(768);
+        pos->set_embed_dim(16);
+        connect(n.pos, "x", "patch", "y");
+
+        n.encoder = graph->add_nodes();
+        n.encoder->set_id("encoder");
+        auto *encoder = n.encoder->mutable_spec()->mutable_transformer_encoder_layer();
+        encoder->set_embed_dim(16);
+        encoder->set_num_heads(4);
+        encoder->set_feedforward_dim(64);
+        encoder->set_dropout(0.25);
+        encoder->set_activation_type(model::v1::ACTIVATION_TYPE_RELU);
+        encoder->set_norm_first(false);
+        connect(n.encoder, "x", "pos", "y");
+
+        n.attention = graph->add_nodes();
+        n.attention->set_id("attention");
+        auto *attention = n.attention->mutable_spec()->mutable_multi_head_attention();
+        attention->set_embed_dim(16);
+        attention->set_num_heads(2);
+        attention->set_dropout(0.5);
+        attention->set_bias(false);
+        connect(n.attention, "query", "encoder", "y");
+        connect(n.attention, "key", "patch", "y");
+        connect(n.attention, "value", "patch", "y");
+
+        n.norm = graph->add_nodes();
+        n.norm->set_id("norm");
+        n.norm->mutable_spec()->mutable_layer_norm()->set_num_features(16);
+        n.norm->mutable_spec()->mutable_layer_norm()->set_eps(1e-6);
+        connect(n.norm, "x", "attention", "y");
+
+        n.toMap = graph->add_nodes();
+        n.toMap->set_id("to_map");
+        n.toMap->mutable_spec()->mutable_tokens_to_feature_map()->set_height(24);
+        n.toMap->mutable_spec()->mutable_tokens_to_feature_map()->set_width(32);
+        connect(n.toMap, "x", "norm", "y");
+
+        addOutput(r, "to_map", "y");
+        return n;
+    }
+
     // modify で壊したリクエストが invalid_argument で拒否されるか。
     void checkRejected(const std::function<void(training::v1::StartTrainingRequest &)> &modify, const std::string &message)
     {
@@ -310,6 +384,52 @@ int main()
         }
     }
     {
+        // CNN + Transformer の DAG。各層の値がそのまま渡ること。
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        replaceWithTransformerGraph(r);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        check(c.modelGraph.has_value(), "変換(Transformer): CNN + Transformer のグラフが検証を通る");
+        if (c.modelGraph.has_value())
+        {
+            const ModelGraph &g = c.modelGraph->getGraph();
+            const auto &patch = std::get<PatchEmbeddingSpec>(g.nodes[1].spec);
+            check(patch.inChannels == 3 && patch.embedDim == 16 && patch.patchSize == 4, "変換(Transformer): PatchEmbedding の値");
+            const auto &pos = std::get<PositionalEncodingSpec>(g.nodes[2].spec);
+            check(pos.encodingType == PositionalEncodingType::Sinusoidal && pos.numTokens == 768 && pos.embedDim == 16,
+                  "変換(Transformer): PositionalEncoding の値");
+            const auto &encoder = std::get<TransformerEncoderLayerSpec>(g.nodes[3].spec);
+            check(encoder.embedDim == 16 && encoder.numHeads == 4 && encoder.feedforwardDim == 64 &&
+                      encoder.dropout == 0.25 && encoder.activationType == ActivationType::ReLU && !encoder.normFirst,
+                  "変換(Transformer): TransformerEncoderLayer の値");
+            const auto &attention = std::get<MultiHeadAttentionSpec>(g.nodes[4].spec);
+            check(attention.embedDim == 16 && attention.numHeads == 2 && attention.dropout == 0.5 && !attention.bias,
+                  "変換(Transformer): MultiHeadAttention の値");
+            check(g.nodes[4].inputs.size() == 3 && g.nodes[4].inputs[0].port == "query" &&
+                      g.nodes[4].inputs[1].port == "key" && g.nodes[4].inputs[2].port == "value",
+                  "変換(Transformer): MultiHeadAttention の query / key / value の接続");
+            const auto &norm = std::get<LayerNormSpec>(g.nodes[5].spec);
+            check(norm.numFeatures == 16 && norm.eps == 1e-6, "変換(Transformer): LayerNorm の値");
+            const auto &toMap = std::get<TokensToFeatureMapSpec>(g.nodes[6].spec);
+            check(toMap.height == 24 && toMap.width == 32, "変換(Transformer): TokensToFeatureMap の値");
+        }
+    }
+    {
+        // SelfAttention と GELU
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        TransformerNodes n = replaceWithTransformerGraph(r);
+        auto *self = n.attention->mutable_spec()->mutable_self_attention();
+        self->set_embed_dim(16);
+        self->set_num_heads(8);
+        n.attention->clear_inputs();
+        connect(n.attention, "x", "encoder", "y");
+        n.encoder->mutable_spec()->mutable_transformer_encoder_layer()->set_activation_type(model::v1::ACTIVATION_TYPE_GELU);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        check(c.modelGraph.has_value() &&
+                  std::get<SelfAttentionSpec>(c.modelGraph->getGraph().nodes[4].spec).numHeads == 8 &&
+                  std::get<TransformerEncoderLayerSpec>(c.modelGraph->getGraph().nodes[3].spec).activationType == ActivationType::GELU,
+              "変換(Transformer): SelfAttention と、encoder の GELU");
+    }
+    {
         // 合流のある DAG: conv1, conv2(どちらもグラフ入力から)→ add → モデルの出力。
         // nodes は実行順と逆に並べて送る。
 
@@ -435,6 +555,37 @@ int main()
                                           std::numeric_limits<double>::quiet_NaN()); }),
                    "add.alpha は有限の数値にしてください"),
           "拒否: Add の alpha が NaN");
+
+    // Attention / Transformer の層の値
+    check(contains(rejectionMessage([](auto &r)
+                                    { replaceWithTransformerGraph(r).encoder->mutable_spec()->mutable_transformer_encoder_layer()->set_num_heads(3); }),
+                   "transformer_encoder_layer.embed_dim(16)が num_heads(3)で割り切れません"),
+          "拒否: embed_dim が num_heads で割り切れない");
+    check(contains(rejectionMessage([](auto &r)
+                                    { replaceWithTransformerGraph(r).attention->mutable_spec()->mutable_multi_head_attention()->set_dropout(1.0); }),
+                   "multi_head_attention.dropout は 0 以上 1 未満にしてください"),
+          "拒否: dropout = 1");
+    check(contains(rejectionMessage([](auto &r)
+                                    { replaceWithTransformerGraph(r).encoder->mutable_spec()->mutable_transformer_encoder_layer()->set_activation_type(
+                                          model::v1::ACTIVATION_TYPE_SIGMOID); }),
+                   "activation_type は RELU か GELU にしてください"),
+          "拒否: TransformerEncoderLayer の活性化関数が RELU / GELU 以外");
+    checkRejected([](auto &r)
+                  { replaceWithTransformerGraph(r).pos->mutable_spec()->mutable_positional_encoding()->set_encoding_type(
+                        model::v1::POSITIONAL_ENCODING_TYPE_UNSPECIFIED); },
+                  "positional_encoding.encoding_type が UNSPECIFIED");
+    checkRejected([](auto &r)
+                  { replaceWithTransformerGraph(r).patch->mutable_spec()->mutable_patch_embedding()->set_patch_size(0); },
+                  "patch_embedding.patch_size = 0");
+    checkRejected([](auto &r)
+                  { replaceWithTransformerGraph(r).norm->mutable_spec()->mutable_layer_norm()->set_eps(0.0); },
+                  "layer_norm.eps = 0");
+    check(contains(rejectionMessage([](auto &r)
+                                    {
+                                        TransformerNodes n = replaceWithTransformerGraph(r);
+                                        n.encoder->mutable_inputs(0)->mutable_source()->set_node_id("conv1"); }),
+                   "つなげない種類です"),
+          "拒否: 特徴マップ(conv1.y)を TransformerEncoderLayer(トークン列)につなぐ");
 
     // グラフの検証(ValidatedModelGraph::create)で見つかる問題も、invalid_argument になる
     checkRejected([](auto &r)

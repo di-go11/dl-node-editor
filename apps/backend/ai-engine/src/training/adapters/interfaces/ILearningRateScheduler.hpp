@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/Optimizer/LearningRateSchedulerConfig.hpp"
+#include "training/entities/domain_objects/optimizer/LearningRateSchedulerConfig.hpp"
 #include <cstdint>
 
 class ILearningRateScheduler

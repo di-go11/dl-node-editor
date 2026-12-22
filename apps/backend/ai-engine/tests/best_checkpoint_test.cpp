@@ -6,8 +6,8 @@
 
 #include <torch/torch.h>
 
-#include "training/entities/domain-objects/TrainingBatch.hpp"
-#include "training/entities/domain-objects/CheckpointMeta.hpp"
+#include "training/entities/domain_objects/TrainingBatch.hpp"
+#include "training/entities/domain_objects/CheckpointMeta.hpp"
 #include "training/application/interfaces/ICheckpointStore.hpp"
 #include "training/application/interfaces/IModelTrainer.hpp"
 #include "training/application/interfaces/IModelEvaluator.hpp"
@@ -18,9 +18,9 @@
 #include "training/application/impl/TrainingResumeState.hpp"
 #include "training/application/impl/TrainingStopToken.hpp"
 #include "training/application/interfaces/ITrainingProgressObserver.hpp"
-#include "training/entities/domain-objects/EpochReport.hpp"
-#include "training/entities/domain-objects/Metrics/EpochMetrics.hpp"
-#include "training/entities/domain-objects/TrainParam.hpp"
+#include "training/entities/domain_objects/EpochReport.hpp"
+#include "training/entities/domain_objects/metrics/EpochMetrics.hpp"
+#include "training/entities/domain_objects/TrainParam.hpp"
 
 namespace
 {

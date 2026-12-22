@@ -82,7 +82,7 @@ CUDA の初期化分の解放と、CUDA が壊れたときの回復は「[学習
 
 | ファイル | 内容 |
 |---|---|
-| `src/training/infrastructure/torchFunc/memory/CudaCacheRelease.{hpp,cpp}` | `releaseCudaCache()`: `c10::cuda::CUDACachingAllocator::emptyCache()` を呼ぶ。例外は外に出さない(`emptyCache()` の例外は捕まえてログに出すだけにする。`catch` ブロックの中で呼ぶので、漏れると元の学習の例外が失われる。解放に失敗しても学習の結果は変えない) |
+| `src/training/infrastructure/torch_func/memory/CudaCacheRelease.{hpp,cpp}` | `releaseCudaCache()`: `c10::cuda::CUDACachingAllocator::emptyCache()` を呼ぶ。例外は外に出さない(`emptyCache()` の例外は捕まえてログに出すだけにする。`catch` ブロックの中で呼ぶので、漏れると元の学習の例外が失われる。解放に失敗しても学習の結果は変えない) |
 
 ### ビルド
 

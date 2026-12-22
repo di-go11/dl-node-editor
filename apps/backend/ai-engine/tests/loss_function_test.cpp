@@ -1,4 +1,4 @@
-// DiceLoss(infrastructure/torchFunc/DiceLoss)の数値的な妥当性テスト。
+// DiceLoss(infrastructure/torch_func/DiceLoss)の数値的な妥当性テスト。
 //
 //   - 完全一致の予測(one-hot)で loss == 0 になること
 //   - 完全不一致の予測で loss がほぼ 1 に近いこと
@@ -14,10 +14,10 @@
 
 #include <torch/torch.h>
 
-#include "training/infrastructure/torchFunc/BoundaryLoss.hpp"
-#include "training/infrastructure/torchFunc/ComboLoss.hpp"
-#include "training/infrastructure/torchFunc/DiceLoss.hpp"
-#include "training/infrastructure/torchFunc/FocalLoss.hpp"
+#include "training/infrastructure/torch_func/BoundaryLoss.hpp"
+#include "training/infrastructure/torch_func/ComboLoss.hpp"
+#include "training/infrastructure/torch_func/DiceLoss.hpp"
+#include "training/infrastructure/torch_func/FocalLoss.hpp"
 
 namespace
 {

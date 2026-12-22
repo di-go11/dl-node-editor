@@ -88,7 +88,7 @@ describe('Header - 条件の選択', () => {
   it('未実装の選択肢も選べるが、「近日実装予定」と分かる', () => {
     renderHeader(apiOk(gpuCapabilities))
     expect(screen.getByRole('option', { name: '1D(近日実装予定)' })).toBeEnabled()
-    expect(screen.getByRole('option', { name: 'Transformer(近日実装予定)' })).toBeEnabled()
+    expect(screen.getByRole('option', { name: 'Transformer' })).toBeEnabled()
   })
 })
 

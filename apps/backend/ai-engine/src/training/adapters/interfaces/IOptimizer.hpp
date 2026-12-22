@@ -1,6 +1,6 @@
 #pragma once
 
-#include "training/entities/domain-objects/OptimizerType.hpp"
+#include "training/entities/domain_objects/OptimizerType.hpp"
 
 class ICheckpointWriter;
 class ICheckpointReader;
