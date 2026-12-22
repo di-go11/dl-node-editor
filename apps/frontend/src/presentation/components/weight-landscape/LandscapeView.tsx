@@ -24,12 +24,13 @@ export function LandscapeView({
 }) {
   const [view, setView] = useState<View>('contour')
   const [log, setLog] = useState(true)
+  const [showTangent, setShowTangent] = useState(true)
   const figure = useMemo(() => {
     const theme = readChartTheme()
     return view === 'contour'
       ? landscapeContourFigure(landscape, theme, log)
-      : landscapeSurfaceFigure(landscape, theme, log)
-  }, [landscape, view, log])
+      : landscapeSurfaceFigure(landscape, theme, log, showTangent)
+  }, [landscape, view, log, showTangent])
   const summary = landscapeSummary(landscape)
 
   return (
@@ -82,6 +83,16 @@ export function LandscapeView({
           <input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /> loss
           を対数で表示
         </label>
+        {view === 'surface' ? (
+          <label>
+            <input
+              type="checkbox"
+              checked={showTangent}
+              onChange={(e) => setShowTangent(e.target.checked)}
+            />{' '}
+            中心の接平面を重ねる
+          </label>
+        ) : null}
         <button
           type="button"
           onClick={() =>
@@ -91,6 +102,13 @@ export function LandscapeView({
           地形を CSV で保存
         </button>
       </div>
+      {view === 'surface' && showTangent ? (
+        <p className={styles.lead}>
+          灰色の平面は、中心での loss の一次近似(L +
+          ∇L・Δ)です。曲面が平面から離れるほど、中心から離れたときに勾配だけでは
+          説明できない曲がり(二次以上の項)が大きいことを表します。中心が谷底なら、平面はほぼ水平になります。
+        </p>
+      ) : null}
       <PlotlyChart
         data={figure.data}
         layout={figure.layout}

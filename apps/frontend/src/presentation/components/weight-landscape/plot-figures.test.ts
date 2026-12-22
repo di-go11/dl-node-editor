@@ -115,10 +115,11 @@ describe('landscapeContourFigure', () => {
 })
 
 describe('landscapeSurfaceFigure', () => {
-  it('曲面と、下り坂の向きのコーン(高さは下がる)', () => {
+  it('曲面、接平面、中心の印、下り坂の向きのコーン(高さは下がる)', () => {
     const { data } = landscapeSurfaceFigure(landscape, theme, false)
-    expect(data.map((d) => d.type)).toEqual(['surface', 'cone'])
-    const cone = data[1] as { w: number[]; u: number[] }
+    expect(data.map((d) => d.type)).toEqual(['surface', 'surface', 'scatter3d', 'cone'])
+    expect(data[1]?.name).toBe('接平面(中心での一次近似)')
+    const cone = data[3] as { w: number[]; u: number[] }
     // 勾配のある点ではコーンは下を向く
     cone.u.forEach((u, i) => {
       if (u !== 0) expect(cone.w[i]).toBeLessThan(0)
@@ -129,5 +130,37 @@ describe('landscapeSurfaceFigure', () => {
 describe('pcAxisTitle', () => {
   it('寄与率がなければ —', () => {
     expect(pcAxisTitle(2, [0.9])).toBe('PC3 (—)')
+  })
+})
+
+describe('接平面', () => {
+  it('谷底の接平面は水平で、中心の高さ', () => {
+    const plane = landscapeSurfaceFigure(landscape, theme, false).data[1] as {
+      z: (number | null)[][]
+    }
+    expect(plane.z.flat().every((v) => v === 0.1)).toBe(true)
+  })
+
+  it('曲面の高さの範囲から大きく外れるところは描かない', () => {
+    // 中心で強く傾いた地形: 平面は端で曲面の範囲(0〜2)を超える
+    const steep = {
+      ...landscape,
+      losses: [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 2],
+      ],
+      gradX: landscape.gradX.map((row) => row.map(() => -100)),
+      gradY: landscape.gradY.map((row) => row.map(() => 0)),
+    }
+    const plane = landscapeSurfaceFigure(steep, theme, false).data[1] as { z: (number | null)[][] }
+    expect(plane.z[1]?.[1]).toBe(1)
+    expect(plane.z[1]?.[2]).toBeNull()
+    expect(plane.z[1]?.[0]).toBeNull()
+  })
+
+  it('重ねないこともできる', () => {
+    const { data } = landscapeSurfaceFigure(landscape, theme, false, false)
+    expect(data.map((d) => d.type)).toEqual(['surface', 'cone'])
   })
 })

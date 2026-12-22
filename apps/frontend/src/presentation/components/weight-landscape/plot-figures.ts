@@ -1,7 +1,12 @@
 import type { Data, Layout } from 'plotly.js-dist-min'
 
 import type { LossLandscape, WeightTrajectory } from '../../../entity/trained-model/weight-analysis'
-import { formatRatio, landscapeArrows } from '../../../entity/trained-model/weight-analysis'
+import {
+  formatRatio,
+  landscapeArrows,
+  landscapeCenter,
+  tangentPlane,
+} from '../../../entity/trained-model/weight-analysis'
 
 /**
  * plotly に渡すグラフの中身(data と layout)を作る。描画とは分けて、テストで中身を確かめられるようにする。
@@ -277,13 +282,31 @@ function rangeOf(values: readonly number[]): [number, number] | undefined {
 }
 
 /**
+ * 接平面の高さのうち、曲面の高さの範囲(上下に 10% の余裕)から外れるところを null にする。
+ * 平面は格子の端で曲面よりずっと上や下に行くことがあり、そのまま描くと高さの軸が広がって曲面がつぶれるため
+ */
+function clipToSurface(
+  plane: readonly (readonly number[])[],
+  surface: readonly (readonly (number | null)[])[],
+): (number | null)[][] {
+  const heights = surface.flat().filter((v): v is number => v !== null)
+  if (heights.length === 0) return plane.map((row) => row.map(() => null))
+  const low = Math.min(...heights)
+  const high = Math.max(...heights)
+  const margin = (high - low) * 0.1
+  return plane.map((row) => row.map((v) => (v < low - margin || v > high + margin ? null : v)))
+}
+
+/**
  * (A) 損失の地形の 3 次元の図: 曲面(高さ = loss)と、面に沿った下り坂の向きのコーン。
- * コーンの向きは (−∂L/∂x, −∂L/∂y, その向きに進んだときの高さの変化) で、曲面に接する
+ * コーンの向きは (−∂L/∂x, −∂L/∂y, その向きに進んだときの高さの変化) で、曲面に接する。
+ * showTangent なら中心での接平面(一次近似)を半透明で重ね、中心の点に印を付ける
  */
 export function landscapeSurfaceFigure(
   landscape: LossLandscape,
   theme: ChartTheme,
   log: boolean,
+  showTangent = true,
 ): { data: Data[]; layout: Partial<Layout> } {
   const z = landscape.losses.map((row) => row.map((loss) => lossValue(loss, log)))
   const lossLabel = log ? 'log10(loss)' : 'loss'
@@ -313,6 +336,35 @@ export function landscapeSurfaceFigure(
       opacity: 0.95,
     },
   ]
+  const plane = showTangent ? tangentPlane(landscape, log) : null
+  const center = landscapeCenter(landscape)
+  if (plane !== null && center !== null) {
+    data.push({
+      type: 'surface',
+      name: '接平面(中心での一次近似)',
+      x: [...landscape.xs],
+      y: [...landscape.ys],
+      z: clipToSurface(plane, z),
+      colorscale: [
+        [0, theme.muted],
+        [1, theme.muted],
+      ],
+      showscale: false,
+      opacity: 0.45,
+      showlegend: true,
+      hovertemplate: `接平面<br>x %{x:.3g}<br>y %{y:.3g}<br>${lossLabel} %{z:.4g}<extra></extra>`,
+    })
+    data.push({
+      type: 'scatter3d',
+      mode: 'markers',
+      name: `中心 (epoch ${landscape.centerEpoch})`,
+      x: [center.x],
+      y: [center.y],
+      z: [plane[center.iy]?.[center.ix] ?? null],
+      marker: { size: 6, color: theme.text, line: { color: theme.surface, width: 2 } },
+      hoverinfo: 'skip',
+    })
+  }
   if (cones.length > 0) {
     data.push({
       type: 'cone',

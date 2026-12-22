@@ -7,7 +7,9 @@ import {
   landscapeArrows,
   landscapeOptionsError,
   landscapeSummary,
+  landscapeCenter,
   landscapeToCsv,
+  tangentPlane,
   trajectoryToCsv,
 } from './weight-analysis'
 
@@ -108,6 +110,56 @@ describe('landscapeArrows', () => {
       ],
     }
     expect(landscapeArrows(flat)).toEqual([])
+  })
+})
+
+describe('tangentPlane', () => {
+  /** loss = 2 + x − 3y の平らな地形(−∇L = (−1, 3))。接平面は地形そのものと一致する */
+  function slope(): LossLandscape {
+    const xs = [-1, 0, 1]
+    const ys = [-1, 0, 1]
+    return {
+      ...bowl(),
+      xs,
+      ys,
+      losses: ys.map((y) => xs.map((x) => 2 + x - 3 * y)),
+      gradX: ys.map(() => xs.map(() => -1)),
+      gradY: ys.map(() => xs.map(() => 3)),
+    }
+  }
+
+  it('中心は格子の真ん中の点', () => {
+    expect(landscapeCenter(bowl())).toEqual({ ix: 1, iy: 1, x: 0, y: 0 })
+  })
+
+  it('一次の地形なら、接平面は地形と一致する', () => {
+    const plane = tangentPlane(slope(), false)
+    expect(plane).toEqual(slope().losses)
+  })
+
+  it('谷底(勾配 0)なら水平', () => {
+    const plane = tangentPlane(bowl(), false)
+    expect(plane?.flat().every((v) => v === 1)).toBe(true)
+  })
+
+  it('対数なら log10 L の接平面(傾きを L ln 10 で割る)', () => {
+    const plane = tangentPlane(slope(), true)
+    // 中心は log10(2)、x 方向の傾きは ∂L/∂x / (2 ln 10) = 1 / (2 ln 10)
+    expect(plane?.[1]?.[1]).toBeCloseTo(Math.log10(2))
+    expect((plane?.[1]?.[2] ?? 0) - (plane?.[1]?.[1] ?? 0)).toBeCloseTo(1 / (2 * Math.LN10))
+  })
+
+  it('対数で中心の loss が 0 以下なら描けない', () => {
+    const zero = {
+      ...slope(),
+      losses: [
+        [1, 1, 1],
+        [1, 0, 1],
+        [1, 1, 1],
+      ],
+    }
+    expect(tangentPlane(zero, true)).toBeNull()
+    expect(tangentPlane(zero, false)).not.toBeNull()
   })
 })
 

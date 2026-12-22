@@ -150,6 +150,42 @@ export function landscapeSummary(landscape: LossLandscape): LandscapeSummary | n
   }
 }
 
+/** 格子の中心(添字と座標)。格子の点の数は奇数なので、中心は中心のスナップショットの点 */
+export function landscapeCenter(
+  landscape: LossLandscape,
+): { readonly ix: number; readonly iy: number; readonly x: number; readonly y: number } | null {
+  if (landscape.xs.length === 0 || landscape.ys.length === 0) return null
+  const ix = Math.floor(landscape.xs.length / 2)
+  const iy = Math.floor(landscape.ys.length / 2)
+  return { ix, iy, x: landscape.xs[ix] ?? 0, y: landscape.ys[iy] ?? 0 }
+}
+
+/**
+ * 中心での接平面(一次近似)の高さ。並びは losses と同じ(行 = ys、列 = xs)。
+ *   log = false: L_c + ∇L・Δ = L_c − gx·Δx − gy·Δy(gx・gy は −∇L の射影)
+ *   log = true : log10 L の接平面 = log10 L_c − (gx·Δx + gy·Δy) / (L_c ln 10)
+ * 曲面との差が、中心から離れたときの曲がり(二次以上の項)にあたる。
+ * 中心の loss が数でない(対数なら 0 以下)ときは null
+ */
+export function tangentPlane(
+  landscape: LossLandscape,
+  log: boolean,
+): readonly (readonly number[])[] | null {
+  const center = landscapeCenter(landscape)
+  if (center === null) return null
+  const loss = landscape.losses[center.iy]?.[center.ix]
+  const gx = landscape.gradX[center.iy]?.[center.ix]
+  const gy = landscape.gradY[center.iy]?.[center.ix]
+  if (loss === undefined || gx === undefined || gy === undefined) return null
+  if (!Number.isFinite(loss) || !Number.isFinite(gx) || !Number.isFinite(gy)) return null
+  if (log && !(loss > 0)) return null
+  const base = log ? Math.log10(loss) : loss
+  const scale = log ? 1 / (loss * Math.LN10) : 1
+  return landscape.ys.map((y) =>
+    landscape.xs.map((x) => base - (gx * (x - center.x) + gy * (y - center.y)) * scale),
+  )
+}
+
 /** 矢印 1 本(データの座標) */
 export type Arrow = {
   readonly x: number

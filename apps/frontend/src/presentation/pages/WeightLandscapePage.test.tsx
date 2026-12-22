@@ -185,6 +185,12 @@ describe('損失の地形', () => {
     )
     await user.click(screen.getByRole('button', { name: '3 次元の曲面' }))
     expect(screen.getByRole('img', { name: /3 次元の曲面/ })).toBeInTheDocument()
+    // 3 次元の曲面では、中心の接平面を重ねる(切り替えられる)
+    const tangent = screen.getByRole('checkbox', { name: '中心の接平面を重ねる' })
+    expect(tangent).toBeChecked()
+    expect(screen.getByText(/中心での loss の一次近似/)).toBeInTheDocument()
+    await user.click(tangent)
+    expect(screen.queryByText(/中心での loss の一次近似/)).not.toBeInTheDocument()
   })
 
   it('偶数の格子は送らずに理由を出す', async () => {
