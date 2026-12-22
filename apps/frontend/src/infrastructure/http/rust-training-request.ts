@@ -8,6 +8,7 @@ import {
 import type {
   FloatPrecisionJson,
   LrSchedulerJson,
+  SnapshotJson,
   StartTrainingRequestJson,
   VariantJson,
 } from '../../entity/training/proto-json/schema'
@@ -227,6 +228,14 @@ export const rustStartTrainingRequestSchema = z.object({
   lr_scheduler: rustLrSchedulerSchema.optional(),
   // 契約では省略できる(省略 = fp32)。画面からは常に送る。保存済みの設定の応答には必ずある
   float_precision: z.enum(['fp32', 'bf16']).optional(),
+  // 契約では省略できる(省略 = fixed / fp32 / 5)。画面からは常に送る。保存済みの設定の応答には必ずある
+  snapshot: z
+    .object({
+      policy: z.enum(['fixed', 'none', 'fixed_and_best']),
+      precision: z.enum(['fp32', 'fp16']),
+      best_min_interval: nonNegativeInteger,
+    })
+    .optional(),
 })
 
 export type RustNodeSpec = z.infer<typeof rustNodeSpecSchema>
@@ -266,6 +275,36 @@ function toRustLrScheduler(json: LrSchedulerJson): Record<string, unknown> {
 /** proto-json の計算精度(FLOAT_PRECISION_BF16)を、Rust の形(bf16)にする */
 function toRustFloatPrecision(json: FloatPrecisionJson): 'fp32' | 'bf16' {
   return json === 'FLOAT_PRECISION_BF16' ? 'bf16' : 'fp32'
+}
+
+type RustSnapshot = NonNullable<RustStartTrainingRequest['snapshot']>
+
+/** proto-json のスナップショットの設定(SNAPSHOT_POLICY_FIXED など)を、Rust の形(fixed など)にする */
+function toRustSnapshot(json: SnapshotJson): RustSnapshot {
+  return {
+    policy:
+      json.policy === 'SNAPSHOT_POLICY_NONE'
+        ? 'none'
+        : json.policy === 'SNAPSHOT_POLICY_FIXED_AND_BEST'
+          ? 'fixed_and_best'
+          : 'fixed',
+    precision: json.precision === 'SNAPSHOT_PRECISION_FP16' ? 'fp16' : 'fp32',
+    best_min_interval: json.best_min_interval,
+  }
+}
+
+/** Rust の形のスナップショットの設定を、proto-json の形に戻す(toRustSnapshot の逆) */
+function fromRustSnapshot(json: RustSnapshot): SnapshotJson {
+  return {
+    policy:
+      json.policy === 'none'
+        ? 'SNAPSHOT_POLICY_NONE'
+        : json.policy === 'fixed_and_best'
+          ? 'SNAPSHOT_POLICY_FIXED_AND_BEST'
+          : 'SNAPSHOT_POLICY_FIXED',
+    precision: json.precision === 'fp16' ? 'SNAPSHOT_PRECISION_FP16' : 'SNAPSHOT_PRECISION_FP32',
+    best_min_interval: json.best_min_interval,
+  }
 }
 
 /** スキーマを通す前の、層の種類とパラメータの変換(enum の名前も短くする) */
@@ -326,6 +365,7 @@ export function toRustStartTrainingRequest(json: StartTrainingRequestJson): Rust
     ...(json.float_precision === undefined
       ? {}
       : { float_precision: toRustFloatPrecision(json.float_precision) }),
+    ...(json.snapshot === undefined ? {} : { snapshot: toRustSnapshot(json.snapshot) }),
   })
   if (parsed.success) return { ok: true, value: parsed.data }
   const first = parsed.error.issues[0]
@@ -349,6 +389,7 @@ export const rustResumeTrainingRequestSchema = rustStartTrainingRequestSchema.pi
   device: true,
   save_last_every: true,
   float_precision: true,
+  snapshot: true,
 })
 
 export type RustResumeTrainingRequest = z.infer<typeof rustResumeTrainingRequestSchema>
@@ -373,6 +414,7 @@ export function toRustResumeTrainingRequest(
     ...(json.float_precision === undefined
       ? {}
       : { float_precision: toRustFloatPrecision(json.float_precision) }),
+    ...(json.snapshot === undefined ? {} : { snapshot: toRustSnapshot(json.snapshot) }),
   })
   if (parsed.success) return { ok: true, value: parsed.data }
   const first = parsed.error.issues[0]
@@ -451,6 +493,8 @@ export function fromRustModelConfig(json: RustModelConfig): RustConfigConversion
           float_precision:
             json.float_precision === 'bf16' ? 'FLOAT_PRECISION_BF16' : 'FLOAT_PRECISION_FP32',
         }),
+    // 古いサーバーの応答には項目がない。省けば既定として読む
+    ...(json.snapshot === undefined ? {} : { snapshot: fromRustSnapshot(json.snapshot) }),
   })
   if (parsed.success) return { ok: true, value: trainingSettingsFromJson(parsed.data) }
   const first = parsed.error.issues[0]

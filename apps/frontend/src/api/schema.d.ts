@@ -242,6 +242,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{model_id}/layer-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 層(ノード)ごとの学習の状態を取得する
+         * @description 全エポック・全ノードの勾配ノルム・重みのノルム・更新率・初期値からの距離などを返す
+         *     (docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (A))。
+         *     - エポックは学習の記録と同じく再開をまたいで続き、同じエポックが複数の run にあれば後の run の値を返す
+         *     - 統計を記録する前のエポックは含まない(記録がなければ epochs は空)
+         */
+        get: operations["getModelLayerStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/parameter-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * パラメータ・buffer ごとの要約を取得する
+         * @description ノルム・平均・標準偏差・最小・最大・0 に近い要素の割合・ヒストグラム((B))。エポックの扱いは layer-stats と同じ。
+         */
+        get: operations["getModelParameterStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/channel-vectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 1 ノードのチャネルごとのベクトルを取得する
+         * @description パラメータ・buffer ごとの、チャネルごとのベクトル((C))。全ノードだと大きくなるので node_id は必須。
+         *     エポックの扱いは layer-stats と同じ。
+         */
+        get: operations["getModelChannelVectors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 重みのスナップショットの一覧を取得する
+         * @description 保存した重みのスナップショット((D))と、ファイルの大きさの合計
+         */
+        get: operations["getModelSnapshots"];
+        put?: never;
+        post?: never;
+        /**
+         * 重みのスナップショットを削除する
+         * @description スナップショットのファイルと一覧の行を消す。best / last の重みと、層ごとの学習の記録((A)〜(C))は残す。
+         *     ファイルを先に消すので、途中で失敗しても、もう一度送れば最後まで消える。
+         *     学習中のモデルかはサーバーで判定しない(GUI がボタンを押せないようにする)。
+         */
+        delete: operations["removeModelSnapshots"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/resume": {
         parameters: {
             query?: never;
@@ -753,6 +843,31 @@ export interface components {
             seed?: number | null;
             lr_scheduler?: components["schemas"]["LearningRateScheduler"];
             float_precision?: components["schemas"]["FloatPrecision"];
+            snapshot?: components["schemas"]["SnapshotConfig"];
+        };
+        /**
+         * @description 重みのスナップショットの保存の設定。学習開始・再開のリクエストでは省略でき、省略すると既定
+         *     (policy = fixed、precision = fp32、best_min_interval = 5)。項目を一部だけ送れば、残りは既定になる。
+         *     保存済みの設定の応答(ModelTrainingConfig)では必ず返す(スナップショットを入れる前の学習は none)。
+         */
+        SnapshotConfig: {
+            /**
+             * @description - fixed: 初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポック
+             *     - none: 保存しない
+             *     - fixed_and_best: fixed に加えて、best が更新されたエポック(前の best の保存から best_min_interval 未満なら保存しない)
+             * @enum {string}
+             */
+            policy?: "fixed" | "none" | "fixed_and_best";
+            /**
+             * @description 保存する精度。fp16 にするとファイルがおよそ半分になる。初期の重みは常に fp32
+             * @enum {string}
+             */
+            precision?: "fp32" | "fp16";
+            /**
+             * Format: int32
+             * @description fixed_and_best のとき、best の保存の最小の間隔(エポック)
+             */
+            best_min_interval?: number;
         };
         /**
          * @description 順伝播の計算精度。学習開始・再開のリクエストでは省略でき、省略すると fp32。
@@ -899,6 +1014,146 @@ export interface components {
             epoch_elapsed_ms: number;
             /** @description 進捗(TrainingProcess)の metrics と同じ形。記録していないエポックは null */
             metrics: components["schemas"]["SegmentationMetrics"] | components["schemas"]["ClassificationMetrics"] | null;
+            /**
+             * Format: double
+             * @description モデル全体の勾配ノルム ‖∇θ‖₂ のバッチ平均(NaN / Inf のバッチを除く)。記録する前の学習では null
+             */
+            grad_norm_mean: number | null;
+            /**
+             * Format: double
+             * @description モデル全体の勾配ノルムのエポック内の最大。記録する前の学習では null
+             */
+            grad_norm_max: number | null;
+        };
+        LayerStatsResponse: {
+            /** @description エポックの順 */
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                /** @description パラメータを持つノードだけ。グラフの実行順(入力側が先) */
+                layers: components["schemas"]["LayerEpochStats"][];
+            }[];
+        };
+        /**
+         * @description 1 ノードの値。ノードのパラメータをまとめて 1 つのベクトル θ_n とみなす。
+         *     値がない(勾配がない・初期の重みが分からない・NaN / Inf になった)ものは null。0 とは区別する
+         */
+        LayerEpochStats: {
+            node_id: string;
+            /**
+             * Format: double
+             * @description バッチごとの ‖∇θ_n‖₂ のエポック内の平均。勾配が届かないノードは null
+             */
+            grad_norm_mean: number | null;
+            /** Format: double */
+            grad_norm_max: number | null;
+            /**
+             * Format: double
+             * @description エポックの終わりの ‖θ_n‖₂
+             */
+            weight_norm: number | null;
+            /**
+             * Format: double
+             * @description 最後のバッチの ‖Δθ_n‖₂ / ‖θ_n‖₂
+             */
+            update_ratio: number | null;
+            /**
+             * Format: int32
+             * @description 勾配に NaN / Inf があったバッチの数
+             */
+            nonfinite_batches: number;
+            /**
+             * Format: double
+             * @description ‖θ_n − θ_n(0)‖₂ / ‖θ_n(0)‖₂。初期の重みが分からない(初期の重みを保存していない再開)なら null
+             */
+            distance_from_init: number | null;
+            /**
+             * Format: double
+             * @description θ_n と θ_n(0) のコサイン類似度
+             */
+            cosine_to_init: number | null;
+            /**
+             * Format: double
+             * @description ‖θ_n − θ_n(前のエポック)‖₂ / ‖θ_n(前のエポック)‖₂
+             */
+            distance_from_previous: number | null;
+        };
+        ParameterStatsResponse: {
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                parameters: components["schemas"]["ParameterEpochStats"][];
+            }[];
+        };
+        ParameterEpochStats: {
+            node_id: string;
+            /** @description weight / bias / running_mean / running_var / in_proj_weight など */
+            name: string;
+            /** @description BN の running_mean / running_var なら true */
+            is_buffer: boolean;
+            shape: number[];
+            /** Format: int64 */
+            numel: number;
+            /** Format: double */
+            l2_norm: number | null;
+            /** Format: double */
+            mean: number | null;
+            /** Format: double */
+            std: number | null;
+            /** Format: double */
+            min: number | null;
+            /** Format: double */
+            max: number | null;
+            /**
+             * Format: double
+             * @description |x| < 1e-3 の要素の割合
+             */
+            near_zero_ratio: number | null;
+            /** @description [min, max] を 32 等分した区間ごとの個数。min / max が null なら空 */
+            histogram: number[];
+        };
+        ChannelVectorsResponse: {
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                channels: components["schemas"]["ChannelVector"][];
+            }[];
+        };
+        ChannelVector: {
+            node_id: string;
+            name: string;
+            is_buffer: boolean;
+            /**
+             * @description - values: 1 次元のパラメータの値そのもの(bias、BN の γ・β・running_mean・running_var)
+             *     - out_norm: 2 次元以上のパラメータの、出力チャネル(0 番目の次元)ごとの L2 ノルム(Conv / Linear の weight)
+             * @enum {string}
+             */
+            reduction: "values" | "out_norm";
+            /** @description チャネルの順。NaN / Inf の要素は null */
+            values: (number | null)[];
+        };
+        WeightSnapshotsResponse: {
+            /** @description エポックの順 */
+            snapshots: components["schemas"]["WeightSnapshot"][];
+            /** Format: int64 */
+            total_bytes: number;
+        };
+        /** @description 保存した重みのスナップショット 1 つ。複数の理由(固定のエポックかつ best)を同時に持つことがある */
+        WeightSnapshot: {
+            /**
+             * Format: int32
+             * @description 終了したエポック数。学習開始前の初期の重みは 0
+             */
+            epoch: number;
+            is_init: boolean;
+            /** @description 固定のエポック(2 の累乗・最終)として保存した */
+            is_fixed: boolean;
+            /** @description best が更新されたエポックとして保存した */
+            is_best: boolean;
+            /** @enum {string} */
+            precision: "fp32" | "fp16";
+            /** Format: int64 */
+            bytes: number;
         };
         ModelSummariesResponse: {
             models: components["schemas"]["ModelSummary"][];
@@ -936,6 +1191,8 @@ export interface components {
             save_last_every: number;
             /** @description 省略すると fp32。前回と違う精度で再開してよい(重みと optimizer の状態は fp32 で保存される) */
             float_precision?: components["schemas"]["FloatPrecision"];
+            /** @description 省略すると既定(fixed / fp32 / 5)。再開で変えてよい。再開のときは初期の重み(エポック 0)は保存しない */
+            snapshot?: components["schemas"]["SnapshotConfig"];
         };
         DatasetSummary: {
             /** @description /trainings の dataset_id に送る値 */
@@ -1470,6 +1727,176 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getModelLayerStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayerStatsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelParameterStats: {
+        parameters: {
+            query?: {
+                /** @description 省略すると全ノード */
+                node_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParameterStatsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelChannelVectors: {
+        parameters: {
+            query: {
+                node_id: string;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelVectorsResponse"];
+                };
+            };
+            /** @description model_id が不正、または node_id がない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightSnapshotsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removeModelSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除した(スナップショットがなくても 204) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の操作、または学習エンジンでのファイルの削除に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
         };
     };
     resumeTraining: {

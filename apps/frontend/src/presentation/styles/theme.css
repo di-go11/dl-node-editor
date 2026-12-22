@@ -49,6 +49,18 @@
   --color-warning: #d97706;
   --color-warning-bg: #fffbeb;
 
+  /* ---- グラフの系列(この順に割り当てる。巡回させない)---- */
+  --chart-series-1: #257de0;
+  --chart-series-2: #f47230;
+  --chart-series-3: #00b894;
+  --chart-series-4: #f2a600;
+  --chart-series-5: #ee7fac;
+  --chart-series-6: #008a17;
+  --chart-series-7: #6a4ce2;
+  --chart-series-8: #ec4647;
+  /* ヒートマップの値のない(null)マスの斜線 */
+  --chart-missing: #9ca3af;
+
   /* ---- 形と余白 ---- */
   --radius: 6px;
   --space-1: 4px;
@@ -101,6 +113,16 @@
     --color-error-bg: #3b1d1d;
     --color-warning: #fbbf24;
     --color-warning-bg: #3a2c12;
+
+    --chart-series-1: #338ced;
+    --chart-series-2: #e76624;
+    --chart-series-3: #00a888;
+    --chart-series-4: #d28e05;
+    --chart-series-5: #e24d8b;
+    --chart-series-6: #0aac23;
+    --chart-series-7: #9887ef;
+    --chart-series-8: #eb6263;
+    --chart-missing: #6b7280;
   }
 }
 

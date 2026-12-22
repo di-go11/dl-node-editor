@@ -6,6 +6,8 @@ import type { ConfusionMatrixEpoch, TrainingHistory } from '../../entity/trained
 import {
   confusionMatrixEpochs,
   defaultConfusionMatrixEpoch,
+  hasGradNorm,
+  historyGradNormPoints,
   historyLearningRatePoints,
   historyLossPoints,
   historyMetricPoints,
@@ -26,7 +28,10 @@ import {
   safeFileName,
   svgToPngBlob,
 } from '../components/history/export-files'
+import { LayerSections } from '../components/layer-stats/LayerSections'
+import { SnapshotSection } from '../components/layer-stats/SnapshotSection'
 import { ConfusionMatrixTable } from '../components/metrics/ConfusionMatrixTable'
+import { GradNormChart } from '../components/progress/GradNormChart'
 import { LearningRateChart } from '../components/progress/LearningRateChart'
 import { LossChart } from '../components/progress/LossChart'
 import { MetricsChart } from '../components/progress/MetricsChart'
@@ -40,8 +45,12 @@ import styles from './TrainedModelPage.module.css'
  *   loss の推移        [SVG で保存] [PNG で保存]
  *   mIoU の推移        [SVG で保存] [PNG で保存](分類は accuracy)
  *   学習率の推移       [SVG で保存] [PNG で保存]
+ *   勾配ノルムの推移   [SVG で保存] [PNG で保存](モデル全体。記録する前の学習では出さない)
  *   混同行列           [エポック ▼](既定は最後のエポック)
  *   メトリクスの表     [CSV で保存]
+ *   層ごとの状態       [値 ▼] [CSV で保存](ヒートマップ・選んだノードの推移・最後のエポックの棒)
+ *   パラメータ         [ノード ▼](パラメータごとのノルム・ヒストグラム・チャネルの推移)
+ *   スナップショット   [スナップショットを削除]
  *
  * データは DB に記録した全 run のエポックごとの結果(GET /models/{model_id}/history)。
  * 学習中の画面(進捗)は学習エンジンから届いたストリームをそのまま描くが、こちらは記録から描くので、
@@ -157,11 +166,15 @@ function ConfusionMatrixSection({ epochs }: { readonly epochs: readonly Confusio
 function HistoryContent({ history }: { readonly history: TrainingHistory }) {
   const lossChartRef = useRef<HTMLDivElement>(null)
   const lrChartRef = useRef<HTMLDivElement>(null)
+  const gradNormChartRef = useRef<HTMLDivElement>(null)
   const metricsChartRef = useRef<HTMLDivElement>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
   const lossPoints = historyLossPoints(history)
   const learningRatePoints = historyLearningRatePoints(history)
+  const gradNormPoints = historyGradNormPoints(history)
+  // 学習中の run があれば、スナップショットを消せない
+  const running = history.runs.some((run) => run.status === 'running')
   const metricPoints = historyMetricPoints(history)
   const metricsTitle = metricsChartTitle(metricPoints)
   const baseName = safeFileName(history.modelName)
@@ -294,6 +307,16 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
               <p className={styles.muted}>この学習には学習率の記録がありません。</p>
             )}
 
+            {hasGradNorm(gradNormPoints) && (
+              <section aria-label="勾配ノルムの推移">
+                <h2>勾配ノルムの推移</h2>
+                {saveButtons(gradNormChartRef, 'grad_norm', `${history.modelName} の勾配ノルム`)}
+                <div ref={gradNormChartRef}>
+                  <GradNormChart points={gradNormPoints} />
+                </div>
+              </section>
+            )}
+
             <ConfusionMatrixSection epochs={confusionMatrixEpochs(history)} />
 
             <section aria-label="メトリクス">
@@ -385,8 +408,11 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
                 </table>
               </div>
             </section>
+
+            <LayerSections modelId={history.modelId} baseName={baseName} />
           </>
         )}
+        <SnapshotSection modelId={history.modelId} running={running} />
       </main>
     </div>
   )

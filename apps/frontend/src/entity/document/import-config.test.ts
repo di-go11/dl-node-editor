@@ -47,7 +47,7 @@ describe('parseEditorFileText', () => {
       string,
       unknown
     >
-    // 学習率スケジューラと計算精度はファイルにないので、既定値(なし・fp32)が入る
+    // 学習率スケジューラ・計算精度・スナップショットはファイルにないので、既定値が入る
     expect(toStartTrainingRequestJson(result.document.graph, result.document.training)).toEqual({
       ...example,
       dataset_id: '',
@@ -57,6 +57,11 @@ describe('parseEditorFileText', () => {
         warmup_epochs: 0,
       },
       float_precision: 'FLOAT_PRECISION_FP32',
+      snapshot: {
+        policy: 'SNAPSHOT_POLICY_FIXED',
+        precision: 'SNAPSHOT_PRECISION_FP32',
+        best_min_interval: 5,
+      },
     })
   })
 

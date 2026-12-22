@@ -8,6 +8,8 @@ import { LOSS_TYPES } from '../loss'
 import type { LrSchedulerSettings, LrUpdateInterval } from '../lr-scheduler'
 import { defaultLrScheduler, LR_SCHEDULER_TYPES } from '../lr-scheduler'
 import { OPTIMIZER_TYPES } from '../optimizer'
+import type { SnapshotPolicy, SnapshotPrecision, SnapshotSettings } from '../snapshot'
+import { defaultSnapshotSettings } from '../snapshot'
 import type { TrainingSettings } from '../training-settings'
 import type { Variant, VariantCatalog } from '../variant'
 import { isVariantKind } from '../variant'
@@ -17,6 +19,7 @@ import type {
   FloatPrecisionJson,
   LrSchedulerJson,
   LrUpdateIntervalJson,
+  SnapshotJson,
   StartTrainingRequestJson,
   TrainingSettingsJson,
   VariantJson,
@@ -134,6 +137,44 @@ function floatPrecisionFromJson(json: FloatPrecisionJson | undefined): FloatPrec
 }
 
 // ------------------------------------------------------------
+// スナップショット
+// ------------------------------------------------------------
+
+const SNAPSHOT_POLICY_TO_JSON: Readonly<Record<SnapshotPolicy, SnapshotJson['policy']>> = {
+  fixed: 'SNAPSHOT_POLICY_FIXED',
+  none: 'SNAPSHOT_POLICY_NONE',
+  fixed_and_best: 'SNAPSHOT_POLICY_FIXED_AND_BEST',
+}
+
+const SNAPSHOT_PRECISION_TO_JSON: Readonly<Record<SnapshotPrecision, SnapshotJson['precision']>> = {
+  fp32: 'SNAPSHOT_PRECISION_FP32',
+  fp16: 'SNAPSHOT_PRECISION_FP16',
+}
+
+function snapshotFromJson(json: SnapshotJson | undefined): SnapshotSettings {
+  // この機能より前の保存ファイル・C++ の設定ファイルには項目がない。既定として読む
+  if (json === undefined) return defaultSnapshotSettings()
+  return {
+    policy:
+      json.policy === 'SNAPSHOT_POLICY_NONE'
+        ? 'none'
+        : json.policy === 'SNAPSHOT_POLICY_FIXED_AND_BEST'
+          ? 'fixed_and_best'
+          : 'fixed',
+    precision: json.precision === 'SNAPSHOT_PRECISION_FP16' ? 'fp16' : 'fp32',
+    bestMinInterval: json.best_min_interval,
+  }
+}
+
+export function snapshotToJson(settings: SnapshotSettings): SnapshotJson {
+  return {
+    policy: SNAPSHOT_POLICY_TO_JSON[settings.policy],
+    precision: SNAPSHOT_PRECISION_TO_JSON[settings.precision],
+    best_min_interval: settings.bestMinInterval,
+  }
+}
+
+// ------------------------------------------------------------
 // 学習設定
 // ------------------------------------------------------------
 
@@ -155,6 +196,7 @@ export function trainingSettingsFromJson(json: TrainingSettingsJson): TrainingSe
     seed: json.seed === undefined ? null : json.seed.value,
     lrScheduler: lrSchedulerFromJson(json.lr_scheduler),
     floatPrecision: floatPrecisionFromJson(json.float_precision),
+    snapshot: snapshotFromJson(json.snapshot),
   }
 }
 
@@ -175,6 +217,8 @@ export function trainingSettingsToJson(settings: TrainingSettings): TrainingSett
     lr_scheduler: lrSchedulerToJson(settings.lrScheduler),
     // fp32 も省かずに書く(保存ファイルを開いたときに、どちらを選んでいたか分かるように)
     float_precision: FLOAT_PRECISION_TO_JSON[settings.floatPrecision],
+    // 既定も省かずに書く(保存ファイルを開いたときに、どれを選んでいたか分かるように)
+    snapshot: snapshotToJson(settings.snapshot),
   }
   // 固定しないときは、キーごと省く(契約の Seed の説明のとおり)。
   // { "seed": null } にすると、Rust 側で「null の Seed」という余計な場合が増える。

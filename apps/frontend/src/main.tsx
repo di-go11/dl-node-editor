@@ -9,6 +9,7 @@ import { createBrowserDocumentStorage } from './infrastructure/file/browser-docu
 import { createApiClient } from './infrastructure/http/api-client'
 import { createHttpCapabilitiesApi } from './infrastructure/http/http-capabilities-api'
 import { createHttpDatasetApi } from './infrastructure/http/http-dataset-api'
+import { createHttpModelStatsApi } from './infrastructure/http/http-model-stats-api'
 import { createHttpTrainedModelApi } from './infrastructure/http/http-trained-model-api'
 import { createHttpTrainingApi } from './infrastructure/http/http-training-api'
 import { AppRoutes } from './presentation/app/AppRoutes'
@@ -41,6 +42,7 @@ async function bootstrap(): Promise<void> {
     documentStorage: createBrowserDocumentStorage(),
     trainingApi: createHttpTrainingApi(apiClient),
     trainedModelApi: createHttpTrainedModelApi(apiClient),
+    modelStatsApi: createHttpModelStatsApi(apiClient),
     datasetApi: createHttpDatasetApi(apiClient),
   }
 

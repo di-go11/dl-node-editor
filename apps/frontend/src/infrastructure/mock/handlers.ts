@@ -240,6 +240,59 @@ type MockModel = {
   resumable: boolean
 }
 
+/** 層ごとの記録を作るノード(パラメータを持つ層)。グラフが空の初期データでは、小さい Conv + BN の列を仮に使う */
+type MockParameterNode = {
+  readonly id: string
+  readonly type: string
+  readonly channels: number
+  readonly names: readonly string[]
+}
+
+function mockParameterNodes(config: RustStartTrainingRequest): readonly MockParameterNode[] {
+  const nodes = config.model_graph.nodes.flatMap((node): MockParameterNode[] => {
+    const spec = node.spec
+    if (spec.type === 'conv2d') {
+      return [
+        { id: node.id, type: spec.type, channels: spec.out_channels, names: ['weight', 'bias'] },
+      ]
+    }
+    if (spec.type === 'batch_norm') {
+      return [
+        {
+          id: node.id,
+          type: spec.type,
+          channels: spec.num_features,
+          names: ['weight', 'bias', 'running_mean', 'running_var'],
+        },
+      ]
+    }
+    if (spec.type === 'linear') {
+      return [
+        { id: node.id, type: spec.type, channels: spec.out_features, names: ['weight', 'bias'] },
+      ]
+    }
+    return []
+  })
+  if (nodes.length > 0) return nodes
+  return Array.from({ length: 4 }, (_, i) => [
+    { id: `conv_${i + 1}`, type: 'conv2d', channels: 32, names: ['weight', 'bias'] },
+    {
+      id: `bn_${i + 1}`,
+      type: 'batch_norm',
+      channels: 32,
+      names: ['weight', 'bias', 'running_mean', 'running_var'],
+    },
+  ]).flat()
+}
+
+/** 既定(fixed)で保存されるエポック: 0、2 の累乗、最終 */
+function fixedSnapshotEpochs(completedEpochs: number): readonly number[] {
+  const epochs = new Set([0])
+  for (let e = 1; e <= completedEpochs; e *= 2) epochs.add(e)
+  if (completedEpochs > 0) epochs.add(completedEpochs)
+  return [...epochs].sort((a, b) => a - b)
+}
+
 /** モックで始めた学習の run。必ず最後まで進んだものとみなす */
 function completedRunFromNow(): Schemas['LastRunSummary'] {
   return { status: 'completed', started_at: new Date().toISOString(), finished_at: null }
@@ -328,6 +381,8 @@ export function createHandlers(options: MockOptions = {}) {
   for (const model of models.values()) usedModelNames.add(model.config.model_name)
   let jobCount = 0
   let modelCount = 0
+  // スナップショットを消したモデル(消した後は空の一覧を返す)
+  const mockSnapshotEpochs = new Map<string, readonly number[]>()
 
   /** 学習ジョブを 1 つ作る(新規学習と再開で共通) */
   const createJob = (failing: boolean): string => {
@@ -452,6 +507,8 @@ export function createHandlers(options: MockOptions = {}) {
         },
         // 本物と同じく、保存済みの設定には必ず返す(学習開始で省略されていれば fp32)
         float_precision: config.float_precision ?? 'fp32',
+        // 本物と同じく、保存済みの設定には必ず返す(学習開始で省略されていれば既定)
+        snapshot: config.snapshot ?? { policy: 'fixed', precision: 'fp32', best_min_interval: 5 },
       }
       return HttpResponse.json(response)
     }),
@@ -483,10 +540,132 @@ export function createHandlers(options: MockOptions = {}) {
             learning_rate: baseLr * (1 - i / Math.max(model.completedEpochs, 1)),
             epoch_elapsed_ms: process.epoch_elapsed_ms,
             metrics: process.metrics,
+            // 勾配ノルムは学習が進むと小さくなるように見せる
+            grad_norm_mean: 2 / Math.sqrt(i + 1),
+            grad_norm_max: 5 / Math.sqrt(i + 1),
           }
         }),
       }
       return HttpResponse.json(response)
+    }),
+
+    // 層ごとの学習の状態。パラメータを持つノードについて、入力側ほど勾配が小さい(勾配消失)ように見せる
+    http.get<{ modelId: string }>(`${base}/models/:modelId/layer-stats`, ({ params }) => {
+      const model = models.get(params.modelId)
+      if (model === undefined) return new HttpResponse(null, { status: 404 })
+      const nodes = mockParameterNodes(model.config)
+      const response: Schemas['LayerStatsResponse'] = {
+        epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+          epoch: i + 1,
+          layers: nodes.map((node, depth) => {
+            const scale = 10 ** ((depth - nodes.length) / 3)
+            return {
+              node_id: node.id,
+              grad_norm_mean: scale / Math.sqrt(i + 1),
+              grad_norm_max: (3 * scale) / Math.sqrt(i + 1),
+              weight_norm: 5 + depth + i * 0.05,
+              update_ratio: (1e-3 * scale * 10) / (i + 1),
+              nonfinite_batches: 0,
+              distance_from_init: 0.02 * Math.sqrt(i + 1) * (depth + 1),
+              cosine_to_init: 1 - 0.01 * Math.sqrt(i + 1) * (depth + 1),
+              distance_from_previous: i === 0 ? null : 0.01 / (i + 1),
+            }
+          }),
+        })),
+      }
+      return HttpResponse.json(response)
+    }),
+
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/parameter-stats`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const nodeId = new URL(request.url).searchParams.get('node_id')
+        const nodes = mockParameterNodes(model.config).filter(
+          (node) => nodeId === null || node.id === nodeId,
+        )
+        const response: Schemas['ParameterStatsResponse'] = {
+          epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+            epoch: i + 1,
+            parameters: nodes.flatMap((node) =>
+              node.names.map((name, k) => ({
+                node_id: node.id,
+                name,
+                is_buffer: name.startsWith('running_'),
+                shape: [node.channels],
+                numel: node.channels,
+                l2_norm: 3 + k + i * 0.02,
+                mean: 0.01 * k,
+                std: 0.1 + 0.001 * i,
+                min: -0.5 - 0.01 * i,
+                max: 0.5 + 0.01 * i,
+                near_zero_ratio: 0.01 + 0.002 * i,
+                histogram: Array.from({ length: 32 }, (_, b) =>
+                  Math.round(100 * Math.exp(-(((b - 15.5) / (6 + i * 0.1)) ** 2))),
+                ),
+              })),
+            ),
+          })),
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/channel-vectors`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const nodeId = new URL(request.url).searchParams.get('node_id')
+        if (nodeId === null) return new HttpResponse(null, { status: 400 })
+        const nodes = mockParameterNodes(model.config).filter((node) => node.id === nodeId)
+        const response: Schemas['ChannelVectorsResponse'] = {
+          epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+            epoch: i + 1,
+            channels: nodes.flatMap((node) =>
+              node.names.map((name) => ({
+                node_id: node.id,
+                name,
+                is_buffer: name.startsWith('running_'),
+                reduction: node.type === 'batch_norm' ? ('values' as const) : ('out_norm' as const),
+                // 一部のチャネルが学習とともに 0 に近づく(使われなくなる)ように見せる
+                values: Array.from({ length: node.channels }, (_, c) =>
+                  c % 7 === 0 ? 1 / (i + 1) : 1 + 0.1 * Math.sin(c + i * 0.3),
+                ),
+              })),
+            ),
+          })),
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.get<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
+      const model = models.get(params.modelId)
+      if (model === undefined) return new HttpResponse(null, { status: 404 })
+      const epochs =
+        mockSnapshotEpochs.get(params.modelId) ?? fixedSnapshotEpochs(model.completedEpochs)
+      const snapshots: Schemas['WeightSnapshot'][] = epochs.map((epoch) => ({
+        epoch,
+        is_init: epoch === 0,
+        is_fixed: true,
+        is_best: false,
+        precision: epoch === 0 ? 'fp32' : (model.config.snapshot?.precision ?? 'fp32'),
+        bytes:
+          epoch === 0 || model.config.snapshot?.precision !== 'fp16' ? 120_000_000 : 60_000_000,
+      }))
+      const response: Schemas['WeightSnapshotsResponse'] = {
+        snapshots,
+        total_bytes: snapshots.reduce((sum, s) => sum + s.bytes, 0),
+      }
+      return HttpResponse.json(response)
+    }),
+
+    http.delete<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
+      if (!models.has(params.modelId)) return new HttpResponse(null, { status: 404 })
+      mockSnapshotEpochs.set(params.modelId, [])
+      return new HttpResponse(null, { status: 204 })
     }),
 
     http.post<{ modelId: string }>(

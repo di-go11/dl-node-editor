@@ -56,6 +56,15 @@ export function fakeDependencies(overrides: Partial<Dependencies> = {}): Depende
       resume: () => Promise.resolve(apiOk({ jobId: 'job-1', status: 'running' })),
       remove: () => Promise.resolve(apiOk(null)),
     },
+    // 層ごとの記録・スナップショットはなし。グラフも分からない(ノードの ID だけで表示する)
+    modelStatsApi: {
+      getLayerStats: () => Promise.resolve(apiOk([])),
+      getParameterStats: () => Promise.resolve(apiOk([])),
+      getChannelVectors: () => Promise.resolve(apiOk([])),
+      getSnapshots: () => Promise.resolve(apiOk({ snapshots: [], totalBytes: 0 })),
+      removeSnapshots: () => Promise.resolve(apiOk(null)),
+      getGraphOutline: () => Promise.resolve(apiOk(null)),
+    },
     datasetApi: {
       list: () => Promise.resolve(apiOk(FAKE_DATASETS)),
       upload: () => Promise.resolve(apiOk(null)),

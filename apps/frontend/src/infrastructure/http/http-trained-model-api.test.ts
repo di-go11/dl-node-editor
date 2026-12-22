@@ -215,7 +215,7 @@ describe('createHttpTrainedModelApi', () => {
 })
 
 describe('toRustResumeTrainingRequest', () => {
-  it('固定項目(model_name・data_spec・seed・データセット)を含めない(計算精度は含める)', () => {
+  it('固定項目(model_name・data_spec・seed・データセット)を含めない(計算精度・スナップショットは含める)', () => {
     const result = toRustResumeTrainingRequest({ ...settingsNamed('x'), seed: 42 })
     if (!result.ok) throw new Error(result.message)
     expect(Object.keys(result.value).sort()).toEqual([
@@ -226,8 +226,35 @@ describe('toRustResumeTrainingRequest', () => {
       'loss',
       'optimizer',
       'save_last_every',
+      'snapshot',
     ])
     expect(result.value.optimizer).toMatchObject({ type: 'adam' })
+  })
+})
+
+describe('スナップショットの設定', () => {
+  it('学習開始で送ったスナップショットの設定が、前回の設定として戻る', async () => {
+    const settings: TrainingSettings = {
+      ...settingsNamed('snapshot_config_model'),
+      snapshot: { policy: 'fixed_and_best', precision: 'fp16', bestMinInterval: 2 },
+    }
+    const modelId = await trainModel(settings)
+    const result = await createHttpTrainedModelApi(client()).getConfig(modelId)
+    if (!result.ok) throw new Error(result.error.message)
+    expect(result.value.snapshot).toEqual(settings.snapshot)
+  })
+
+  it('再開のリクエストでは Rust の名前(fixed_and_best・fp16)にする', () => {
+    const result = toRustResumeTrainingRequest({
+      ...settingsNamed('x'),
+      snapshot: { policy: 'none', precision: 'fp16', bestMinInterval: 0 },
+    })
+    if (!result.ok) throw new Error(result.message)
+    expect(result.value.snapshot).toEqual({
+      policy: 'none',
+      precision: 'fp16',
+      best_min_interval: 0,
+    })
   })
 })
 

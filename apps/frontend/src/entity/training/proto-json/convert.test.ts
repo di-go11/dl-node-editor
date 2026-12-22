@@ -32,12 +32,19 @@ const DEFAULT_LR_SCHEDULER_JSON = {
   warmup_epochs: 0,
 }
 
+const DEFAULT_SNAPSHOT_JSON = {
+  policy: 'SNAPSHOT_POLICY_FIXED',
+  precision: 'SNAPSHOT_PRECISION_FP32',
+  best_min_interval: 5,
+}
+
 /**
- * 書き戻したときに期待する形。C++ の設定ファイルとの違いは次の 3 つで、ほかのキーの位置は同じ。
+ * 書き戻したときに期待する形。C++ の設定ファイルとの違いは次の 4 つで、ほかのキーの位置は同じ。
  * - データセット: パス(dataset_path)を読み捨てて未選択の ID(dataset_id: '')になる
  * - 学習率スケジューラ: ファイルにない(test_segnet_dag.json はスケジューラより前に作った)ので、
  *   既定値(なし)を seed の前に書く
  * - 計算精度: ファイルにないので、既定値(fp32)を学習率スケジューラの後に書く
+ * - スナップショット: ファイルにないので、既定値(固定のエポック・fp32・5)を計算精度の後に書く
  */
 function expectedRoundTrip(): unknown {
   const example = parseExample() as Record<string, unknown>
@@ -48,6 +55,7 @@ function expectedRoundTrip(): unknown {
         return [
           ['lr_scheduler', DEFAULT_LR_SCHEDULER_JSON],
           ['float_precision', 'FLOAT_PRECISION_FP32'],
+          ['snapshot', DEFAULT_SNAPSHOT_JSON],
           [key, value],
         ]
       return [[key, value]]
@@ -113,6 +121,33 @@ describe('学習設定の往復', () => {
     const settings = defaultTrainingSettings()
     const json = trainingSettingsJsonSchema.parse(trainingSettingsToJson(settings))
     expect(trainingSettingsFromJson(json)).toEqual(settings)
+  })
+
+  it('スナップショットの設定は proto の名前で書き、往復で戻る', () => {
+    const settings = {
+      ...defaultTrainingSettings(),
+      snapshot: {
+        policy: 'fixed_and_best' as const,
+        precision: 'fp16' as const,
+        bestMinInterval: 3,
+      },
+    }
+    const json = trainingSettingsJsonSchema.parse(trainingSettingsToJson(settings))
+    expect(json.snapshot).toEqual({
+      policy: 'SNAPSHOT_POLICY_FIXED_AND_BEST',
+      precision: 'SNAPSHOT_PRECISION_FP16',
+      best_min_interval: 3,
+    })
+    expect(trainingSettingsFromJson(json)).toEqual(settings)
+  })
+
+  it('スナップショットの項目がないファイルは、既定(固定のエポック・fp32・5)として読む', () => {
+    const { snapshot: _snapshot, ...json } = trainingSettingsToJson(defaultTrainingSettings())
+    expect(trainingSettingsFromJson(trainingSettingsJsonSchema.parse(json)).snapshot).toEqual({
+      policy: 'fixed',
+      precision: 'fp32',
+      bestMinInterval: 5,
+    })
   })
 
   it('seed が null なら、JSON では seed のキーごと省く', () => {
