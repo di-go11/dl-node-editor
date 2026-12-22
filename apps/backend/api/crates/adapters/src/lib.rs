@@ -9,7 +9,7 @@ pub mod utils;
 pub use capabilities::GrpcCapabilityProvider;
 pub use database::connect_database;
 pub use dataset::{FileDatasetSaver, SqliteDatasetRepository, UuidDatasetIdGenerator};
-pub use model::GrpcWeightFileRemover;
+pub use model::{GrpcWeightAnalyzer, GrpcWeightFileRemover};
 pub use training::GrpcTrainingProgressProvider;
 pub use training::GrpcTrainingStarter;
 pub use training::GrpcTrainingStopper;
@@ -37,6 +37,12 @@ pub mod pb {
     pub mod checkpoint {
         pub mod v1 {
             tonic::include_proto!("checkpoint.v1");
+        }
+    }
+    // analysis.v1 は LossLandscapeRequest.config で training.v1 の StartTrainingRequest を使う
+    pub mod analysis {
+        pub mod v1 {
+            tonic::include_proto!("analysis.v1");
         }
     }
 }

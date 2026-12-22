@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 format!("{proto_dir}/model_graph.proto"),
                 format!("{proto_dir}/training.proto"),
                 format!("{proto_dir}/checkpoint.proto"),
+                format!("{proto_dir}/analysis.proto"),
             ],
             &[proto_dir.to_string()],
         )?;

@@ -134,6 +134,8 @@ mod tests {
     // 途中のエポック(RUNNING)
     fn running(epoch: u32) -> TrainingProcess {
         TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch,
             train_loss: 0.5,
             val_loss: 0.6,
@@ -148,6 +150,8 @@ mod tests {
     // C++が全エポックの後に1回だけ送る終了メッセージ(epochは0、メトリクスなし)
     fn finished(status: TrainingJobStatus) -> TrainingProcess {
         TrainingProcess {
+            model_stats: None,
+            snapshots: Vec::new(),
             epoch: 0,
             train_loss: 0.0,
             val_loss: 0.0,

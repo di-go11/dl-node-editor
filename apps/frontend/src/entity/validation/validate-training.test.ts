@@ -155,6 +155,16 @@ describe('数値の項目', () => {
     ])
   })
 
+  it('スナップショットの best の間隔は fixed_and_best のときだけ確かめ、0 以上', () => {
+    const snapshot = (policy: 'fixed' | 'fixed_and_best', bestMinInterval: number) =>
+      validSettings({ snapshot: { policy, precision: 'fp32', bestMinInterval } })
+    expect(issuesOf(snapshot('fixed_and_best', 0))).toEqual([])
+    expect(issuesOf(snapshot('fixed', -1))).toEqual([])
+    expect(summaryOf(issuesOf(snapshot('fixed_and_best', -1)))).toEqual([
+      'training/out-of-range @ snapshot.best_min_interval',
+    ])
+  })
+
   it('seed は null(固定しない)も 0 も正しい値', () => {
     expect(issuesOf(validSettings({ seed: null }))).toEqual([])
     expect(issuesOf(validSettings({ seed: 0 }))).toEqual([])

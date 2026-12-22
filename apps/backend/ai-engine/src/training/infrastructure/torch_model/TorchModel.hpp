@@ -5,6 +5,7 @@
 #include "training/entities/domain_objects/FloatPrecision.hpp"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace at
@@ -34,6 +35,8 @@ public:
     /* void train(at::Tensor &prediction, at::Tensor &target, ILoss &loss, IOptimizer &optimizer) override;*/
 
     std::vector<at::Tensor> parameters() const override;
+    std::vector<at::Tensor> buffers() const override;
+    std::vector<NodeTensorLayout> nodeTensorLayout() const override;
 
 private:
     ComputeDevice _device;
@@ -47,6 +50,7 @@ private:
 
     // _layers[i] / _inputs[i] は graph.nodes[i] に対応する(nodes の並び順で作る。parameters() の順番になる)。
     std::vector<std::shared_ptr<ILayer>> _layers;
+    std::vector<std::string> _nodeIds;             // _nodeIds[i] = graph.nodes[i].id
     std::vector<std::vector<InputSource>> _inputs; // 層の forward に渡す順(nodePortsOf の入力ポートの順)
     std::vector<std::size_t> _order;               // 実行順(トポロジカル順)
     InputSource _output;                           // モデルの出力が指す、ノードと出力ポート

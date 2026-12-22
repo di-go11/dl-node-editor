@@ -5,6 +5,7 @@ import { ANNOTATION_TYPES, IMAGE_SIZE_DEFS, IMAGE_TASK_TYPES } from '../training
 import { LOSS_TYPES } from '../training/loss'
 import { LR_SCHEDULER_TYPES, WARMUP_EPOCHS_DEF } from '../training/lr-scheduler'
 import { OPTIMIZER_TYPES } from '../training/optimizer'
+import { SNAPSHOT_BEST_MIN_INTERVAL_DEF } from '../training/snapshot'
 import type { TrainingSettings } from '../training/training-settings'
 import {
   DEVICE_PATTERN,
@@ -223,7 +224,7 @@ export const validateFloatPrecision: TrainingValidationRule = ({ settings, bf16D
   ]
 }
 
-/** epoch / batch / save_last_every / seed の範囲 */
+/** epoch / batch / save_last_every / seed / スナップショットの best の間隔の範囲 */
 export const validateTrainingNumbers: TrainingValidationRule = ({ settings }) => {
   const defs = TRAINING_NUMBER_DEFS
   const check = (value: number, def: ParamDef, field: string): Issue | null =>
@@ -235,6 +236,14 @@ export const validateTrainingNumbers: TrainingValidationRule = ({ settings }) =>
     check(settings.saveLastEvery, defs.save_last_every, 'save_last_every'),
     // null は「固定しない」という正当な選択なので、値があるときだけ確かめる
     settings.seed === null ? null : check(settings.seed, defs.seed, 'seed.value'),
+    // best の間隔は fixed_and_best のときだけ使う
+    settings.snapshot.policy === 'fixed_and_best'
+      ? check(
+          settings.snapshot.bestMinInterval,
+          SNAPSHOT_BEST_MIN_INTERVAL_DEF,
+          'snapshot.best_min_interval',
+        )
+      : null,
   ])
 }
 

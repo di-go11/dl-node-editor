@@ -16,3 +16,15 @@ RemoveResult RemoveCheckpoint::removeCheckpointFiles(const std::string &checkpoi
     }
     return {true, ""};
 }
+
+// スナップショットのディレクトリ(snapshots/<model_id>/)を中身ごと消す。なければ何もせず成功にする(削除は冪等)。
+RemoveResult RemoveCheckpoint::removeDirectory(const std::string &directoryPath) const
+{
+    std::error_code ec;
+    std::filesystem::remove_all(directoryPath, ec);
+    if (ec)
+    {
+        return {false, "failed to remove"};
+    }
+    return {true, ""};
+}

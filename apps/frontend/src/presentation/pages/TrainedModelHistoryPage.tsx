@@ -6,6 +6,8 @@ import type { ConfusionMatrixEpoch, TrainingHistory } from '../../entity/trained
 import {
   confusionMatrixEpochs,
   defaultConfusionMatrixEpoch,
+  hasGradNorm,
+  historyGradNormPoints,
   historyLearningRatePoints,
   historyLossPoints,
   historyMetricPoints,
@@ -26,12 +28,16 @@ import {
   safeFileName,
   svgToPngBlob,
 } from '../components/history/export-files'
+import { LayerSections } from '../components/layer-stats/LayerSections'
+import { SnapshotSection } from '../components/layer-stats/SnapshotSection'
 import { ConfusionMatrixTable } from '../components/metrics/ConfusionMatrixTable'
+import { GradNormChart } from '../components/progress/GradNormChart'
 import { LearningRateChart } from '../components/progress/LearningRateChart'
 import { LossChart } from '../components/progress/LossChart'
 import { MetricsChart } from '../components/progress/MetricsChart'
 
 import styles from './TrainedModelPage.module.css'
+import { CollapsibleSection } from '../components/history/CollapsibleSection'
 
 /**
  * 学習の記録の画面(/models/:modelId/history)。モデル一覧から開く。
@@ -40,8 +46,12 @@ import styles from './TrainedModelPage.module.css'
  *   loss の推移        [SVG で保存] [PNG で保存]
  *   mIoU の推移        [SVG で保存] [PNG で保存](分類は accuracy)
  *   学習率の推移       [SVG で保存] [PNG で保存]
+ *   勾配ノルムの推移   [SVG で保存] [PNG で保存](モデル全体。記録する前の学習では出さない)
  *   混同行列           [エポック ▼](既定は最後のエポック)
  *   メトリクスの表     [CSV で保存]
+ *   層ごとの状態       [値 ▼] [CSV で保存](ヒートマップ・選んだノードの推移・最後のエポックの棒)
+ *   パラメータ         [ノード ▼](パラメータごとのノルム・ヒストグラム・チャネルの推移)
+ *   スナップショット   [スナップショットを削除]
  *
  * データは DB に記録した全 run のエポックごとの結果(GET /models/{model_id}/history)。
  * 学習中の画面(進捗)は学習エンジンから届いたストリームをそのまま描くが、こちらは記録から描くので、
@@ -126,8 +136,7 @@ function ConfusionMatrixSection({ epochs }: { readonly epochs: readonly Confusio
   const current = epochs.find((entry) => entry.epoch === selected)
 
   return (
-    <section aria-label="混同行列">
-      <h2>混同行列</h2>
+    <CollapsibleSection title="混同行列">
       {current === undefined ? (
         <p className={styles.muted}>この学習には混同行列が記録されていません。</p>
       ) : (
@@ -150,18 +159,22 @@ function ConfusionMatrixSection({ epochs }: { readonly epochs: readonly Confusio
           />
         </>
       )}
-    </section>
+    </CollapsibleSection>
   )
 }
 
 function HistoryContent({ history }: { readonly history: TrainingHistory }) {
   const lossChartRef = useRef<HTMLDivElement>(null)
   const lrChartRef = useRef<HTMLDivElement>(null)
+  const gradNormChartRef = useRef<HTMLDivElement>(null)
   const metricsChartRef = useRef<HTMLDivElement>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
   const lossPoints = historyLossPoints(history)
   const learningRatePoints = historyLearningRatePoints(history)
+  const gradNormPoints = historyGradNormPoints(history)
+  // 学習中の run があれば、スナップショットを消せない
+  const running = history.runs.some((run) => run.status === 'running')
   const metricPoints = historyMetricPoints(history)
   const metricsTitle = metricsChartTitle(metricPoints)
   const baseName = safeFileName(history.modelName)
@@ -215,6 +228,10 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
           ← 一覧
         </Link>
         <h1 className={styles.title}>学習の記録: {history.modelName}</h1>
+        <span className={styles.spacer} />
+        <Link to={`/models/${history.modelId}/landscape`} className={styles.back}>
+          最適化軌跡と損失ランドスケープ →
+        </Link>
       </header>
 
       <main className={styles.main}>
@@ -224,8 +241,7 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
           </p>
         )}
 
-        <section aria-label="学習の回">
-          <h2>学習の回</h2>
+        <CollapsibleSection title="学習の回">
           <table className={styles.table}>
             <thead>
               <tr>
@@ -255,49 +271,54 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
               ))}
             </tbody>
           </table>
-        </section>
+        </CollapsibleSection>
 
         {history.epochs.length === 0 ? (
           <p className={styles.muted}>まだ 1 エポックも記録されていません。</p>
         ) : (
           <>
-            <section aria-label="loss の推移">
-              <h2>loss の推移</h2>
+            <CollapsibleSection title="loss の推移">
               {saveButtons(lossChartRef, 'loss', `${history.modelName} の loss`)}
               <div ref={lossChartRef}>
                 <LossChart points={lossPoints} />
               </div>
-            </section>
+            </CollapsibleSection>
 
             {hasMetrics(metricPoints) ? (
-              <section aria-label={metricsTitle}>
-                <h2>{metricsTitle}</h2>
+              <CollapsibleSection title={metricsTitle}>
                 {saveButtons(metricsChartRef, 'metrics', `${history.modelName} の ${metricsTitle}`)}
                 <div ref={metricsChartRef}>
                   <MetricsChart points={metricPoints} />
                 </div>
-              </section>
+              </CollapsibleSection>
             ) : (
               <p className={styles.muted}>この学習にはメトリクスの記録がありません。</p>
             )}
 
             {/* 学習率を記録する前の学習では、全エポックで分からないのでグラフを出さない */}
             {hasLearningRate(learningRatePoints) ? (
-              <section aria-label="学習率の推移">
-                <h2>学習率の推移</h2>
+              <CollapsibleSection title="学習率の推移">
                 {saveButtons(lrChartRef, 'learning_rate', `${history.modelName} の学習率`)}
                 <div ref={lrChartRef}>
                   <LearningRateChart points={learningRatePoints} />
                 </div>
-              </section>
+              </CollapsibleSection>
             ) : (
               <p className={styles.muted}>この学習には学習率の記録がありません。</p>
             )}
 
+            {hasGradNorm(gradNormPoints) && (
+              <CollapsibleSection title="勾配ノルムの推移">
+                {saveButtons(gradNormChartRef, 'grad_norm', `${history.modelName} の勾配ノルム`)}
+                <div ref={gradNormChartRef}>
+                  <GradNormChart points={gradNormPoints} />
+                </div>
+              </CollapsibleSection>
+            )}
+
             <ConfusionMatrixSection epochs={confusionMatrixEpochs(history)} />
 
-            <section aria-label="メトリクス">
-              <h2>メトリクス</h2>
+            <CollapsibleSection title="メトリクス">
               <p className={styles.muted}>
                 全エポックを記録順に並べています。クラスごとの {perClass.label}{' '}
                 は右に並びます(横にスクロールできます)。
@@ -384,9 +405,12 @@ function HistoryContent({ history }: { readonly history: TrainingHistory }) {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </CollapsibleSection>
+
+            <LayerSections modelId={history.modelId} baseName={baseName} />
           </>
         )}
+        <SnapshotSection modelId={history.modelId} running={running} baseName={baseName} />
       </main>
     </div>
   )

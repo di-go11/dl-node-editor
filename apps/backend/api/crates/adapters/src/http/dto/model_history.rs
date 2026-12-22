@@ -39,6 +39,9 @@ pub struct EpochRecordDto {
     pub epoch_elapsed_ms: u64,
     // 進捗(SSE)の metrics と同じ形。記録していないエポックは null
     pub metrics: Option<MetricsDto>,
+    // モデル全体の勾配ノルム(バッチ平均・最大)。記録していないエポックは null
+    pub grad_norm_mean: Option<f64>,
+    pub grad_norm_max: Option<f64>,
 }
 
 impl From<RunRecord> for RunRecordDto {
@@ -63,6 +66,8 @@ impl From<EpochRecord> for EpochRecordDto {
             learning_rate: value.learning_rate,
             epoch_elapsed_ms: value.epoch_elapsed_ms,
             metrics: value.metrics.map(Into::into),
+            grad_norm_mean: value.grad_norm_mean,
+            grad_norm_max: value.grad_norm_max,
         }
     }
 }
@@ -104,6 +109,8 @@ mod tests {
                 val_loss: None,
                 learning_rate: Some(0.001),
                 epoch_elapsed_ms: 1200,
+                grad_norm_mean: Some(0.25),
+                grad_norm_max: None,
                 metrics: Some(Metrics::Segmentation(SegmentationMetrics {
                     pixel_accuracy: 0.9,
                     miou: 0.5,
@@ -136,6 +143,8 @@ mod tests {
                     "val_loss": null,
                     "learning_rate": 0.001,
                     "epoch_elapsed_ms": 1200,
+                    "grad_norm_mean": 0.25,
+                    "grad_norm_max": null,
                     "metrics": {
                         "type": "segmentation",
                         "pixel_accuracy": 0.9,

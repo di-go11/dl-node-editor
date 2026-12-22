@@ -45,6 +45,9 @@ public:
     TrainingStatus requestStop(const std::string &jobId) override;
     std::shared_ptr<ITrainingInfoProvider> progress(const std::string &jobId) override;
 
+    // 実行中(終わっていない)のジョブがあれば true。重みの解析が、学習と GPU を取り合わないように見る
+    bool hasRunningJob();
+
 private:
     struct Job
     {

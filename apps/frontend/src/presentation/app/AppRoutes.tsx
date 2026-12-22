@@ -8,6 +8,7 @@ import { TrainedModelListPage } from '../pages/TrainedModelListPage'
 import { TrainedModelDetailPage } from '../pages/TrainedModelDetailPage'
 import { TrainedModelHistoryPage } from '../pages/TrainedModelHistoryPage'
 import { TrainingSettingsPage } from '../pages/TrainingSettingsPage'
+import { WeightLandscapePage } from '../pages/WeightLandscapePage'
 
 import { EditorSession } from './EditorSession'
 
@@ -35,6 +36,7 @@ export function AppRoutes() {
         <Route path="/models" element={<TrainedModelListPage />} />
         <Route path="/models/:modelId" element={<TrainedModelDetailPage />} />
         <Route path="/models/:modelId/history" element={<TrainedModelHistoryPage />} />
+        <Route path="/models/:modelId/landscape" element={<WeightLandscapePage />} />
         <Route path="/datasets" element={<DatasetListPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>

@@ -30,6 +30,8 @@ const progress = (patch: Partial<TrainingProgress> = {}): TrainingProgress => ({
   totalElapsedMs: 61000,
   errorMessage: null,
   learningRate: null,
+  modelStats: null,
+  snapshots: [],
   ...patch,
 })
 
@@ -105,6 +107,42 @@ describe('進捗の表示', () => {
     const { send } = renderProgress()
     send(progress({ trainLoss: null, valLoss: null }))
     expect(screen.getAllByText('—')).toHaveLength(2)
+  })
+
+  it('層ごとの状態と、保存したスナップショットを出す(層ごとの状態を送らない古いサーバーでは出さない)', () => {
+    const { send } = renderProgress()
+    send(progress({ epoch: 1 }))
+    expect(screen.queryByRole('region', { name: '層ごとの状態' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '勾配ノルムの推移' })).not.toBeInTheDocument()
+
+    const layer = {
+      nodeId: 'conv_1',
+      gradNormMean: 0.5,
+      gradNormMax: 1,
+      weightNorm: 2,
+      updateRatio: null,
+      nonfiniteBatches: 0,
+      distanceFromInit: null,
+      cosineToInit: null,
+      distanceFromPrevious: null,
+    }
+    send(
+      progress({
+        epoch: 1,
+        modelStats: { layers: [layer], gradNormMean: 0.5, gradNormMax: 1 },
+        snapshots: [
+          { epoch: 0, isInit: true, isFixed: true, isBest: false, precision: 'fp32', bytes: 2048 },
+          { epoch: 1, isInit: false, isFixed: true, isBest: false, precision: 'fp16', bytes: 1024 },
+        ],
+      }),
+    )
+    expect(screen.getByRole('region', { name: '勾配ノルムの推移' })).toBeInTheDocument()
+    const layers = screen.getByRole('region', { name: '層ごとの状態' })
+    expect(within(layers).getByRole('button', { name: 'CSV で保存' })).toBeInTheDocument()
+    expect(within(layers).getByRole('button', { name: 'conv_1' })).toBeInTheDocument()
+    const snapshots = screen.getByRole('region', { name: '保存したスナップショット' })
+    expect(within(snapshots).getByText('2 個・合計 3.0 KiB', { exact: false })).toBeInTheDocument()
+    expect(within(snapshots).getByRole('button', { name: '一覧を CSV で保存' })).toBeInTheDocument()
   })
 
   it('epoch 0 ではグラフを描かず、案内を出す', () => {

@@ -100,7 +100,9 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
         </span>
         <div className={styles.spacer} />
         {run.state.kind === 'running' && (
-          <Link to={`/progress/${encodeURIComponent(run.state.jobId)}`}>進捗を見る</Link>
+          <Link to={`/progress/${encodeURIComponent(run.state.jobId)}`} className={styles.back}>
+            進捗を見る
+          </Link>
         )}
         <button
           type="button"

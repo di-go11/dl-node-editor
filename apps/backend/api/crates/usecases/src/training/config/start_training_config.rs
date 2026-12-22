@@ -1,7 +1,8 @@
 use entities::dataset::DatasetId;
 use entities::model::ModelGraph;
 use entities::training::config::{
-    DataSpec, FloatPrecision, LearningRateScheduler, Loss, Optimizer, TrainingConfig,
+    DataSpec, FloatPrecision, LearningRateScheduler, Loss, Optimizer, SnapshotConfig,
+    TrainingConfig,
 };
 
 // 新規学習の入力。クライアントはデータセットを ID で指定し、パスは持たない。
@@ -26,12 +27,15 @@ pub struct StartTrainingConfig {
     pub lr_scheduler: LearningRateScheduler,
     // 省略されたら fp32(HTTP の DTO が埋める)。再開でも変えられる(ResumeTrainingConfig にもある)
     pub float_precision: FloatPrecision,
+    // 省略されたら既定(固定のエポック・fp32。HTTP の DTO が埋める)。再開でも変えられる
+    pub snapshot: SnapshotConfig,
 }
 
 impl StartTrainingConfig {
     // ID から引いたデータセットのパスを足して、C++ に送る学習設定にする
     pub(crate) fn to_training_config(&self, dataset_path: String) -> TrainingConfig {
         TrainingConfig {
+            snapshot: self.snapshot,
             model_name: self.model_name.clone(),
             model_graph: self.model_graph.clone(),
             epoch: self.epoch,

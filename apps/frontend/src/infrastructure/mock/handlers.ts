@@ -92,6 +92,8 @@ const FAILING_MODEL_NAME = 'mock-fail'
 type MockJob = {
   readonly failing: boolean
   stopRequested: boolean
+  /** 進捗に載せる層ごとの状態とスナップショットを、送られた設定(グラフ・スナップショットの設定)から作る */
+  readonly config: RustStartTrainingRequest
 }
 
 /**
@@ -240,6 +242,208 @@ type MockModel = {
   resumable: boolean
 }
 
+/** 層ごとの記録を作るノード(パラメータを持つ層)。グラフが空の初期データでは、小さい Conv + BN の列を仮に使う */
+type MockParameterNode = {
+  readonly id: string
+  readonly type: string
+  readonly channels: number
+  readonly names: readonly string[]
+}
+
+function mockParameterNodes(config: RustStartTrainingRequest): readonly MockParameterNode[] {
+  const nodes = config.model_graph.nodes.flatMap((node): MockParameterNode[] => {
+    const spec = node.spec
+    if (spec.type === 'conv2d') {
+      return [
+        { id: node.id, type: spec.type, channels: spec.out_channels, names: ['weight', 'bias'] },
+      ]
+    }
+    if (spec.type === 'batch_norm') {
+      return [
+        {
+          id: node.id,
+          type: spec.type,
+          channels: spec.num_features,
+          names: ['weight', 'bias', 'running_mean', 'running_var'],
+        },
+      ]
+    }
+    if (spec.type === 'linear') {
+      return [
+        { id: node.id, type: spec.type, channels: spec.out_features, names: ['weight', 'bias'] },
+      ]
+    }
+    return []
+  })
+  if (nodes.length > 0) return nodes
+  return Array.from({ length: 4 }, (_, i) => [
+    { id: `conv_${i + 1}`, type: 'conv2d', channels: 32, names: ['weight', 'bias'] },
+    {
+      id: `bn_${i + 1}`,
+      type: 'batch_norm',
+      channels: 32,
+      names: ['weight', 'bias', 'running_mean', 'running_var'],
+    },
+  ]).flat()
+}
+
+/** epoch(1 始まり)の、ノードごとの値。入力側ほど勾配が小さい(勾配消失)ように見せる */
+function mockLayerStats(
+  nodes: readonly MockParameterNode[],
+  epoch: number,
+): Schemas['LayerEpochStats'][] {
+  return nodes.map((node, depth) => {
+    const scale = 10 ** ((depth - nodes.length) / 3)
+    return {
+      node_id: node.id,
+      grad_norm_mean: scale / Math.sqrt(epoch),
+      grad_norm_max: (3 * scale) / Math.sqrt(epoch),
+      weight_norm: 5 + depth + (epoch - 1) * 0.05,
+      update_ratio: (1e-3 * scale * 10) / epoch,
+      nonfinite_batches: 0,
+      distance_from_init: 0.02 * Math.sqrt(epoch) * (depth + 1),
+      cosine_to_init: 1 - 0.01 * Math.sqrt(epoch) * (depth + 1),
+      distance_from_previous: epoch === 1 ? null : 0.01 / epoch,
+    }
+  })
+}
+
+/** 進捗に載せる層ごとの状態(モデル全体の勾配ノルムは、ノードの値の二乗和の平方根) */
+function mockProgressStats(
+  config: RustStartTrainingRequest,
+  epoch: number,
+): Schemas['ProgressModelStats'] {
+  const layers = mockLayerStats(mockParameterNodes(config), epoch)
+  return {
+    layers,
+    grad_norm_mean: Math.hypot(...layers.map((l) => l.grad_norm_mean ?? 0)),
+    grad_norm_max: Math.hypot(...layers.map((l) => l.grad_norm_max ?? 0)),
+  }
+}
+
+/** fixed で保存されるエポック: 0、2 の累乗、最終 */
+function fixedSnapshotEpochs(completedEpochs: number): ReadonlySet<number> {
+  const epochs = new Set([0])
+  for (let e = 1; e <= completedEpochs; e *= 2) epochs.add(e)
+  if (completedEpochs > 0) epochs.add(completedEpochs)
+  return epochs
+}
+
+/**
+ * 設定どおりに保存したとみなすスナップショット(エポックの順)。本物の学習エンジンと同じ規則で決める:
+ *   - best を更新したエポックを保存したら is_best を付け、best の保存として数える(固定のエポックと重なったときも)
+ *   - fixed_and_best は、前の best の保存から best_min_interval 未満の best を保存しない
+ *   - 保存しなかった best が学習の最後の best なら、学習の終わりに保存する
+ *   - 初期の重み(0)は is_init だけ(is_fixed は付かない)
+ * モックの loss は毎エポック下がるので、毎エポック best が更新される。
+ * 大きさは fp32 で 120 MB、fp16 で半分(初期の重みは常に fp32)
+ */
+function mockSnapshots(
+  config: RustStartTrainingRequest,
+  completedEpochs: number,
+): Schemas['WeightSnapshot'][] {
+  const policy = config.snapshot?.policy ?? 'fixed'
+  if (policy === 'none') return []
+  const precision = config.snapshot?.precision ?? 'fp32'
+  const interval = config.snapshot?.best_min_interval ?? 5
+  const fixed = fixedSnapshotEpochs(completedEpochs)
+  const saved = new Map<number, { isFixed: boolean; isBest: boolean }>([
+    [0, { isFixed: false, isBest: false }],
+  ])
+  let lastBestSaved: number | null = null
+  let held: number | null = null
+  for (let e = 1; e <= completedEpochs; e += 1) {
+    const isFixed = fixed.has(e)
+    const bestReason =
+      policy === 'fixed_and_best' && (lastBestSaved === null || e - lastBestSaved >= interval)
+    if (isFixed || bestReason) {
+      saved.set(e, { isFixed, isBest: true })
+      lastBestSaved = e
+      held = null
+    } else {
+      held = e
+    }
+  }
+  if (held !== null) saved.set(held, { isFixed: false, isBest: true })
+  return [...saved.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([epoch, reasons]) => {
+      const snapshotPrecision = epoch === 0 ? 'fp32' : precision
+      return {
+        epoch,
+        is_init: epoch === 0,
+        is_fixed: reasons.isFixed,
+        is_best: reasons.isBest,
+        precision: snapshotPrecision,
+        bytes: snapshotPrecision === 'fp16' ? 60_000_000 : 120_000_000,
+      }
+    })
+}
+
+/** ノード ID から決まる 0〜1 の値(モックの地形の形をノードごとに変える) */
+function mockNodeFactor(nodeId: string | null): number {
+  if (nodeId === null) return 1
+  let hash = 0
+  for (const ch of nodeId) hash = (hash * 31 + ch.charCodeAt(0)) % 1000
+  return hash / 1000
+}
+
+/**
+ * 最適化軌跡のモック。中心(最後のスナップショット)へ向かって、らせんを描きながら近づく。
+ * ノードごとに広がりを変える(深いノードほど大きく動いたように見せる)
+ */
+function mockTrajectoryPoints(
+  epochs: readonly number[],
+  centerEpoch: number,
+  nodeId: string | null,
+): Schemas['TrajectoryPoint'][] {
+  const scale = nodeId === null ? 8 : 1 + 4 * mockNodeFactor(nodeId)
+  const last = Math.max(1, ...epochs)
+  const at = (epoch: number) => {
+    const remaining = 1 - epoch / last
+    const angle = 3 * remaining
+    return {
+      x: -scale * remaining ** 1.5 * Math.cos(angle),
+      y: scale * 0.4 * remaining * Math.sin(angle),
+      z: scale * 0.15 * remaining * Math.sin(2 * angle),
+    }
+  }
+  const center = at(centerEpoch)
+  return epochs.map((epoch) => {
+    const p = at(epoch)
+    return { epoch, x: p.x - center.x, y: p.y - center.y, z: p.z - center.z }
+  })
+}
+
+/**
+ * 損失ランドスケープのモック。中心の近くに谷があり、方向 1 にゆるく、方向 2 に急な斜面(ノードごとに急さが違う。
+ * 平らなノードは「動かしても loss が変わらない」ように見える)
+ */
+function mockLandscape(
+  trajectory: readonly Schemas['TrajectoryPoint'][],
+  nodeId: string | null,
+  gridSize: number,
+  rangeScale: number,
+): Pick<Schemas['LossLandscapeResponse'], 'xs' | 'ys' | 'losses' | 'grad_x' | 'grad_y'> {
+  const halfX = rangeScale * Math.max(1e-3, ...trajectory.map((p) => Math.abs(p.x)))
+  const halfY = rangeScale * Math.max(1e-3, ...trajectory.map((p) => Math.abs(p.y)))
+  const axis = (half: number) =>
+    Array.from({ length: gridSize }, (_, i) => -half + (2 * half * i) / (gridSize - 1))
+  const xs = axis(halfX)
+  const ys = axis(halfY)
+  const sharpness = nodeId === null ? 1 : 0.02 + 2 * mockNodeFactor(nodeId) ** 2
+  const ax = (0.3 * sharpness) / halfX ** 2
+  const ay = (2 * sharpness) / halfY ** 2
+  const loss = (x: number, y: number) => 0.2 + ax * (x - 0.1 * halfX) ** 2 + ay * y ** 2
+  return {
+    xs,
+    ys,
+    losses: ys.map((y) => xs.map((x) => loss(x, y))),
+    grad_x: ys.map(() => xs.map((x) => -2 * ax * (x - 0.1 * halfX))),
+    grad_y: ys.map((y) => xs.map(() => -2 * ay * y)),
+  }
+}
+
 /** モックで始めた学習の run。必ず最後まで進んだものとみなす */
 function completedRunFromNow(): Schemas['LastRunSummary'] {
   return { status: 'completed', started_at: new Date().toISOString(), finished_at: null }
@@ -273,6 +477,28 @@ function mockProcess(epoch: number, status: Schemas['TrainingStatus']): Schemas[
     total_elapsed_ms: epoch * 1000,
     // 本物と同じく、まだ 1 エポックも終わっていなければ null。学習率は step のように 1 桁ずつ下がって見える
     learning_rate: epoch === 0 ? null : 1e-3 * 0.1 ** Math.floor((epoch - 1) / 2),
+    // 層ごとの状態とスナップショットは、学習の設定が要るので progressStream で足す
+    model_stats: null,
+    snapshots: [],
+  }
+}
+
+/**
+ * 進捗に層ごとの状態と、そのエポックの後に保存したスナップショットを足す。
+ * 本物と同じく、初期の重み(エポック 0)のスナップショットは最初のエポックの進捗と一緒に届く
+ */
+function withStats(
+  job: MockJob,
+  process: Schemas['TrainingProcess'],
+  totalEpochs: number,
+): Schemas['TrainingProcess'] {
+  if (process.epoch === 0) return process
+  return {
+    ...process,
+    model_stats: mockProgressStats(job.config, process.epoch),
+    snapshots: mockSnapshots(job.config, totalEpochs).filter(
+      (s) => s.epoch === process.epoch || (process.epoch === 1 && s.epoch === 0),
+    ),
   }
 }
 
@@ -298,7 +524,7 @@ function progressStream(job: MockJob, epochs: number, intervalMs: number) {
       controller.enqueue(encode(current))
       timer = setInterval(() => {
         current = nextMockProcess(job, current.epoch, epochs)
-        controller.enqueue(encode(current))
+        controller.enqueue(encode(withStats(job, current, epochs)))
         if (current.status !== 'running') {
           clearInterval(timer)
           controller.close()
@@ -328,12 +554,66 @@ export function createHandlers(options: MockOptions = {}) {
   for (const model of models.values()) usedModelNames.add(model.config.model_name)
   let jobCount = 0
   let modelCount = 0
+  // スナップショットを消したモデル(消した後は空の一覧を返す)
+  const removedSnapshots = new Set<string>()
+
+  /** 解析の対象を、スナップショットとノードの一覧から決める。決められなければ 409 の本文 */
+  const analysisTargetOf = (
+    model: MockModel,
+    modelId: string,
+    nodeIdParam: string | null,
+    centerEpochParam: string | null,
+  ):
+    | {
+        epochs: number[]
+        centerEpoch: number
+        nodeId: string | null
+        parameterCount: number
+      }
+    | { error: Schemas['WeightAnalysisError'] } => {
+    const epochs = removedSnapshots.has(modelId)
+      ? []
+      : mockSnapshots(model.config, model.completedEpochs).map((s) => s.epoch)
+    if (epochs.length === 0) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: 'このモデルには重みのスナップショットがありません',
+        },
+      }
+    }
+    const centerEpoch = centerEpochParam === null ? (epochs.at(-1) ?? 0) : Number(centerEpochParam)
+    if (!epochs.includes(centerEpoch)) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: `エポック ${centerEpoch} のスナップショットはありません`,
+        },
+      }
+    }
+    const nodes = mockParameterNodes(model.config)
+    const nodeId = nodeIdParam === null || nodeIdParam === '' ? null : nodeIdParam
+    const node = nodeId === null ? undefined : nodes.find((n) => n.id === nodeId)
+    if (nodeId !== null && node === undefined) {
+      return {
+        error: {
+          error: 'analysis_unavailable',
+          message: `ノード ${nodeId} は学習するパラメータを持っていません`,
+        },
+      }
+    }
+    const parameterCount =
+      node === undefined
+        ? nodes.reduce((sum, n) => sum + n.channels * 9 * n.channels, 0)
+        : node.channels * 9 * node.channels
+    return { epochs, centerEpoch, nodeId, parameterCount }
+  }
 
   /** 学習ジョブを 1 つ作る(新規学習と再開で共通) */
-  const createJob = (failing: boolean): string => {
+  const createJob = (failing: boolean, config: RustStartTrainingRequest): string => {
     jobCount += 1
     const jobId = `mock-job-${jobCount}`
-    jobs.set(jobId, { failing, stopRequested: false })
+    jobs.set(jobId, { failing, stopRequested: false, config })
     return jobId
   }
 
@@ -394,7 +674,7 @@ export function createHandlers(options: MockOptions = {}) {
       }
       usedModelNames.add(parsed.data.model_name)
       const response: Schemas['StartTrainingResponse'] = {
-        job_id: createJob(parsed.data.model_name === FAILING_MODEL_NAME),
+        job_id: createJob(parsed.data.model_name === FAILING_MODEL_NAME, parsed.data),
       }
       modelCount += 1
       const run = completedRunFromNow()
@@ -452,6 +732,8 @@ export function createHandlers(options: MockOptions = {}) {
         },
         // 本物と同じく、保存済みの設定には必ず返す(学習開始で省略されていれば fp32)
         float_precision: config.float_precision ?? 'fp32',
+        // 本物と同じく、保存済みの設定には必ず返す(学習開始で省略されていれば既定)
+        snapshot: config.snapshot ?? { policy: 'fixed', precision: 'fp32', best_min_interval: 5 },
       }
       return HttpResponse.json(response)
     }),
@@ -483,11 +765,184 @@ export function createHandlers(options: MockOptions = {}) {
             learning_rate: baseLr * (1 - i / Math.max(model.completedEpochs, 1)),
             epoch_elapsed_ms: process.epoch_elapsed_ms,
             metrics: process.metrics,
+            // 勾配ノルムは学習が進むと小さくなるように見せる
+            grad_norm_mean: 2 / Math.sqrt(i + 1),
+            grad_norm_max: 5 / Math.sqrt(i + 1),
           }
         }),
       }
       return HttpResponse.json(response)
     }),
+
+    // 層ごとの学習の状態。パラメータを持つノードについて、入力側ほど勾配が小さい(勾配消失)ように見せる
+    http.get<{ modelId: string }>(`${base}/models/:modelId/layer-stats`, ({ params }) => {
+      const model = models.get(params.modelId)
+      if (model === undefined) return new HttpResponse(null, { status: 404 })
+      const nodes = mockParameterNodes(model.config)
+      const response: Schemas['LayerStatsResponse'] = {
+        epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+          epoch: i + 1,
+          layers: mockLayerStats(nodes, i + 1),
+        })),
+      }
+      return HttpResponse.json(response)
+    }),
+
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/parameter-stats`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const nodeId = new URL(request.url).searchParams.get('node_id')
+        const nodes = mockParameterNodes(model.config).filter(
+          (node) => nodeId === null || node.id === nodeId,
+        )
+        const response: Schemas['ParameterStatsResponse'] = {
+          epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+            epoch: i + 1,
+            parameters: nodes.flatMap((node) =>
+              node.names.map((name, k) => ({
+                node_id: node.id,
+                name,
+                is_buffer: name.startsWith('running_'),
+                shape: [node.channels],
+                numel: node.channels,
+                l2_norm: 3 + k + i * 0.02,
+                mean: 0.01 * k,
+                std: 0.1 + 0.001 * i,
+                min: -0.5 - 0.01 * i,
+                max: 0.5 + 0.01 * i,
+                near_zero_ratio: 0.01 + 0.002 * i,
+                histogram: Array.from({ length: 32 }, (_, b) =>
+                  Math.round(100 * Math.exp(-(((b - 15.5) / (6 + i * 0.1)) ** 2))),
+                ),
+              })),
+            ),
+          })),
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/channel-vectors`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const nodeId = new URL(request.url).searchParams.get('node_id')
+        if (nodeId === null) return new HttpResponse(null, { status: 400 })
+        const nodes = mockParameterNodes(model.config).filter((node) => node.id === nodeId)
+        const response: Schemas['ChannelVectorsResponse'] = {
+          epochs: Array.from({ length: model.completedEpochs }, (_, i) => ({
+            epoch: i + 1,
+            channels: nodes.flatMap((node) =>
+              node.names.map((name) => ({
+                node_id: node.id,
+                name,
+                is_buffer: name.startsWith('running_'),
+                reduction: node.type === 'batch_norm' ? ('values' as const) : ('out_norm' as const),
+                // 一部のチャネルが学習とともに 0 に近づく(使われなくなる)ように見せる
+                values: Array.from({ length: node.channels }, (_, c) =>
+                  c % 7 === 0 ? 1 / (i + 1) : 1 + 0.1 * Math.sin(c + i * 0.3),
+                ),
+              })),
+            ),
+          })),
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.get<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
+      const model = models.get(params.modelId)
+      if (model === undefined) return new HttpResponse(null, { status: 404 })
+      const snapshots = removedSnapshots.has(params.modelId)
+        ? []
+        : mockSnapshots(model.config, model.completedEpochs)
+      const response: Schemas['WeightSnapshotsResponse'] = {
+        snapshots,
+        total_bytes: snapshots.reduce((sum, s) => sum + s.bytes, 0),
+      }
+      return HttpResponse.json(response)
+    }),
+
+    http.delete<{ modelId: string }>(`${base}/models/:modelId/snapshots`, ({ params }) => {
+      if (!models.has(params.modelId)) return new HttpResponse(null, { status: 404 })
+      removedSnapshots.add(params.modelId)
+      return new HttpResponse(null, { status: 204 })
+    }),
+
+    // 最適化軌跡と損失ランドスケープ。スナップショットのエポックを使う(本物と同じく、なければ 409)
+    http.get<{ modelId: string }>(
+      `${base}/models/:modelId/weight-trajectory`,
+      ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const url = new URL(request.url)
+        const target = analysisTargetOf(
+          model,
+          params.modelId,
+          url.searchParams.get('node_id'),
+          url.searchParams.get('center_epoch'),
+        )
+        if ('error' in target) return HttpResponse.json(target.error, { status: 409 })
+        const points = mockTrajectoryPoints(target.epochs, target.centerEpoch, target.nodeId)
+        const response: Schemas['WeightTrajectoryResponse'] = {
+          model_id: params.modelId,
+          node_id: target.nodeId,
+          center_epoch: target.centerEpoch,
+          parameter_count: target.parameterCount,
+          points,
+          explained_variance_ratio: target.epochs.length >= 4 ? [0.82, 0.12, 0.04] : [0.9, 0.1],
+        }
+        return HttpResponse.json(response)
+      },
+    ),
+
+    http.post<{ modelId: string }>(
+      `${base}/models/:modelId/loss-landscape`,
+      async ({ params, request }) => {
+        const model = models.get(params.modelId)
+        if (model === undefined) return new HttpResponse(null, { status: 404 })
+        const body = (await request.json()) as Schemas['LossLandscapeRequest']
+        const gridSize = body.grid_size ?? 15
+        const rangeScale = body.range_scale ?? 1.25
+        if (gridSize < 3 || gridSize > 41 || gridSize % 2 === 0) {
+          return HttpResponse.json(
+            { error: 'invalid_request', message: 'grid_size must be an odd number from 3 to 41' },
+            { status: 400 },
+          )
+        }
+        const target = analysisTargetOf(
+          model,
+          params.modelId,
+          body.node_id ?? null,
+          body.center_epoch === null || body.center_epoch === undefined
+            ? null
+            : String(body.center_epoch),
+        )
+        if ('error' in target) return HttpResponse.json(target.error, { status: 409 })
+        const random = target.epochs.length < 3
+        const trajectory = mockTrajectoryPoints(target.epochs, target.centerEpoch, target.nodeId)
+        const planar = trajectory.map((p) => ({ ...p, z: 0 }))
+        const response: Schemas['LossLandscapeResponse'] = {
+          model_id: params.modelId,
+          node_id: target.nodeId,
+          center_epoch: target.centerEpoch,
+          parameter_count: target.parameterCount,
+          direction_kind: random ? 'random' : 'pca',
+          ...mockLandscape(
+            random ? [{ epoch: 0, x: 0.5, y: 0.5, z: 0 }] : planar,
+            target.nodeId,
+            gridSize,
+            rangeScale,
+          ),
+          trajectory: random ? [] : planar,
+          explained_variance_ratio: random ? [] : [0.82, 0.12],
+        }
+        return HttpResponse.json(response)
+      },
+    ),
 
     http.post<{ modelId: string }>(
       `${base}/models/:modelId/resume`,
@@ -511,7 +966,7 @@ export function createHandlers(options: MockOptions = {}) {
         models.delete(params.modelId)
         models.set(params.modelId, model)
         const response: Schemas['StartTrainingResponse'] = {
-          job_id: createJob(model.config.model_name === FAILING_MODEL_NAME),
+          job_id: createJob(model.config.model_name === FAILING_MODEL_NAME, model.config),
         }
         return HttpResponse.json(response)
       },

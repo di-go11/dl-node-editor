@@ -99,6 +99,17 @@ export const lrSchedulerJsonSchema = z.object({
 /** 順伝播の計算精度。enum は proto の名前で書く(update_interval と同じ) */
 export const floatPrecisionJsonSchema = z.enum(['FLOAT_PRECISION_FP32', 'FLOAT_PRECISION_BF16'])
 
+/** 重みのスナップショットの保存の設定。enum は proto の名前で書く */
+export const snapshotJsonSchema = z.object({
+  policy: z.enum([
+    'SNAPSHOT_POLICY_FIXED',
+    'SNAPSHOT_POLICY_NONE',
+    'SNAPSHOT_POLICY_FIXED_AND_BEST',
+  ]),
+  precision: z.enum(['SNAPSHOT_PRECISION_FP32', 'SNAPSHOT_PRECISION_FP16']),
+  best_min_interval: z.number(),
+})
+
 /**
  * 学習設定(StartTrainingRequest から model_graph を除いたもの)。
  * seed は省略できる(省略 = 乱数を固定しない)。
@@ -124,6 +135,8 @@ export const trainingSettingsJsonSchema = z.object({
   lr_scheduler: lrSchedulerJsonSchema.optional(),
   // この機能より前の保存ファイル・C++ の設定ファイルにはないので省略できる(省略 = fp32)
   float_precision: floatPrecisionJsonSchema.optional(),
+  // この機能より前の保存ファイル・C++ の設定ファイルにはないので省略できる(省略 = 固定のエポック・fp32)
+  snapshot: snapshotJsonSchema.optional(),
 })
 
 /** 学習開始のリクエスト全体。test_segnet_dag.json そのものの形 */
@@ -137,5 +150,6 @@ export type SeedJson = z.infer<typeof seedJsonSchema>
 export type LrSchedulerJson = z.infer<typeof lrSchedulerJsonSchema>
 export type LrUpdateIntervalJson = z.infer<typeof lrUpdateIntervalJsonSchema>
 export type FloatPrecisionJson = z.infer<typeof floatPrecisionJsonSchema>
+export type SnapshotJson = z.infer<typeof snapshotJsonSchema>
 export type TrainingSettingsJson = z.infer<typeof trainingSettingsJsonSchema>
 export type StartTrainingRequestJson = z.infer<typeof startTrainingRequestJsonSchema>

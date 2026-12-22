@@ -269,6 +269,35 @@ describe('計算精度', () => {
   })
 })
 
+describe('重みのスナップショット', () => {
+  it('既定は固定のエポック・fp32。best も選ぶと間隔の欄が出て、設定に入る', async () => {
+    const { store } = renderSettings()
+    await fillRequiredFields()
+    const policy = screen.getByRole('combobox', { name: /保存するエポック/ })
+    expect(policy).toHaveValue('fixed')
+    expect(screen.queryByLabelText(/best の保存の最小の間隔/)).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(policy, 'fixed_and_best')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /保存する精度/ }), 'fp16')
+    expect(screen.getByLabelText(/best の保存の最小の間隔/)).toBeInTheDocument()
+    expect(store.getState().document.training?.snapshot).toEqual({
+      policy: 'fixed_and_best',
+      precision: 'fp16',
+      bestMinInterval: 5,
+    })
+  })
+
+  it('保存しないを選ぶと、精度の欄を出さない', async () => {
+    renderSettings()
+    await fillRequiredFields()
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: /保存するエポック/ }),
+      'none',
+    )
+    expect(screen.queryByRole('combobox', { name: /保存する精度/ })).not.toBeInTheDocument()
+  })
+})
+
 describe('loss とタスク(未決事項 1)', () => {
   it('今のタスクで使えない loss には印を付ける', async () => {
     renderSettings()

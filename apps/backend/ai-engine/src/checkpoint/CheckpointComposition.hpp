@@ -11,6 +11,7 @@ class CheckpointComposition
 public:
     CheckpointComposition();
     RemoveResult removeCheckpoint(const std::string &checkpointFilePath);
+    RemoveResult removeSnapshots(const std::string &snapshotDirPath);
 
 private:
     std::shared_ptr<ICheckpointFileRemover> removeCheckpointRemover;

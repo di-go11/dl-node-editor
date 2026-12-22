@@ -34,7 +34,7 @@
 }
 
 .back {
-  color: var(--color-accent);
+  composes: nav-link from global;
 }
 
 .title {
