@@ -16,6 +16,7 @@
 // infrastructure(具象クラス)
 #include "training/infrastructure/torch_func/TorchOptimizerFactory.hpp"
 #include "training/infrastructure/torch_func/TorchLossFactory.hpp"
+#include "training/entities/domain_objects/LossClassSettings.hpp"
 #include "training/infrastructure/torch_model/TorchModel.hpp"
 #include "training/infrastructure/torch_model/TorchModelFactory.hpp"
 #include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
@@ -240,6 +241,18 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
         throw std::runtime_error("runTrainingJob: ignore_index(" + std::to_string(segmentationSpec->ignoreIndex) +
                                  ")がクラス ID(0〜" + std::to_string(numClasses - 1) +
                                  ")と重なっています。クラス数以上の値(通常は 255)にしてください");
+    }
+
+    // 損失のクラスごとの値(重み・除外・α)の数と添字を、クラス数と照合する。
+    // gRPC の経路では Rust が学習前の確認で同じ照合をしているが、CLI の経路や、確認のあとに色表が変わった場合に備える。
+    if (const std::vector<std::string> lossErrors = lossClassCountErrors(command.loss, numClasses); !lossErrors.empty())
+    {
+        std::string message = "runTrainingJob: loss:";
+        for (const std::string &e : lossErrors)
+        {
+            message += " " + e;
+        }
+        throw std::runtime_error(message);
     }
 
     // モデル / Optimizer の生成口。checkpoint からの再構築(CheckpointModelLoader)も

@@ -17,6 +17,10 @@ service TrainingService {
     // 学習を始めずに、モデルのグラフの構造と形を検証する(単項)。GPU は使わず、学習中でも呼べる。
     // 見つかった問題は status ではなく応答の violations で返す(問題があっても OK)。
     rpc ValidateModelGraph(ValidateModelGraphRequest) returns (ValidateModelGraphResponse);
+    // データセットのクラス名を、クラス ID の順に返す(単項)。クラス数と同じ規則で決める
+    // (pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+    // labelmap.txt が読めなければ FAILED_PRECONDITION(error-reason は dataset_unreadable)
+    rpc ListDatasetClasses(ListDatasetClassesRequest) returns (ListDatasetClassesResponse);
 }
 
 // ---StartTrainingRequest---
@@ -62,11 +66,20 @@ message LearningRateSchedulerConfig {
 
 // ---loss---
 
-message CrossEntropyConfig {}
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は任意。空なら使わない(いまと同じ計算)。
+// 入れるときは、クラス ID(0 〜 クラス数 - 1)の順に並べる。数がクラス数と合わなければ学習を始めない。
+// 背景が画素の大半を占めるデータで、背景の寄与を下げるために使う(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md)。
+
+// class_weights: クラスごとの重み。0 以上で、少なくとも 1 つは 0 より大きい。平均は Σ w·loss / Σ w
+message CrossEntropyConfig { repeated double class_weights = 1; }
 message MseLossConfig {}
-message DiceLossConfig {}
-message FocalLossConfig { double gamma = 1; double alpha = 2; }
-message ComboLossConfig { double alpha = 1; } // Cross Entropy 項の重み。(1-alpha) が Dice 項の重み。送る側が必ず値を埋める(未設定だと 0.0 になる)
+// excluded_classes: Dice の平均から外すクラス ID。重複なし。全部は外せない
+message DiceLossConfig { repeated uint32 excluded_classes = 1; }
+// class_alpha: クラスごとの α(0 以上 1 以下、少なくとも 1 つは 0 より大きい)。入れたときは alpha を使わない
+message FocalLossConfig { double gamma = 1; double alpha = 2; repeated double class_alpha = 3; }
+// alpha: Cross Entropy 項の重み。(1-alpha) が Dice 項の重み。送る側が必ず値を埋める(未設定だと 0.0 になる)
+// excluded_classes: Dice 項の平均から外すクラス ID(DiceLossConfig と同じ)
+message ComboLossConfig { double alpha = 1; repeated uint32 excluded_classes = 2; }
 message BoundaryLossConfig {}
 
 // 並び順は C++ の LossConfig(std::variant)/ LossType と対応させる。
@@ -324,6 +337,17 @@ message GraphViolation {
 
 message ValidateModelGraphResponse {
     repeated GraphViolation violations = 1; // 空なら問題なし
+}
+
+// ---ListDatasetClasses---
+
+message ListDatasetClassesRequest {
+    ImageAnnotationConfig annotation = 1; // データセットの形式(クラスの決め方が変わる)
+    string dataset_path = 2;
+}
+
+message ListDatasetClassesResponse {
+    repeated string class_names = 1; // クラス ID の順(添字 = クラス ID)
 }
 
 // 順伝播の計算精度

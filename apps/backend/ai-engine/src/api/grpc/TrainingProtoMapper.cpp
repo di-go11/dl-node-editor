@@ -1,5 +1,7 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
+#include "training/entities/domain_objects/LossClassSettings.hpp"
+
 #include "checkpoint/entities/ModelId.hpp"
 #include "training/entities/domain_objects/FloatPrecision.hpp"
 #include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
@@ -652,27 +654,38 @@ namespace
         setIfPresent(stats.gradNormMax, [&out] { return out.mutable_grad_norm_max(); });
     }
 
-    LossConfig toLoss(const training::v1::LossConfig &loss)
+    LossConfig toLossVariant(const training::v1::LossConfig &loss)
     {
         switch (loss.config_case())
         {
         case training::v1::LossConfig::kCrossEntropy:
-            return CrossEntropyConfig{};
+        {
+            CrossEntropyConfig c;
+            c.classWeights.assign(loss.cross_entropy().class_weights().begin(),
+                                  loss.cross_entropy().class_weights().end());
+            return c;
+        }
         case training::v1::LossConfig::kMse:
             return MseLossConfig{};
         case training::v1::LossConfig::kDice:
-            return DiceLossConfig{};
+        {
+            DiceLossConfig c;
+            c.excludedClasses.assign(loss.dice().excluded_classes().begin(), loss.dice().excluded_classes().end());
+            return c;
+        }
         case training::v1::LossConfig::kFocal:
         {
             FocalLossConfig c;
             c.gamma = loss.focal().gamma();
             c.alpha = loss.focal().alpha();
+            c.classAlpha.assign(loss.focal().class_alpha().begin(), loss.focal().class_alpha().end());
             return c;
         }
         case training::v1::LossConfig::kCombo:
         {
             ComboLossConfig c;
             c.alpha = loss.combo().alpha();
+            c.excludedClasses.assign(loss.combo().excluded_classes().begin(), loss.combo().excluded_classes().end());
             return c;
         }
         case training::v1::LossConfig::kBoundary:
@@ -681,6 +694,23 @@ namespace
             break;
         }
         invalid("loss の種類が指定されていません");
+    }
+
+    // クラスごとの値の範囲もここで確かめる。クラス数との照合は、色表を読んだあと(TrainingJob)で行う
+    LossConfig toLoss(const training::v1::LossConfig &loss)
+    {
+        LossConfig config = toLossVariant(loss);
+        const std::vector<std::string> errors = lossClassValueErrors(config);
+        if (!errors.empty())
+        {
+            std::string message = "loss: ";
+            for (size_t i = 0; i < errors.size(); ++i)
+            {
+                message += (i == 0 ? "" : " / ") + errors[i];
+            }
+            invalid(message);
+        }
+        return config;
     }
 
     // ---- data_spec ----
@@ -855,6 +885,18 @@ ModelGraphCheckRequest toModelGraphCheckRequest(const training::v1::ValidateMode
         invalid("data_spec が指定されていません");
     }
     result.dataSpec = toDataSpec(request.data_spec());
+    result.datasetPath = request.dataset_path();
+    return result;
+}
+
+DatasetClassesRequest toDatasetClassesRequest(const training::v1::ListDatasetClassesRequest &request)
+{
+    if (!request.has_annotation())
+    {
+        invalid("annotation が指定されていません");
+    }
+    DatasetClassesRequest result;
+    result.annotation = toAnnotation(request.annotation());
     result.datasetPath = request.dataset_path();
     return result;
 }

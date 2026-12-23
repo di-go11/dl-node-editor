@@ -123,3 +123,30 @@ ColorLabelMap LabelMapFileReader::read(const std::string &labelMapPath) const
 
     return labelMap;
 }
+
+std::vector<std::string> LabelMapFileReader::readClassNames(const std::string &labelMapPath) const
+{
+    std::ifstream file(labelMapPath);
+    if (!file.is_open())
+    {
+        throw std::runtime_error("Could not open labelmap file: " + labelMapPath);
+    }
+
+    std::vector<std::string> names;
+    ColorLabelMap labelMap; // 色の書式の確認は read() と同じ parseLine に任せる
+    std::string line;
+    while (std::getline(file, line))
+    {
+        if (parseLine(line, static_cast<int>(names.size()), labelMap))
+        {
+            const std::string trimmed = trim(line);
+            names.push_back(trim(trimmed.substr(0, trimmed.find(':'))));
+        }
+    }
+
+    if (names.empty())
+    {
+        throw std::runtime_error("labelmap file has no entries: " + labelMapPath);
+    }
+    return names;
+}

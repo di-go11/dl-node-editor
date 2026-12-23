@@ -10,12 +10,14 @@
 
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 #include <torch/torch.h>
 
 #include "training/infrastructure/torch_func/BoundaryLoss.hpp"
 #include "training/infrastructure/torch_func/ComboLoss.hpp"
+#include "training/infrastructure/torch_func/CrossEntropy.hpp"
 #include "training/infrastructure/torch_func/DiceLoss.hpp"
 #include "training/infrastructure/torch_func/FocalLoss.hpp"
 
@@ -268,6 +270,137 @@ int main()
 
         checkNear(outputA.item<double>(), outputB.item<double>(),
                    "BoundaryLoss: ignore_index の画素の予測差が loss に影響しない");
+    }
+
+    // ---- クラスごとの値(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md) ----
+
+    // CrossEntropy: 重みがすべて 1 なら、重みなしと同じ値
+    {
+        torch::manual_seed(0);
+        at::Tensor logits = torch::randn({2, 3, 4, 4});
+        at::Tensor target = torch::randint(0, 3, {2, 4, 4}, torch::kInt64);
+        target.index_put_({0, 0, 0}, 255);
+
+        at::Tensor plain;
+        CrossEntropy(255).lossOut(logits, target, plain);
+        at::Tensor ones;
+        CrossEntropy(255, {1.0, 1.0, 1.0}).lossOut(logits, target, ones);
+        checkNear(ones.item<double>(), plain.item<double>(), "CrossEntropy: 重みがすべて 1 なら重みなしと同じ");
+    }
+
+    // CrossEntropy: 背景の重み 0 なら、物体の画素だけの平均になる
+    {
+        torch::manual_seed(1);
+        at::Tensor logits = torch::randn({1, 2, 2, 2});
+        at::Tensor target = torch::tensor({{{0, 0}, {0, 1}}}, torch::kInt64);
+
+        at::Tensor weighted;
+        CrossEntropy(255, {0.0, 1.0}).lossOut(logits, target, weighted);
+
+        // 物体(クラス 1)の画素は 1 つだけなので、その画素の -log softmax が答え
+        const double expected = -F::log_softmax(logits, F::LogSoftmaxFuncOptions(1))
+                                     .index({0, 1, 1, 1})
+                                     .item<double>();
+        checkNear(weighted.item<double>(), expected, "CrossEntropy: 背景の重み 0 なら物体の画素だけの平均");
+    }
+
+    // CrossEntropy: 重み 0 のクラスしかないバッチでも NaN にならず、勾配も有限
+    {
+        at::Tensor logits = torch::randn({1, 2, 2, 2}).requires_grad_(true);
+        at::Tensor target = torch::zeros({1, 2, 2}, torch::kInt64); // 全部背景
+        at::Tensor out;
+        CrossEntropy(255, {0.0, 1.0}).lossOut(logits, target, out);
+        out.backward();
+        check(out.item<double>() == 0.0, "CrossEntropy: 重み 0 のクラスだけのバッチは損失 0");
+        check(torch::isfinite(logits.grad()).all().item<bool>(), "CrossEntropy: そのときの勾配が有限");
+    }
+
+    // CrossEntropy: 重みの数が予測のクラス数と違えば例外
+    {
+        bool thrown = false;
+        try
+        {
+            at::Tensor out;
+            CrossEntropy(255, {1.0, 1.0}).lossOut(torch::randn({1, 3, 2, 2}), torch::zeros({1, 2, 2}, torch::kInt64), out);
+        }
+        catch (const std::invalid_argument &)
+        {
+            thrown = true;
+        }
+        check(thrown, "CrossEntropy: 重みの数がクラス数と違えば例外");
+    }
+
+    // Dice: 平均から外したクラスは損失に入らない
+    //   正解 {{0,0},{0,1}}、予測は全部背景。
+    //   クラス 0 の Dice = (2·3 + 1) / (4 + 3 + 1) = 0.875、クラス 1 の Dice = (0 + 1) / (0 + 1 + 1) = 0.5
+    {
+        at::Tensor target = torch::tensor({{{0, 0}, {0, 1}}}, torch::kInt64);
+        at::Tensor predicted = probsFromTarget(torch::zeros({1, 2, 2}, torch::kInt64), 2);
+
+        at::Tensor all;
+        DiceLoss(2).lossOut(predicted, target, all);
+        checkNear(all.item<double>(), 1.0 - (0.875 + 0.5) / 2.0, "Dice: 外さなければ全クラスの平均");
+
+        at::Tensor withoutBackground;
+        DiceLoss(2, 255, {0}).lossOut(predicted, target, withoutBackground);
+        checkNear(withoutBackground.item<double>(), 1.0 - 0.5, "Dice: 背景を外すと物体のクラスだけの平均");
+
+        // Combo(alpha = 0 は Dice だけ)にも同じ除外が効く
+        at::Tensor combo;
+        ComboLoss(2, 0.0, 255, {0}).lossOut(predicted, target, combo);
+        checkNear(combo.item<double>(), 1.0 - 0.5, "Combo: Dice 項に除外が効く");
+    }
+
+    // Dice: 全部のクラスを外す・範囲外の ID は例外
+    {
+        bool allThrown = false;
+        try
+        {
+            DiceLoss(2, 255, {0, 1});
+        }
+        catch (const std::invalid_argument &)
+        {
+            allThrown = true;
+        }
+        check(allThrown, "Dice: 全部のクラスは外せない");
+
+        bool rangeThrown = false;
+        try
+        {
+            DiceLoss(2, 255, {2});
+        }
+        catch (const std::invalid_argument &)
+        {
+            rangeThrown = true;
+        }
+        check(rangeThrown, "Dice: 範囲外のクラス ID は例外");
+    }
+
+    // Focal: クラスごとの α
+    //   予測は 0.5 / 0.5、γ = 0 なので、画素ごとの値は α·(-log 0.5)。正解 {{0,0},{0,1}}(4 画素)
+    {
+        at::Tensor target = torch::tensor({{{0, 0}, {0, 1}}}, torch::kInt64);
+        at::Tensor predicted = torch::full({1, 2, 2, 2}, 0.5);
+        const double nll = -std::log(0.5);
+
+        at::Tensor same;
+        FocalLoss(2, 0.0, 0.25, 255, {0.25, 0.25}).lossOut(predicted, target, same);
+        checkNear(same.item<double>(), 0.25 * nll, "Focal: クラスごとの α がすべて同じなら全体の α と同じ");
+
+        at::Tensor perClass;
+        FocalLoss(2, 0.0, 0.25, 255, {0.0, 1.0}).lossOut(predicted, target, perClass);
+        checkNear(perClass.item<double>(), nll / 4.0, "Focal: 背景の α 0 なら物体の画素だけが寄与する(有効画素数で割る)");
+
+        bool thrown = false;
+        try
+        {
+            FocalLoss(3, 0.0, 0.25, 255, {0.5, 0.5});
+        }
+        catch (const std::invalid_argument &)
+        {
+            thrown = true;
+        }
+        check(thrown, "Focal: α の数がクラス数と違えば例外");
     }
 
     if (failureCount == 0)

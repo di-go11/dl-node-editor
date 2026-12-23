@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 // Loss ごとの設定。OptimizerConfig と同じ std::variant 方式(種別ごとに
 // 必要なフィールドだけを持つ独立した構造体)に揃えてある。
@@ -17,8 +18,13 @@
 //
 // 既定値は各 Loss 実装のコンストラクタ既定値と一致させてある。
 
+// クラスごとの値(classWeights / excludedClasses / classAlpha)は任意で、空なら使わない(いまと同じ計算)。
+// 入れるときはクラス ID の順に並べる。値の範囲とクラス数との照合は LossClassSettings.hpp にある。
+
 struct CrossEntropyConfig
 {
+    // クラスごとの重み。平均は Σ w·loss / Σ w
+    std::vector<double> classWeights;
 };
 
 struct MseLossConfig
@@ -32,17 +38,23 @@ struct MseLossConfig
 
 struct DiceLossConfig
 {
+    // Dice の平均から外すクラス ID
+    std::vector<uint32_t> excludedClasses;
 };
 
 struct FocalLossConfig
 {
     double gamma;
     double alpha;
+    // クラスごとの α。入れたときは alpha を使わない
+    std::vector<double> classAlpha;
 };
 
 struct ComboLossConfig
 {
     double alpha = 0.5;
+    // Dice 項の平均から外すクラス ID
+    std::vector<uint32_t> excludedClasses;
 };
 
 struct BoundaryLossConfig

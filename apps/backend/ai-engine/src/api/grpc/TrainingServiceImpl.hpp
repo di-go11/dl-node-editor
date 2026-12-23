@@ -33,6 +33,12 @@ public:
                                     const training::v1::ValidateModelGraphRequest *request,
                                     training::v1::ValidateModelGraphResponse *response) override;
 
+    // 単項。データセットのクラス名をクラス ID の順に返す。ジョブには触らないので、学習中でも呼べる。
+    // 色表(labelmap.txt)が読めなければ FAILED_PRECONDITION(dataset_unreadable)
+    grpc::Status ListDatasetClasses(grpc::ServerContext *context,
+                                    const training::v1::ListDatasetClassesRequest *request,
+                                    training::v1::ListDatasetClassesResponse *response) override;
+
 private:
     ITrainingJobManager &_jobManager; // 所有しない。呼び出し側(GrpcApp)が生存を保証
 };

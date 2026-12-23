@@ -426,7 +426,8 @@ set_property(TARGET training_job_manager_test PROPERTY CXX_STANDARD 17)
 # GraphValidation.cpp(entities のみ、torch 非依存)だけを直接ビルドする。
 add_executable(training_proto_mapper_test
 	tests/training_proto_mapper_test.cpp
-	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp)
+	src/training/entities/domain_objects/model_graph/dag/GraphValidation.cpp
+	src/training/entities/domain_objects/LossClassSettings.cpp)
 target_include_directories(training_proto_mapper_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(training_proto_mapper_test PRIVATE ai_engine_grpc ai_engine_proto)

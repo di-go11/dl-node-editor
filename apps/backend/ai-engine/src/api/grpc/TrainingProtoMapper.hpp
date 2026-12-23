@@ -36,6 +36,16 @@ struct ModelGraphCheckRequest
 // グラフの構造はここでは確かめない。checkModelGraph が問題をすべて集めて応答で返すため。
 ModelGraphCheckRequest toModelGraphCheckRequest(const training::v1::ValidateModelGraphRequest &request);
 
+// ListDatasetClasses の依頼をドメインの型にしたもの(loadDatasetClassNames の引数)
+struct DatasetClassesRequest
+{
+    ImageAnnotationConfig annotation;
+    std::string datasetPath;
+};
+
+// annotation が未設定なら std::invalid_argument を投げる
+DatasetClassesRequest toDatasetClassesRequest(const training::v1::ListDatasetClassesRequest &request);
+
 // checkModelGraph が見つけた問題を応答の violations に詰める。
 // 場所は添字だけで返す(リクエストの中の位置。ノード ID などは呼び出し側がリクエストから引ける)。
 void fillValidateModelGraphResponse(const std::vector<GraphValidationError> &errors,

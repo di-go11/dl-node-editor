@@ -16,25 +16,25 @@ std::shared_ptr<ILoss> TorchLossFactory::create(const LossConfig &config, const 
 {
     return std::visit(
         Overloaded{
-            [&](const CrossEntropyConfig &) -> std::shared_ptr<ILoss>
+            [&](const CrossEntropyConfig &c) -> std::shared_ptr<ILoss>
             {
-                return std::make_shared<CrossEntropy>(ignoreIndex);
+                return std::make_shared<CrossEntropy>(ignoreIndex, c.classWeights);
             },
             [](const MseLossConfig &) -> std::shared_ptr<ILoss>
             {
                 return std::make_shared<MseLoss>();
             },
-            [&](const DiceLossConfig &) -> std::shared_ptr<ILoss>
+            [&](const DiceLossConfig &c) -> std::shared_ptr<ILoss>
             {
-                return std::make_shared<DiceLoss>(numClasses, ignoreIndex);
+                return std::make_shared<DiceLoss>(numClasses, ignoreIndex, c.excludedClasses);
             },
             [&](const FocalLossConfig &c) -> std::shared_ptr<ILoss>
             {
-                return std::make_shared<FocalLoss>(numClasses, c.gamma, c.alpha, ignoreIndex);
+                return std::make_shared<FocalLoss>(numClasses, c.gamma, c.alpha, ignoreIndex, c.classAlpha);
             },
             [&](const ComboLossConfig &c) -> std::shared_ptr<ILoss>
             {
-                return std::make_shared<ComboLoss>(numClasses, c.alpha, ignoreIndex);
+                return std::make_shared<ComboLoss>(numClasses, c.alpha, ignoreIndex, c.excludedClasses);
             },
             [&](const BoundaryLossConfig &) -> std::shared_ptr<ILoss>
             {

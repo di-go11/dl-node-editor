@@ -2,6 +2,7 @@
 
 #include "api/grpc/TrainingProtoMapper.hpp"
 #include "training/ModelGraphCheck.hpp"
+#include "training/infrastructure/dataset/DatasetLabelMap.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -216,5 +217,36 @@ grpc::Status TrainingServiceImpl::ValidateModelGraph(grpc::ServerContext *contex
     {
         // 構造の検証が通った後の create や形の計算での想定外の失敗。gRPC のスレッドの外に例外を出さない
         return grpc::Status(grpc::StatusCode::INTERNAL, e.what());
+    }
+}
+
+grpc::Status TrainingServiceImpl::ListDatasetClasses(grpc::ServerContext *context,
+                                                     const training::v1::ListDatasetClassesRequest *request,
+                                                     training::v1::ListDatasetClassesResponse *response)
+{
+    DatasetClassesRequest classesRequest;
+    try
+    {
+        classesRequest = toDatasetClassesRequest(*request);
+    }
+    catch (const std::invalid_argument &e)
+    {
+        return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, e.what());
+    }
+
+    try
+    {
+        for (const std::string &name : loadDatasetClassNames(classesRequest.annotation, classesRequest.datasetPath))
+        {
+            response->add_class_names(name);
+        }
+        return grpc::Status::OK;
+    }
+    catch (const std::exception &e)
+    {
+        // 色表が読めない・書式が不正(ValidateModelGraph と同じ扱い)
+        return failedPrecondition(context, kReasonDatasetUnreadable,
+                                  DatasetUnreadableError("データセットの色表を読めません: " +
+                                                         classesRequest.datasetPath + " (" + e.what() + ")"));
     }
 }

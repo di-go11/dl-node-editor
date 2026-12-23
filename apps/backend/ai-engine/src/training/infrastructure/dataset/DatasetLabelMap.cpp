@@ -22,3 +22,20 @@ ColorLabelMap loadDatasetLabelMap(const ImageAnnotationConfig &annotation, const
         },
         annotation);
 }
+
+std::vector<std::string> loadDatasetClassNames(const ImageAnnotationConfig &annotation, const std::string &datasetPath)
+{
+    return std::visit(
+        Overloaded{
+            [](const PascalVocConfig &) -> std::vector<std::string>
+            {
+                return VocColorLabelMapFactory::classNames();
+            },
+            [&](const OriginalConfig &) -> std::vector<std::string>
+            {
+                return LabelMapFileReader{}.readClassNames(
+                    (std::filesystem::path(datasetPath) / "labelmap.txt").string());
+            },
+        },
+        annotation);
+}
