@@ -14,7 +14,9 @@ mod weight_analysis;
 
 pub use capability::CapabilitiesDto;
 pub use config_violation::InvalidConfigDto;
-pub use datasets::{DatasetLayoutMismatchDto, DatasetSummariesDto};
+pub use datasets::{
+    DatasetClassesDto, DatasetClassesQueryDto, DatasetLayoutMismatchDto, DatasetSummariesDto,
+};
 pub use error_code::{ErrorCode, ErrorCodeDto};
 pub use model::ModelSummariesDto;
 pub use model_history::ModelHistoryDto;

@@ -106,7 +106,7 @@ impl ModelTrainingConfigProvider for SqliteTrainingRepository {
             "SELECT m.model_name, m.model_graph, \
                     c.epochs, c.batch, c.device, c.dataset_path, c.save_last_every, c.seed, \
                     c.optimizer_type, c.learning_rate, c.weight_decay, c.beta1, c.beta2, c.eps, \
-                    c.momentum, c.nesterov, c.loss_type, c.loss_gamma, c.loss_alpha, \
+                    c.momentum, c.nesterov, c.loss_type, c.loss_gamma, c.loss_alpha, c.loss_class_values, \
                     c.data_type, c.input_width, c.input_height, c.task_type, c.ignore_index, \
                     c.annotation_type, c.include_difficult, \
                     c.ignore_color_r, c.ignore_color_g, c.ignore_color_b, \
@@ -423,20 +423,36 @@ fn read_optimizer(row: &SqliteRow) -> Result<Optimizer, FetchModelError> {
 fn read_loss(row: &SqliteRow) -> Result<Loss, FetchModelError> {
     let loss_type: String = get(row, "loss_type")?;
     match loss_type.as_str() {
-        "cross_entropy" => Ok(Loss::CrossEntropy),
+        "cross_entropy" => Ok(Loss::CrossEntropy {
+            class_weights: read_loss_class_values(row)?,
+        }),
         "mse" => Ok(Loss::Mse),
-        "dice" => Ok(Loss::Dice),
+        "dice" => Ok(Loss::Dice {
+            excluded_classes: read_loss_class_values(row)?,
+        }),
         "focal" => Ok(Loss::Focal {
             gamma: required(row, "loss_gamma")?,
             alpha: required(row, "loss_alpha")?,
+            class_alpha: read_loss_class_values(row)?,
         }),
         "combo" => Ok(Loss::Combo {
             alpha: required(row, "loss_alpha")?,
+            excluded_classes: read_loss_class_values(row)?,
         }),
         "boundary" => Ok(Loss::Boundary),
         other => Err(FetchModelError::InvalidData(format!(
             "unknown loss_type: {other}"
         ))),
+    }
+}
+
+// 損失のクラスごとの値(0009)。NULL(使わない・0009 より前の行)なら空
+fn read_loss_class_values<T: serde::de::DeserializeOwned>(
+    row: &SqliteRow,
+) -> Result<Vec<T>, FetchModelError> {
+    match get::<Option<String>>(row, "loss_class_values")? {
+        Some(json) => serde_json::from_str(&json).map_err(invalid),
+        None => Ok(Vec::new()),
     }
 }
 
@@ -611,6 +627,7 @@ mod tests {
             loss: Loss::Focal {
                 gamma: 2.0,
                 alpha: 0.25,
+                class_alpha: vec![0.1, 0.9],
             },
             seed: Some(42),
             data_spec: DataSpec::Image(ImageSpec {
@@ -771,7 +788,9 @@ mod tests {
         let first = gen_config();
         let second = TrainingConfig {
             epoch: 10,
-            loss: Loss::CrossEntropy,
+            loss: Loss::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: None,
             // 精度は run ごとに残る(再開で変えてよい)
             float_precision: FloatPrecision::Fp32,

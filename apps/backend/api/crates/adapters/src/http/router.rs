@@ -1,9 +1,9 @@
 use super::handler::{
     compute_loss_landscape, get_capabilities, get_channel_vectors, get_layer_stats,
     get_model_config, get_model_history, get_model_lists, get_parameter_stats, get_snapshots,
-    get_training_process, get_training_status, get_weight_trajectory, read_summary_datasets,
-    remove_model, remove_snapshots, resume_training, start_training, stop_training,
-    stream_training_process, upload_dataset, validate_training,
+    get_training_process, get_training_status, get_weight_trajectory, read_dataset_classes,
+    read_summary_datasets, remove_model, remove_snapshots, resume_training, start_training,
+    stop_training, stream_training_process, upload_dataset, validate_training,
 };
 
 use super::config::HttpConfig;
@@ -18,7 +18,8 @@ use usecases::{
     dataset::{
         dataset_id_generator::DatasetIdGenerator,
         ports::{
-            DatasetFinder, DatasetLayoutChecker, DatasetReader, DatasetRegister, DatasetSaver,
+            DatasetClassLister, DatasetFinder, DatasetLayoutChecker, DatasetReader,
+            DatasetRegister, DatasetSaver,
         },
     },
     model::ports::{
@@ -41,7 +42,14 @@ where
     C: CapabilityProvider + Send + Sync + 'static,
     // S は新規学習(StartTraining)と学習再開(ResumeTraining)で共有する
     // 学習開始前のグラフの検証(ModelGraphValidator)にも使う(StartTraining と ValidateTrainingConfig)
-    S: TrainingStarter + TrainingResumer + ModelGraphValidator + Send + Sync + 'static,
+    // データセットのクラスの一覧(DatasetClassLister)も、同じ C++ への依頼なので S に持たせる
+    S: TrainingStarter
+        + TrainingResumer
+        + ModelGraphValidator
+        + DatasetClassLister
+        + Send
+        + Sync
+        + 'static,
     R: TrainingRunRegistar + Send + Sync + 'static,
     G: ModelIdGenerator + Send + Sync + 'static,
     K: ProgressRecordingScheduler + Send + Sync + 'static,
@@ -138,6 +146,11 @@ where
             .route("/models/{model_id}", delete(remove_model::<MSummary, WR>))
             // データセット呼び出しAPI
             .route("/datasets", get(read_summary_datasets::<DRD>))
+            // データセットのクラス名(損失のクラスごとの値の入力欄に使う)。クラスは C++ が数える(S)
+            .route(
+                "/datasets/{dataset_id}/classes",
+                get(read_dataset_classes::<DRD, S>),
+            )
             // データセット登録用API
             .route(
                 "/datasets/upload",

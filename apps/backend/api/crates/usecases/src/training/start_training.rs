@@ -7,7 +7,7 @@ use super::config::StartTrainingConfig;
 use super::config_check::{ConfigCheckError, check_training_config};
 use super::error::StartTrainingError;
 use super::ports::ModelGraphValidator;
-use crate::dataset::ports::DatasetFinder;
+use crate::dataset::ports::{DatasetClassLister, DatasetFinder};
 use entities::model::ModelId;
 use entities::training::JobId;
 
@@ -23,7 +23,7 @@ pub struct StartTraining<S, R, G, K, F> {
 }
 
 impl<
-    S: TrainingStarter + ModelGraphValidator,
+    S: TrainingStarter + ModelGraphValidator + DatasetClassLister,
     R: TrainingRunRegistar,
     G: ModelIdGenerator,
     K: ProgressRecordingScheduler,
@@ -87,7 +87,7 @@ mod tests {
     use super::TrainingRunRegistar;
     use super::TrainingStarter;
     use crate::dataset::error::DatasetError;
-    use crate::dataset::ports::DatasetFinder;
+    use crate::dataset::ports::{DatasetClassLister, DatasetFinder};
     use crate::training::ModelGraphValidatorError;
     use crate::training::ProgressRecordingScheduler;
     use crate::training::RecordError;
@@ -185,7 +185,9 @@ mod tests {
                 beta2: 0.999,
                 eps: 1e-8,
             },
-            loss: Loss::CrossEntropy,
+            loss: Loss::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: Some(42),
             data_spec: DataSpec::Image(ImageSpec {
                 input_width: 256,
@@ -224,6 +226,21 @@ mod tests {
             self.log.lock().unwrap().push("validate_model_graph");
             *self.graph_dataset_path.lock().unwrap() = Some(dataset_path.to_string());
             self.graph_result.clone()
+        }
+    }
+
+    // データセットのクラスは 3 つ(背景 + 物体 2 つ)とする
+    impl DatasetClassLister for FakeStarter {
+        async fn list_classes(
+            &self,
+            _annotation: &entities::training::config::ImageAnnotationConfig,
+            _dataset_path: &str,
+        ) -> Result<Vec<String>, crate::dataset::error::DatasetClassListError> {
+            Ok(vec![
+                "background".to_string(),
+                "a".to_string(),
+                "b".to_string(),
+            ])
         }
     }
     impl TrainingStarter for FakeStarter {

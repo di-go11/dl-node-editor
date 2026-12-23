@@ -1,5 +1,5 @@
 use entities::dataset::DatasetConfig;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize)]
 pub struct DatasetSummariesDto {
@@ -39,4 +39,17 @@ pub struct DatasetLayoutMismatchDto {
     pub format: String,
     // 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /)
     pub missing: Vec<String>,
+}
+
+// GET /datasets/{dataset_id}/classes のクエリ。クラスの数え方は形式で変わるので、学習設定で選んだ形式を受け取る
+#[derive(Debug, Deserialize)]
+pub struct DatasetClassesQueryDto {
+    // pascal_voc / original(学習設定の data_spec.image.annotation.type と同じ値)
+    pub annotation: String,
+}
+
+// GET /datasets/{dataset_id}/classes の応答。添字 = クラス ID
+#[derive(Debug, Serialize)]
+pub struct DatasetClassesDto {
+    pub classes: Vec<String>,
 }

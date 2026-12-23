@@ -61,6 +61,18 @@ pub enum ModelGraphValidatorError {
     Rejected(String),
 }
 
+// クラスの一覧も、グラフの検証と同じく学習開始前の確認で C++ に聞くので、同じエラーとして扱う
+impl From<crate::dataset::error::DatasetClassListError> for ModelGraphValidatorError {
+    fn from(value: crate::dataset::error::DatasetClassListError) -> Self {
+        use crate::dataset::error::DatasetClassListError as E;
+        match value {
+            E::CallFailed(message) => ModelGraphValidatorError::CallFailed(message),
+            E::DatasetUnreadable(message) => ModelGraphValidatorError::DatasetUnreadable(message),
+            E::Rejected(message) => ModelGraphValidatorError::Rejected(message),
+        }
+    }
+}
+
 // 学習再開(ResumeTraining)のエラー
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ResumeTrainingError {

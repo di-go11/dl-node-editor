@@ -1,6 +1,9 @@
 use usecases::{
     capabilities::{CapabilityProvider, GetCapabilities},
-    dataset::{read_datasets_summary::ReadDatasetsSummary, upload_dataset::UploadDataset},
+    dataset::{
+        read_dataset_classes::ReadDatasetClasses, read_datasets_summary::ReadDatasetsSummary,
+        upload_dataset::UploadDataset,
+    },
     model::{
         AnalyzeWeights, GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig,
         RemoveModel, RemoveSnapshots,
@@ -54,6 +57,8 @@ where
     pub upload_dataset: Arc<UploadDataset<DG, DS, DR>>,
     // データセットのメタデータ一覧取得
     pub read_dataset_summary: Arc<ReadDatasetsSummary<DRD>>,
+    // データセットのクラス名。データセットの検索は DRD、クラスを数えるのは S(GrpcTrainingStarter で C++ に頼む)
+    pub read_dataset_classes: Arc<ReadDatasetClasses<DRD, S>>,
     // モデルの削除(重みファイルと DB の行)。モデルの検索と DB の行の削除は MSummary(SqliteTrainingRepository)を使い回し、
     // 重みファイルの削除(gRPC で C++ に頼む)だけ WR にする
     pub remove_model: Arc<RemoveModel<MSummary, WR, MSummary>>,
@@ -90,6 +95,7 @@ where
             resume_training: Arc::clone(&self.resume_training),
             upload_dataset: Arc::clone(&self.upload_dataset),
             read_dataset_summary: Arc::clone(&self.read_dataset_summary),
+            read_dataset_classes: Arc::clone(&self.read_dataset_classes),
             remove_model: Arc::clone(&self.remove_model),
             get_model_stats: Arc::clone(&self.get_model_stats),
             remove_snapshots: Arc::clone(&self.remove_snapshots),
@@ -352,5 +358,21 @@ where
         app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>,
     ) -> Self {
         Arc::clone(&app_state.analyze_weights)
+    }
+}
+
+impl<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>
+    FromRef<AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>>
+    for Arc<ReadDatasetClasses<DRD, S>>
+where
+    C: CapabilityProvider,
+    V: TrainingRecordReader,
+    P: TrainingProgressProvider,
+    T: TrainingStopper,
+{
+    fn from_ref(
+        app_state: &AppState<C, S, R, G, K, V, P, T, D, MSummary, MConfig, DG, DS, DR, DRD, WR, WA>,
+    ) -> Self {
+        Arc::clone(&app_state.read_dataset_classes)
     }
 }

@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tonic::transport::Channel;
 use usecases::capabilities::GetCapabilities;
+use usecases::dataset::read_dataset_classes::ReadDatasetClasses;
 use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
 use usecases::dataset::upload_dataset::UploadDataset;
 use usecases::model::{
@@ -143,6 +144,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_dataset_summary: Arc::new(ReadDatasetsSummary::new(SqliteDatasetRepository::new(
             pool.clone(),
         ))),
+        // データセットのクラス名。dataset_id からパスを引き、クラスは C++ に数えてもらう
+        read_dataset_classes: Arc::new(ReadDatasetClasses::new(
+            SqliteDatasetRepository::new(pool.clone()),
+            GrpcTrainingStarter::new(channel.clone()),
+        )),
         // モデルの削除。重みファイルを C++ に消してもらってから、DB の行を消す
         remove_model: Arc::new(RemoveModel::new(
             SqliteTrainingRepository::new(pool.clone()),

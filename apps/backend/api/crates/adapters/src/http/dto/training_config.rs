@@ -166,24 +166,57 @@ impl From<JobId> for StartTrainingResponseDto {
 // lossをドメインと同じ型にするためのドメイン再実装
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は省略できる(省略 = 空 = 使わない)。
+// 空のときは書き出さないので、使わない設定の JSON はこれまでと同じ形になる。
 pub enum LossConfigDto {
-    CrossEntropy,
+    CrossEntropy {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        class_weights: Vec<f64>,
+    },
     Mse,
-    Dice,
-    Focal { gamma: f64, alpha: f64 },
+    Dice {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_classes: Vec<u32>,
+    },
+    Focal {
+        gamma: f64,
+        alpha: f64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        class_alpha: Vec<f64>,
+    },
     // alpha は Cross Entropy 項の重み。(1 - alpha) が Dice 項の重み。
-    Combo { alpha: f64 },
+    Combo {
+        alpha: f64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_classes: Vec<u32>,
+    },
     Boundary,
 }
 
 impl From<LossConfigDto> for LossConfig {
     fn from(value: LossConfigDto) -> Self {
         match value {
-            LossConfigDto::CrossEntropy => LossConfig::CrossEntropy,
+            LossConfigDto::CrossEntropy { class_weights } => {
+                LossConfig::CrossEntropy { class_weights }
+            }
             LossConfigDto::Mse => LossConfig::Mse,
-            LossConfigDto::Dice => LossConfig::Dice,
-            LossConfigDto::Focal { gamma, alpha } => LossConfig::Focal { gamma, alpha },
-            LossConfigDto::Combo { alpha } => LossConfig::Combo { alpha },
+            LossConfigDto::Dice { excluded_classes } => LossConfig::Dice { excluded_classes },
+            LossConfigDto::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => LossConfig::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            },
+            LossConfigDto::Combo {
+                alpha,
+                excluded_classes,
+            } => LossConfig::Combo {
+                alpha,
+                excluded_classes,
+            },
             LossConfigDto::Boundary => LossConfig::Boundary,
         }
     }
@@ -260,11 +293,27 @@ impl From<OptimizerConfigDto> for OptimizerConfig {
 impl From<LossConfig> for LossConfigDto {
     fn from(value: LossConfig) -> Self {
         match value {
-            LossConfig::CrossEntropy => LossConfigDto::CrossEntropy,
+            LossConfig::CrossEntropy { class_weights } => {
+                LossConfigDto::CrossEntropy { class_weights }
+            }
             LossConfig::Mse => LossConfigDto::Mse,
-            LossConfig::Dice => LossConfigDto::Dice,
-            LossConfig::Focal { gamma, alpha } => LossConfigDto::Focal { gamma, alpha },
-            LossConfig::Combo { alpha } => LossConfigDto::Combo { alpha },
+            LossConfig::Dice { excluded_classes } => LossConfigDto::Dice { excluded_classes },
+            LossConfig::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => LossConfigDto::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            },
+            LossConfig::Combo {
+                alpha,
+                excluded_classes,
+            } => LossConfigDto::Combo {
+                alpha,
+                excluded_classes,
+            },
             LossConfig::Boundary => LossConfigDto::Boundary,
         }
     }
@@ -527,7 +576,9 @@ mod tests {
                 beta2: 0.999,
                 eps: 1e-8,
             },
-            loss: LossConfig::CrossEntropy,
+            loss: LossConfig::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: None,
             data_spec: DataSpec::Image(ImageSpec {
                 input_width: 256,
@@ -746,7 +797,9 @@ mod tests {
                     beta2: 0.999,
                     eps: 1e-8,
                 },
-                loss: LossConfig::Dice,
+                loss: LossConfig::Dice {
+                    excluded_classes: vec![],
+                },
                 save_last_every: 5,
                 float_precision: FloatPrecision::Bf16,
             }
@@ -852,6 +905,7 @@ mod tests {
             LossConfig::Focal {
                 gamma: 2.0,
                 alpha: 0.25,
+                class_alpha: vec![],
             }
         );
         assert_eq!(

@@ -44,7 +44,9 @@ pub(crate) fn gen_config() -> TrainingConfig {
             beta2: 0.999,
             eps: 1e-8,
         },
-        loss: Loss::CrossEntropy,
+        loss: Loss::CrossEntropy {
+            class_weights: vec![],
+        },
         seed: Some(42),
         data_spec: DataSpec::Image(ImageSpec {
             input_width: 256,

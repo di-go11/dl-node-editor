@@ -174,24 +174,37 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
 impl From<&Loss> for training_pb::LossConfig {
     fn from(value: &Loss) -> Self {
         match value {
-            Loss::CrossEntropy => training_pb::LossConfig {
-                config: Some(LossConfig::CrossEntropy(training_pb::CrossEntropyConfig {})),
+            Loss::CrossEntropy { class_weights } => training_pb::LossConfig {
+                config: Some(LossConfig::CrossEntropy(training_pb::CrossEntropyConfig {
+                    class_weights: class_weights.clone(),
+                })),
             },
             Loss::Mse => training_pb::LossConfig {
                 config: Some(LossConfig::Mse(training_pb::MseLossConfig {})),
             },
-            Loss::Dice => training_pb::LossConfig {
-                config: Some(LossConfig::Dice(training_pb::DiceLossConfig {})),
+            Loss::Dice { excluded_classes } => training_pb::LossConfig {
+                config: Some(LossConfig::Dice(training_pb::DiceLossConfig {
+                    excluded_classes: excluded_classes.clone(),
+                })),
             },
-            Loss::Focal { gamma, alpha } => training_pb::LossConfig {
+            Loss::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => training_pb::LossConfig {
                 config: Some(LossConfig::Focal(training_pb::FocalLossConfig {
                     gamma: *gamma,
                     alpha: *alpha,
+                    class_alpha: class_alpha.clone(),
                 })),
             },
-            Loss::Combo { alpha } => training_pb::LossConfig {
+            Loss::Combo {
+                alpha,
+                excluded_classes,
+            } => training_pb::LossConfig {
                 config: Some(LossConfig::Combo(training_pb::ComboLossConfig {
                     alpha: *alpha,
+                    excluded_classes: excluded_classes.clone(),
                 })),
             },
             Loss::Boundary => training_pb::LossConfig {

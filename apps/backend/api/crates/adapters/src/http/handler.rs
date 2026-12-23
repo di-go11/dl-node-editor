@@ -5,6 +5,7 @@ use super::dto::{
     StartTrainingResponseDto, TrainingConfigDto, TrainingJobStatusDto, TrainingProcessDto,
     WeightSnapshotsDto,
 };
+use super::dto::{DatasetClassesDto, DatasetClassesQueryDto};
 use super::dto::{
     LossLandscapeDto, LossLandscapeRequestDto, WeightAnalysisErrorCode, WeightAnalysisErrorDto,
     WeightTrajectoryDto, WeightTrajectoryQueryDto,
@@ -15,8 +16,12 @@ use axum::{
     Json,
 };
 use entities::{
+    dataset::DatasetId,
     model::ModelId,
-    training::{JobId, TrainingProcess},
+    training::{
+        config::{ImageAnnotationConfig, PascalVocConfig},
+        JobId, TrainingProcess,
+    },
     validation::ConfigViolation,
 };
 use futures_util::StreamExt;
@@ -24,10 +29,12 @@ use usecases::{
     capabilities::{CapabilityProvider, GetCapabilities},
     dataset::{
         dataset_id_generator::DatasetIdGenerator,
-        error::DatasetError,
+        error::{DatasetClassListError, DatasetError, ReadDatasetClassesError},
         ports::{
-            DatasetFinder, DatasetLayoutChecker, DatasetReader, DatasetRegister, DatasetSaver,
+            DatasetClassLister, DatasetFinder, DatasetLayoutChecker, DatasetReader,
+            DatasetRegister, DatasetSaver,
         },
+        read_dataset_classes::ReadDatasetClasses,
         read_datasets_summary::ReadDatasetsSummary,
         upload_dataset::UploadDataset,
     },
@@ -72,7 +79,7 @@ pub async fn start_training<S, R, G, K, F>(
 ) -> Result<Json<StartTrainingResponseDto>, Response>
 where
     // 学習の開始と、開始前のグラフの検証の両方に使う
-    S: TrainingStarter + ModelGraphValidator + Send + Sync + 'static,
+    S: TrainingStarter + ModelGraphValidator + DatasetClassLister + Send + Sync + 'static,
     R: TrainingRunRegistar + Send + Sync + 'static,
     G: ModelIdGenerator + Send + Sync + 'static,
     K: ProgressRecordingScheduler + Send + Sync + 'static,
@@ -175,7 +182,7 @@ pub async fn validate_training<V, M, F>(
 ) -> Response
 where
     V: TrainingRecordReader + Send + Sync + 'static,
-    M: ModelGraphValidator + Send + Sync + 'static,
+    M: ModelGraphValidator + DatasetClassLister + Send + Sync + 'static,
     F: DatasetFinder + Send + Sync + 'static,
 {
     let Ok(config) = StartTrainingConfig::try_from(dto) else {
@@ -793,9 +800,84 @@ where
     Ok(Json(DatasetSummariesDto::from(summary.as_slice())))
 }
 
+// データセットのクラス名を、クラス ID の順に返す GET リクエストハンドラ。
+// 学習設定の画面が、損失のクラスごとの値(重み・除外・α)の入力欄にクラス名を出すために使う
+pub async fn read_dataset_classes<F, L>(
+    State(usecase): State<Arc<ReadDatasetClasses<F, L>>>,
+    Path(dataset_id): Path<String>,
+    Query(query): Query<DatasetClassesQueryDto>,
+) -> Response
+where
+    F: DatasetFinder + Send + Sync + 'static,
+    L: DatasetClassLister + Send + Sync + 'static,
+{
+    let Ok(dataset_id) = DatasetId::new(dataset_id) else {
+        return invalid_request_response();
+    };
+    // クラスの数え方は形式で決まる(学習設定の data_spec.image.annotation.type と同じ値)
+    let annotation = match query.annotation.as_str() {
+        "pascal_voc" => ImageAnnotationConfig::PascalVoc(PascalVocConfig {
+            include_difficult: false,
+        }),
+        "original" => ImageAnnotationConfig::Original,
+        _ => return invalid_request_response(),
+    };
+    match usecase.execute(&dataset_id, &annotation).await {
+        Ok(classes) => Json(DatasetClassesDto { classes }).into_response(),
+        Err(error) => response_from_dataset_classes_error(error),
+    }
+}
+
+fn response_from_dataset_classes_error(error: ReadDatasetClassesError) -> Response {
+    match error {
+        ReadDatasetClassesError::DatasetNotFound(_) => {
+            error_code_response(StatusCode::NOT_FOUND, ErrorCode::DatasetNotFound)
+        }
+        // 色表(labelmap.txt)が読めない。クライアントが選んだデータセットの問題なので 422
+        ReadDatasetClassesError::ListFailed(DatasetClassListError::DatasetUnreadable(_)) => {
+            error_code_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::DatasetUnreadable,
+            )
+        }
+        ReadDatasetClassesError::ListFailed(DatasetClassListError::CallFailed(_)) => {
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+        ReadDatasetClassesError::ListFailed(DatasetClassListError::Rejected(_))
+        | ReadDatasetClassesError::DatasetReadFailed(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dataset_classes_errors_map_to_status_codes() {
+        let status = |e| response_from_dataset_classes_error(e).status();
+        assert_eq!(
+            status(ReadDatasetClassesError::DatasetNotFound("d".to_string())),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            status(ReadDatasetClassesError::ListFailed(
+                DatasetClassListError::DatasetUnreadable("l".to_string())
+            )),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            status(ReadDatasetClassesError::ListFailed(
+                DatasetClassListError::CallFailed("down".to_string())
+            )),
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            status(ReadDatasetClassesError::DatasetReadFailed("db".to_string())),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
 
     // 形式に合わない zip は 422 で、足りないものを本文で返す
     #[tokio::test]

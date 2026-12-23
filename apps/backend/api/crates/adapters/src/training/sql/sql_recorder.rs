@@ -111,13 +111,15 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
                 ),
             };
         let (loss_type, loss_gamma, loss_alpha) = match &config.loss {
-            Loss::CrossEntropy => ("cross_entropy", None, None),
+            Loss::CrossEntropy { .. } => ("cross_entropy", None, None),
             Loss::Mse => ("mse", None, None),
-            Loss::Dice => ("dice", None, None),
-            Loss::Focal { gamma, alpha } => ("focal", Some(*gamma), Some(*alpha)),
-            Loss::Combo { alpha } => ("combo", None, Some(*alpha)),
+            Loss::Dice { .. } => ("dice", None, None),
+            Loss::Focal { gamma, alpha, .. } => ("focal", Some(*gamma), Some(*alpha)),
+            Loss::Combo { alpha, .. } => ("combo", None, Some(*alpha)),
             Loss::Boundary => ("boundary", None, None),
         };
+        // クラスごとの値(0009)。loss_type ごとに意味が変わる JSON の配列。使わないときは NULL
+        let loss_class_values = loss_class_values_json(&config.loss);
         let DataSpec::Image(image_spec) = &config.data_spec;
         let (task_type, ignore_index, ignore_color) = match &image_spec.image_task_spec {
             ImageTaskSpec::Classification => ("classification", None, None),
@@ -158,7 +160,7 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
 
         // training_configはtraining_runsを外部キーで参照するため、後にinsertする
         sqlx::query(
-            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs,float_precision,snapshot_policy,snapshot_precision,snapshot_best_min_interval)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,loss_class_values,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs,float_precision,snapshot_policy,snapshot_precision,snapshot_best_min_interval)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(config.epoch)
@@ -180,6 +182,7 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(loss_type)
         .bind(loss_gamma)
         .bind(loss_alpha)
+        .bind(loss_class_values)
         .bind("image") // DataSpecはImageのみ
         .bind(image_spec.input_width)
         .bind(image_spec.input_height)
@@ -478,6 +481,25 @@ async fn insert_snapshot(
     .await
     .map_err(query_failed)?;
     Ok(())
+}
+
+// 損失のクラスごとの値を、training_config.loss_class_values の JSON にする(0009)。空なら NULL
+fn loss_class_values_json(loss: &Loss) -> Option<String> {
+    let json = match loss {
+        Loss::CrossEntropy { class_weights } if !class_weights.is_empty() => {
+            serde_json::to_string(class_weights)
+        }
+        Loss::Focal { class_alpha, .. } if !class_alpha.is_empty() => {
+            serde_json::to_string(class_alpha)
+        }
+        Loss::Dice { excluded_classes }
+        | Loss::Combo {
+            excluded_classes, ..
+        } if !excluded_classes.is_empty() => serde_json::to_string(excluded_classes),
+        _ => return None,
+    };
+    // Vec<f64> / Vec<u32> の JSON 化は失敗しない(NaN は validate で弾いてある)
+    json.ok()
 }
 
 #[cfg(test)]

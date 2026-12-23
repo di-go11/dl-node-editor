@@ -222,7 +222,9 @@ mod tests {
                 beta2: 0.99,
                 eps: 1e-7,
             },
-            loss: Loss::Dice,
+            loss: Loss::Dice {
+                excluded_classes: vec![],
+            },
             save_last_every: 5,
         }
     }

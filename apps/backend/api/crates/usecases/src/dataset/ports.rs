@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::error::DatasetError;
+use super::error::{DatasetClassListError, DatasetError};
 use entities::dataset::{DatasetConfig, DatasetId, RequiredEntry};
+use entities::training::config::ImageAnnotationConfig;
 
 // データセット保存用ポート
 pub trait DatasetSaver {
@@ -51,4 +52,16 @@ pub trait DatasetFinder {
 // メタデータ呼び出し用ポート
 pub trait DatasetReader {
     fn read(&self) -> impl Future<Output = Result<Vec<DatasetConfig>, DatasetError>> + Send;
+}
+
+// データセットのクラス名を、クラス ID の順に学習エンジン(C++)に聞くポート。
+// クラス数(モデルの出力のチャンネル数)と同じ規則で数えるため、色表は C++ だけが読む
+// (pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+// 損失のクラスごとの値の入力欄(GET /datasets/{dataset_id}/classes)と、その値の数の照合に使う。
+pub trait DatasetClassLister {
+    fn list_classes(
+        &self,
+        annotation: &ImageAnnotationConfig,
+        dataset_path: &str,
+    ) -> impl Future<Output = Result<Vec<String>, DatasetClassListError>> + Send;
 }
