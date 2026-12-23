@@ -43,6 +43,38 @@ export const MOCK_CAPABILITIES: Schemas['CapabilitiesResponse'] = {
   ],
 }
 
+/** モックのクラス名(本物は C++ が数える)。pascal_voc は VOC の 21 クラス */
+export const MOCK_VOC_CLASSES: readonly string[] = [
+  'background',
+  'aeroplane',
+  'bicycle',
+  'bird',
+  'boat',
+  'bottle',
+  'bus',
+  'car',
+  'cat',
+  'chair',
+  'cow',
+  'diningtable',
+  'dog',
+  'horse',
+  'motorbike',
+  'person',
+  'pottedplant',
+  'sheep',
+  'sofa',
+  'train',
+  'tvmonitor',
+]
+
+/** モックのクラス名。original は labelmap.txt の行の順(ブロッコリーのデータセットを真似る) */
+export const MOCK_ORIGINAL_CLASSES: readonly string[] = [
+  'background',
+  'bloccolli',
+  'catted_bloccolli',
+]
+
 /** モックに最初から登録されているデータセット(本物の GET /datasets と同じく、パスは持たない) */
 export const MOCK_DATASETS: readonly Schemas['DatasetSummary'][] = [
   {
@@ -622,6 +654,21 @@ export function createHandlers(options: MockOptions = {}) {
 
     http.get(`${base}/datasets`, () => {
       const response: Schemas['DatasetSummariesResponse'] = { datasets: [...datasets] }
+      return HttpResponse.json(response)
+    }),
+
+    // データセットのクラス名。pascal_voc は VOC の 21 クラス、original はブロッコリーの 3 クラスを真似る
+    http.get(`${base}/datasets/:datasetId/classes`, ({ params, request }) => {
+      const annotation = new URL(request.url).searchParams.get('annotation')
+      if (annotation !== 'pascal_voc' && annotation !== 'original') {
+        return HttpResponse.json({ error: 'invalid_request' }, { status: 422 })
+      }
+      if (!datasets.some((dataset) => dataset.dataset_id === params['datasetId'])) {
+        return HttpResponse.json({ error: 'dataset_not_found' }, { status: 404 })
+      }
+      const response: Schemas['DatasetClassesResponse'] = {
+        classes: [...(annotation === 'pascal_voc' ? MOCK_VOC_CLASSES : MOCK_ORIGINAL_CLASSES)],
+      }
       return HttpResponse.json(response)
     }),
 

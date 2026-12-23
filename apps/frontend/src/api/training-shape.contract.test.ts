@@ -7,6 +7,7 @@ import type {
   IMAGE_TASK_TYPES,
 } from '../entity/training/data-spec'
 import type { LOSS_TYPES } from '../entity/training/loss'
+import type { LOSS_CLASS_FIELD, LossClassField } from '../entity/training/loss-classes'
 import { LR_SCHEDULER_TYPES } from '../entity/training/lr-scheduler'
 import { OPTIMIZER_TYPES } from '../entity/training/optimizer'
 import type { TrainingStatus } from '../entity/training/progress'
@@ -48,6 +49,23 @@ type Equal<A, B> =
  */
 type ParamKeysMatch<Params, Contract> = Equal<keyof Params, Exclude<keyof Contract, 'type'>>
 
+/**
+ * loss 用。クラスごとの値の配列(class_weights など)はカタログのパラメータではなく
+ * LossClassSettings で持つので、それも除いて比べる(どのキーを持つかは下の LOSS_CLASS_FIELD の検査で見る)
+ */
+type LossParamKeysMatch<Params, Contract> = Equal<
+  keyof Params,
+  Exclude<keyof Contract, 'type' | LossClassField>
+>
+
+/** その種類の契約にあるクラスごとの値のキー(なければ never) */
+type ContractClassField<Contract> = Extract<keyof Contract, LossClassField>
+/** LOSS_CLASS_FIELD の値(null は never にする) */
+type CatalogClassField<K extends keyof typeof LOSS_CLASS_FIELD> = Exclude<
+  (typeof LOSS_CLASS_FIELD)[K],
+  null
+>
+
 /** 省略できる(? の付いた)キーだけを取り出す型 */
 type OptionalKeys<T> = {
   [K in keyof T]-?: Record<string, never> extends Pick<T, K> ? K : never
@@ -79,17 +97,44 @@ describe('loss', () => {
 
   it('パラメータ名が各 *Config と一致する(パラメータのない種類も含む)', () => {
     const results: readonly boolean[] = [
-      true satisfies ParamKeysMatch<
+      true satisfies LossParamKeysMatch<
         typeof LOSS_TYPES.cross_entropy.params,
         Schemas['CrossEntropyConfig']
       >,
-      true satisfies ParamKeysMatch<typeof LOSS_TYPES.mse.params, Schemas['MseLossConfig']>,
-      true satisfies ParamKeysMatch<typeof LOSS_TYPES.dice.params, Schemas['DiceLossConfig']>,
-      true satisfies ParamKeysMatch<typeof LOSS_TYPES.focal.params, Schemas['FocalLossConfig']>,
-      true satisfies ParamKeysMatch<typeof LOSS_TYPES.combo.params, Schemas['ComboLossConfig']>,
-      true satisfies ParamKeysMatch<
+      true satisfies LossParamKeysMatch<typeof LOSS_TYPES.mse.params, Schemas['MseLossConfig']>,
+      true satisfies LossParamKeysMatch<typeof LOSS_TYPES.dice.params, Schemas['DiceLossConfig']>,
+      true satisfies LossParamKeysMatch<typeof LOSS_TYPES.focal.params, Schemas['FocalLossConfig']>,
+      true satisfies LossParamKeysMatch<typeof LOSS_TYPES.combo.params, Schemas['ComboLossConfig']>,
+      true satisfies LossParamKeysMatch<
         typeof LOSS_TYPES.boundary.params,
         Schemas['BoundaryLossConfig']
+      >,
+    ]
+    expect(results.every(Boolean)).toBe(true)
+  })
+
+  it('クラスごとの値のキー(LOSS_CLASS_FIELD)が各 *Config と一致する', () => {
+    const results: readonly boolean[] = [
+      true satisfies Equal<
+        CatalogClassField<'cross_entropy'>,
+        ContractClassField<Schemas['CrossEntropyConfig']>
+      >,
+      true satisfies Equal<CatalogClassField<'mse'>, ContractClassField<Schemas['MseLossConfig']>>,
+      true satisfies Equal<
+        CatalogClassField<'dice'>,
+        ContractClassField<Schemas['DiceLossConfig']>
+      >,
+      true satisfies Equal<
+        CatalogClassField<'focal'>,
+        ContractClassField<Schemas['FocalLossConfig']>
+      >,
+      true satisfies Equal<
+        CatalogClassField<'combo'>,
+        ContractClassField<Schemas['ComboLossConfig']>
+      >,
+      true satisfies Equal<
+        CatalogClassField<'boundary'>,
+        ContractClassField<Schemas['BoundaryLossConfig']>
       >,
     ]
     expect(results.every(Boolean)).toBe(true)

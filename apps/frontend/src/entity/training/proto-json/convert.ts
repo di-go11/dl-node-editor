@@ -4,7 +4,10 @@ import type { DataSpec } from '../data-spec'
 import { ANNOTATION_TYPES, IMAGE_TASK_TYPES } from '../data-spec'
 import type { FloatPrecision } from '../float-precision'
 import { DEFAULT_FLOAT_PRECISION } from '../float-precision'
+import type { LossConfig } from '../loss'
 import { LOSS_TYPES } from '../loss'
+import type { LossClassField, LossClassSettings } from '../loss-classes'
+import { isLossClassField, lossClassSettingsFromJson, lossClassValuesToJson } from '../loss-classes'
 import type { LrSchedulerSettings, LrUpdateInterval } from '../lr-scheduler'
 import { defaultLrScheduler, LR_SCHEDULER_TYPES } from '../lr-scheduler'
 import { OPTIMIZER_TYPES } from '../optimizer'
@@ -18,6 +21,7 @@ import type {
   DataSpecJson,
   FloatPrecisionJson,
   LrSchedulerJson,
+  LossJson,
   LrUpdateIntervalJson,
   SnapshotJson,
   StartTrainingRequestJson,
@@ -175,6 +179,39 @@ export function snapshotToJson(settings: SnapshotSettings): SnapshotJson {
 }
 
 // ------------------------------------------------------------
+// loss(スカラーのパラメータ + クラスごとの値の配列)
+// ------------------------------------------------------------
+
+/**
+ * loss の JSON を、スカラーのパラメータ(LossConfig)とクラスごとの値(LossClassSettings)に分ける。
+ * 配列はクラスごとの値のキー(class_weights など)にだけある前提(それ以外の配列は読み捨てる)
+ */
+function lossFromJson(json: LossJson): { loss: LossConfig; lossClasses: LossClassSettings } {
+  const [kind, bag] = Object.entries(json)[0] ?? []
+  if (kind === undefined || bag === undefined) {
+    throw new Error('oneof は種類をちょうど 1 つだけ持つ必要があります')
+  }
+  const params: Record<string, number | string | boolean> = {}
+  const classValues: Partial<Record<LossClassField, readonly number[]>> = {}
+  for (const [name, value] of Object.entries(bag)) {
+    if (Array.isArray(value)) {
+      if (isLossClassField(name)) classValues[name] = value
+    } else {
+      params[name] = value
+    }
+  }
+  return {
+    loss: variantFromJson(LOSS_TYPES, { [kind]: params }),
+    lossClasses: lossClassSettingsFromJson(classValues),
+  }
+}
+
+/** lossFromJson の逆。クラスごとの値は、選んだ種類で使うものだけを、使うときだけ書く */
+function lossToJson(loss: LossConfig, lossClasses: LossClassSettings): LossJson {
+  return { [loss.kind]: { ...loss.params, ...lossClassValuesToJson(loss.kind, lossClasses) } }
+}
+
+// ------------------------------------------------------------
 // 学習設定
 // ------------------------------------------------------------
 
@@ -182,7 +219,7 @@ export function trainingSettingsFromJson(json: TrainingSettingsJson): TrainingSe
   return {
     modelName: json.model_name,
     optimizer: variantFromJson(OPTIMIZER_TYPES, json.optimizer),
-    loss: variantFromJson(LOSS_TYPES, json.loss),
+    ...lossFromJson(json.loss),
     epoch: json.epoch,
     batch: json.batch,
     // C++ の設定ファイルには dataset_id がない(パスは読み捨てている)ので、未選択から始める
@@ -204,7 +241,7 @@ export function trainingSettingsToJson(settings: TrainingSettings): TrainingSett
   const json: TrainingSettingsJson = {
     model_name: settings.modelName,
     optimizer: variantToJson(settings.optimizer),
-    loss: variantToJson(settings.loss),
+    loss: lossToJson(settings.loss, settings.lossClasses),
     epoch: settings.epoch,
     batch: settings.batch,
     dataset_id: settings.datasetId,

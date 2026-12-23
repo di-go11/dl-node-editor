@@ -79,6 +79,7 @@ export function fakeDependencies(overrides: Partial<Dependencies> = {}): Depende
     datasetApi: {
       list: () => Promise.resolve(apiOk(FAKE_DATASETS)),
       upload: () => Promise.resolve(apiOk(null)),
+      classes: () => Promise.resolve(apiOk(['background', 'bloccolli', 'catted_bloccolli'])),
     },
     ...overrides,
   }

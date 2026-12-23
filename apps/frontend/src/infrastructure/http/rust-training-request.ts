@@ -10,6 +10,7 @@ import type {
   LrSchedulerJson,
   SnapshotJson,
   StartTrainingRequestJson,
+  LossJson,
   VariantJson,
 } from '../../entity/training/proto-json/schema'
 import { trainingSettingsJsonSchema } from '../../entity/training/proto-json/schema'
@@ -161,12 +162,19 @@ const rustOptimizerSchema = z.discriminatedUnion('type', [
   }),
 ])
 
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は省略できる(省略 = 使わない)
+const classIds = z.array(nonNegativeInteger).optional()
 const rustLossSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('cross_entropy') }),
+  z.object({ type: z.literal('cross_entropy'), class_weights: z.array(z.number()).optional() }),
   z.object({ type: z.literal('mse') }),
-  z.object({ type: z.literal('dice') }),
-  z.object({ type: z.literal('focal'), gamma: z.number(), alpha: z.number() }),
-  z.object({ type: z.literal('combo'), alpha: z.number() }),
+  z.object({ type: z.literal('dice'), excluded_classes: classIds }),
+  z.object({
+    type: z.literal('focal'),
+    gamma: z.number(),
+    alpha: z.number(),
+    class_alpha: z.array(z.number()).optional(),
+  }),
+  z.object({ type: z.literal('combo'), alpha: z.number(), excluded_classes: classIds }),
   z.object({ type: z.literal('boundary') }),
 ])
 
@@ -255,7 +263,7 @@ const ENUM_PREFIXES: Readonly<Record<string, string>> = {
 }
 
 /** `{ "種類": { ...パラメータ } }` を `{ "type": "種類", ...パラメータ }` にする */
-function tagged(json: VariantJson): Record<string, unknown> {
+function tagged(json: VariantJson | LossJson): Record<string, unknown> {
   const [type, params] = Object.entries(json)[0] ?? []
   return { type, ...params }
 }

@@ -61,6 +61,8 @@ export type VariantFieldProps<K extends string> = {
    * 理由を横に出す。パラメータは変えられる
    */
   readonly kindLockedReason?: string
+  /** パラメータの欄の下に足す部品(loss のクラスごとの値など) */
+  readonly footer?: ReactNode
 }
 
 export function VariantField<K extends string>({
@@ -73,6 +75,7 @@ export function VariantField<K extends string>({
   messages = [],
   hint,
   kindLockedReason,
+  footer,
 }: VariantFieldProps<K>) {
   const selectId = useId()
   const def = catalog[variant.kind]
@@ -121,6 +124,7 @@ export function VariantField<K extends string>({
           onCommit={(value) => onChange(withVariantParams(variant, { [paramName]: value }))}
         />
       ))}
+      {footer}
     </fieldset>
   )
 }

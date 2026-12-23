@@ -24,7 +24,9 @@ import { TRAINING_NUMBER_DEFS } from '../../../entity/training/training-settings
 import type { Issue } from '../../../entity/validation/issue'
 import { ParamField } from '../param-form/ParamField'
 
+import type { DatasetClassesState } from '../dataset/use-dataset-classes'
 import { DatasetField } from './DatasetField'
+import { LossClassField } from './LossClassField'
 import { LrSchedulerField } from './LrSchedulerField'
 import styles from './TrainingForm.module.css'
 import type { UseDatasets } from '../dataset/use-datasets'
@@ -62,6 +64,11 @@ export type TrainingFormProps = {
   readonly bf16Devices?: readonly string[] | null
   /** データセットの選択肢(useDatasets の結果)。新規学習でだけ使う(再開ではデータセットを変えられない) */
   readonly datasets?: UseDatasets
+  /**
+   * 選んだデータセットのクラス名(useDatasetClasses の結果)。損失のクラスごとの値の行の名前に使う。
+   * 省略すればクラス名を出さない(値はクラス ID の順に並べる)
+   */
+  readonly datasetClasses?: DatasetClassesState
   /** 学習再開のフォームにする(省略すれば新規学習) */
   readonly resume?: {
     /** 前回までに完了したエポック数 */
@@ -152,6 +159,7 @@ export function TrainingForm({
   deviceIds,
   bf16Devices = null,
   datasets,
+  datasetClasses,
   resume,
 }: TrainingFormProps) {
   const deviceId = useId()
@@ -311,6 +319,32 @@ export function TrainingForm({
           .map((issue) => issue.message)}
         hint={
           <p className={styles.hint}>{LOSS_INPUT_HINT[LOSS_TYPES[settings.loss.kind].input]}</p>
+        }
+        footer={
+          <LossClassField
+            kind={settings.loss.kind}
+            value={settings.lossClasses}
+            onChange={(update) => onChange((s) => ({ ...s, lossClasses: update(s.lossClasses) }))}
+            classes={
+              datasetClasses ??
+              (resume === undefined
+                ? { status: 'unavailable' }
+                : {
+                    status: 'unavailable',
+                    reason: '学習再開ではクラス名を出しません。値はクラス ID の順です。',
+                  })
+            }
+            messages={issues
+              .filter(
+                (issue) =>
+                  issue.code === 'training/loss-class-invalid' ||
+                  (issue.code === 'training/server-rejected' &&
+                    /^loss\.[a-z_]+\.(class_weights|excluded_classes|class_alpha)/.test(
+                      issue.field ?? '',
+                    )),
+              )
+              .map((issue) => issue.message)}
+          />
         }
       />
 

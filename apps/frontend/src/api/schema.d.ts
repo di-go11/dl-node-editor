@@ -426,6 +426,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * データセットのクラス名をクラス ID の順に取得する
+         * @description 学習設定画面で、損失のクラスごとの値(CrossEntropy の class_weights、Dice / Combo の excluded_classes、
+         *     Focal の class_alpha)の入力欄にクラス名を出すのに使う。
+         *     クラスは学習と同じ規則で数える(pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+         */
+        get: operations["listDatasetClasses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/upload": {
         parameters: {
             query?: never;
@@ -750,6 +772,13 @@ export interface components {
         CrossEntropyConfig: {
             /** @enum {string} */
             type: "cross_entropy";
+            /**
+             * @description クラスごとの重み(添字 = クラス ID)。省略・空なら重みを付けない。
+             *     数はデータセットのクラス数(GET /datasets/{dataset_id}/classes の数)と同じにする。
+             *     0 以上の有限の値で、少なくとも 1 つは 0 より大きい。平均は Σ w·loss / Σ w。
+             *     背景が画素の大半を占めるデータで、背景の寄与を下げるのに使う
+             */
+            class_weights?: number[];
         };
         MseLossConfig: {
             /** @enum {string} */
@@ -758,7 +787,13 @@ export interface components {
         DiceLossConfig: {
             /** @enum {string} */
             type: "dice";
+            excluded_classes?: components["schemas"]["ExcludedClasses"];
         };
+        /**
+         * @description Dice の平均から外すクラス ID。省略・空なら全クラスを平均する。
+         *     クラス数未満の ID で、重複なし。全部のクラスは外せない
+         */
+        ExcludedClasses: number[];
         FocalLossConfig: {
             /** @enum {string} */
             type: "focal";
@@ -769,9 +804,14 @@ export interface components {
             gamma: number;
             /**
              * Format: double
-             * @description クラス不均衡を補正する重み
+             * @description クラス不均衡を補正する重み(class_alpha を入れたときは使わない)
              */
             alpha: number;
+            /**
+             * @description クラスごとの α(添字 = クラス ID)。省略・空なら全クラスに alpha を使う。
+             *     数はデータセットのクラス数と同じにする。少なくとも 1 つは 0 より大きい
+             */
+            class_alpha?: number[];
         };
         ComboLossConfig: {
             /** @enum {string} */
@@ -781,6 +821,7 @@ export interface components {
              * @description Cross Entropy 項の重み。(1-alpha) が Dice 項の重みになる
              */
             alpha: number;
+            excluded_classes?: components["schemas"]["ExcludedClasses"];
         };
         BoundaryLossConfig: {
             /** @enum {string} */
@@ -1382,6 +1423,10 @@ export interface components {
             field: string;
             /** @description 利用者に見せる説明(日本語) */
             message: string;
+        };
+        DatasetClassesResponse: {
+            /** @description クラス名。添字 = クラス ID */
+            classes: string[];
         };
         DatasetSummariesResponse: {
             datasets: components["schemas"]["DatasetSummary"][];
@@ -2239,6 +2284,57 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listDatasetClasses: {
+        parameters: {
+            query: {
+                /** @description データセットの形式(学習設定の data_spec.image.annotation.type と同じ値) */
+                annotation: "pascal_voc" | "original";
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetClassesResponse"];
+                };
+            };
+            /** @description dataset_id のデータセットが登録されていない(本文は ErrorCode の dataset_not_found) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorCode"];
+                };
+            };
+            /** @description annotation が知らない値(invalid_request)、またはデータセットの色表(labelmap.txt)が読めない(dataset_unreadable) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorCode"];
+                };
+            };
+            /** @description DB の読み取りに失敗した、または学習エンジンが依頼を拒否した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
         };
     };
     uploadDataset: {

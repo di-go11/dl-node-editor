@@ -3,6 +3,7 @@ import type { ParamDef } from '../param/param-def'
 import { paramErrorOf } from '../param/param-def'
 import { ANNOTATION_TYPES, IMAGE_SIZE_DEFS, IMAGE_TASK_TYPES } from '../training/data-spec'
 import { LOSS_TYPES } from '../training/loss'
+import { LOSS_CLASS_FIELD } from '../training/loss-classes'
 import { LR_SCHEDULER_TYPES, WARMUP_EPOCHS_DEF } from '../training/lr-scheduler'
 import { OPTIMIZER_TYPES } from '../training/optimizer'
 import { SNAPSHOT_BEST_MIN_INTERVAL_DEF } from '../training/snapshot'
@@ -56,6 +57,12 @@ export type TrainingValidationInput = {
    * そのときは確かめない(学習の開始前に C++ が確かめる)
    */
   readonly bf16Devices?: readonly string[]
+  /**
+   * 選んだデータセットのクラス名(クラス ID の順。GET /datasets/{dataset_id}/classes の結果)。
+   * 損失のクラスごとの値の数を照合するのに使う。まだ取得できていなければ undefined にし、
+   * そのときは値の範囲だけを確かめる(数はサーバーの整合性チェックが確かめる)
+   */
+  readonly datasetClasses?: readonly string[]
 }
 
 export type TrainingValidationRule = (input: TrainingValidationInput) => readonly Issue[]
@@ -380,6 +387,80 @@ export const validateLossTask: TrainingValidationRule = ({ settings }) => {
 }
 
 /**
+ * 損失のクラスごとの値(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md)。
+ * 選んだ損失の種類で使う値だけを確かめる。規則は Rust(entities の Loss)・C++(LossClassSettings)と同じ。
+ *
+ *   重み・α … 0 以上の有限の値(α は 1 以下)で、少なくとも 1 つは 0 より大きい。数 = クラス数
+ *   除外    … 重複なし。クラス数未満の ID で、全部のクラスは外せない
+ */
+export const validateLossClasses: TrainingValidationRule = ({ settings, datasetClasses }) => {
+  const kind = settings.loss.kind
+  const field = LOSS_CLASS_FIELD[kind]
+  const prefix = `loss.${kind}`
+  const issues: Issue[] = []
+  const invalid = (message: string, at: string): void => {
+    issues.push(issueError('training/loss-class-invalid', message, { field: at }))
+  }
+  const numClasses = datasetClasses?.length
+
+  const checkValues = (
+    values: readonly number[] | null,
+    name: string,
+    label: string,
+    max?: number,
+  ) => {
+    if (values === null || values.length === 0) return
+    values.forEach((value, i) => {
+      const inRange = Number.isFinite(value) && value >= 0 && (max === undefined || value <= max)
+      if (!inRange) {
+        const range = max === undefined ? '0 以上の数値' : `0 以上 ${max} 以下の数値`
+        const className = datasetClasses?.[i] ?? `クラス ${i}`
+        invalid(`${label}(${className})は${range}にしてください。`, `${prefix}.${name}[${i}]`)
+      }
+    })
+    if (!values.some((value) => value > 0)) {
+      invalid(`${label}は少なくとも 1 つを 0 より大きくしてください。`, `${prefix}.${name}`)
+    }
+    if (numClasses !== undefined && values.length !== numClasses) {
+      invalid(
+        `${label}の数(${values.length})が、データセットのクラス数(${numClasses})と一致しません。`,
+        `${prefix}.${name}`,
+      )
+    }
+  }
+
+  switch (field) {
+    case 'class_weights':
+      checkValues(settings.lossClasses.classWeights, field, 'クラスごとの重み')
+      break
+    case 'class_alpha':
+      checkValues(settings.lossClasses.classAlpha, field, 'クラスごとの α', 1)
+      break
+    case 'excluded_classes': {
+      const excluded = settings.lossClasses.excludedClasses
+      if (new Set(excluded).size !== excluded.length) {
+        invalid('平均から外すクラスが重なっています。', `${prefix}.${field}`)
+      }
+      if (numClasses !== undefined) {
+        if (excluded.some((id) => !Number.isInteger(id) || id < 0 || id >= numClasses)) {
+          invalid(
+            `平均から外すクラスに、データセットにないクラス ID があります(クラス数 ${numClasses})。`,
+            `${prefix}.${field}`,
+          )
+        }
+        if (numClasses > 0 && new Set(excluded).size >= numClasses) {
+          invalid('全部のクラスを平均から外すことはできません。', `${prefix}.${field}`)
+        }
+      }
+      break
+    }
+    case null:
+      break
+  }
+  return issues
+}
+
+/**
  * 並びは学習設定画面の項目の並び(≒ proto のフィールド順)に合わせている。
  * ログに出る順と画面の上からの順がそろい、どこを直せばよいかを探しやすい。
  *
@@ -390,6 +471,7 @@ export const TRAINING_RULES: readonly TrainingValidationRule[] = [
   validateOptimizer,
   validateLrScheduler,
   validateLoss,
+  validateLossClasses,
   validateTrainingNumbers,
   validateDataset,
   validateDevice,

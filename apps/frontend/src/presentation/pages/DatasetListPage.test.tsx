@@ -21,7 +21,8 @@ import { DatasetListPage } from './DatasetListPage'
 function renderPage(api: Partial<DatasetApi> = {}) {
   const list = vi.fn<DatasetApi['list']>(() => Promise.resolve(apiOk(FAKE_DATASETS)))
   const upload = vi.fn<DatasetApi['upload']>(() => Promise.resolve(apiOk(null)))
-  const datasetApi: DatasetApi = { list, upload, ...api }
+  const classes = vi.fn<DatasetApi['classes']>(() => Promise.resolve(apiOk([])))
+  const datasetApi: DatasetApi = { list, upload, classes, ...api }
   render(
     <DependenciesContext value={fakeDependencies({ datasetApi })}>
       <MemoryRouter initialEntries={['/datasets']}>

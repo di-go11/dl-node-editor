@@ -52,7 +52,29 @@ function variantJsonSchemaOf(catalog: VariantCatalog, field: string): z.ZodType<
 }
 
 export const optimizerJsonSchema = variantJsonSchemaOf(OPTIMIZER_TYPES, 'optimizer')
-export const lossJsonSchema = variantJsonSchemaOf(LOSS_TYPES, 'loss')
+/**
+ * loss だけは、スカラーのパラメータに加えて、クラスごとの値の配列(class_weights / excluded_classes /
+ * class_alpha)を持てる(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md)。
+ * 配列は数値だけ。どのキーを持てるかは convert.ts が種類ごとに決める
+ */
+export const lossJsonSchema: z.ZodType<LossJson> = z
+  .record(z.string(), z.record(z.string(), z.union([paramValueJsonSchema, z.array(z.number())])))
+  .refine((value) => Object.keys(value).length === 1, {
+    message: 'loss は種類をちょうど 1 つだけ持つ必要があります(proto の oneof)',
+    abort: true,
+  })
+  .refine(
+    (value) => {
+      const kind = Object.keys(value)[0]
+      return kind !== undefined && isVariantKind(LOSS_TYPES, kind)
+    },
+    `loss の種類が不明です。選べるのは次のどれかです: ${variantKindsOf(LOSS_TYPES).join(' / ')}`,
+  )
+
+export type LossJson = Record<
+  string,
+  Record<string, z.infer<typeof paramValueJsonSchema> | number[]>
+>
 export const annotationJsonSchema = variantJsonSchemaOf(ANNOTATION_TYPES, 'annotation')
 export const imageTaskJsonSchema = variantJsonSchemaOf(IMAGE_TASK_TYPES, 'task_specs')
 

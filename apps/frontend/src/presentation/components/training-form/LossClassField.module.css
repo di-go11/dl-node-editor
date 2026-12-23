@@ -1,0 +1,71 @@
+/* 損失のクラスごとの値。損失の欄(fieldset)の下に出す */
+.root {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.help,
+.note {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.error {
+  margin: 2px 0 var(--space-2);
+  color: var(--color-error);
+  font-size: var(--font-size-small);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-small);
+}
+
+.table th {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.table th,
+.table td {
+  padding: 2px var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.id {
+  width: 3em;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.number {
+  width: 7em;
+  padding: 1px var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+}
+
+.number[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.button {
+  margin-top: var(--space-2);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: pointer;
+}
