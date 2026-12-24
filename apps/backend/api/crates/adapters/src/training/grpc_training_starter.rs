@@ -1,3 +1,4 @@
+use entities::training::config::ImageAnnotationConfig;
 use entities::{
     model::{ModelGraph, ModelId},
     training::{
@@ -7,6 +8,7 @@ use entities::{
     validation::ConfigViolation,
 };
 use tonic::{transport::Channel, Code, Status};
+use usecases::dataset::{error::DatasetClassListError, ports::DatasetClassLister};
 use usecases::training::{ModelGraphValidator, ModelGraphValidatorError, StartTrainingError};
 use usecases::training::{TrainingResumer, TrainingStarter};
 
@@ -92,6 +94,39 @@ impl ModelGraphValidator for GrpcTrainingStarter {
             .iter()
             .map(config_violation_from_pb)
             .collect())
+    }
+}
+
+impl DatasetClassLister for GrpcTrainingStarter {
+    async fn list_classes(
+        &self,
+        annotation: &ImageAnnotationConfig,
+        dataset_path: &str,
+    ) -> Result<Vec<String>, DatasetClassListError> {
+        let request = training_pb::ListDatasetClassesRequest {
+            annotation: Some(annotation.into()),
+            dataset_path: dataset_path.to_string(),
+        };
+        let response = self
+            .client
+            .clone()
+            .list_dataset_classes(request)
+            .await
+            .map_err(class_list_error_from_status)?
+            .into_inner();
+        Ok(response.class_names)
+    }
+}
+
+// ListDatasetClasses の status の変換(ValidateModelGraph と同じ規則)
+fn class_list_error_from_status(status: Status) -> DatasetClassListError {
+    match status.code() {
+        // データセットの色表(labelmap.txt)が読めない
+        Code::FailedPrecondition => DatasetClassListError::DatasetUnreadable(status.to_string()),
+        Code::InvalidArgument | Code::Internal => {
+            DatasetClassListError::Rejected(status.to_string())
+        }
+        _ => DatasetClassListError::CallFailed(status.to_string()),
     }
 }
 

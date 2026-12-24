@@ -242,6 +242,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{model_id}/layer-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 層(ノード)ごとの学習の状態を取得する
+         * @description 全エポック・全ノードの勾配ノルム・重みのノルム・更新率・初期値からの距離などを返す
+         *     (docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (A))。
+         *     - エポックは学習の記録と同じく再開をまたいで続き、同じエポックが複数の run にあれば後の run の値を返す
+         *     - 統計を記録する前のエポックは含まない(記録がなければ epochs は空)
+         */
+        get: operations["getModelLayerStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/parameter-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * パラメータ・buffer ごとの要約を取得する
+         * @description ノルム・平均・標準偏差・最小・最大・0 に近い要素の割合・ヒストグラム((B))。エポックの扱いは layer-stats と同じ。
+         */
+        get: operations["getModelParameterStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/channel-vectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 1 ノードのチャネルごとのベクトルを取得する
+         * @description パラメータ・buffer ごとの、チャネルごとのベクトル((C))。全ノードだと大きくなるので node_id は必須。
+         *     エポックの扱いは layer-stats と同じ。
+         */
+        get: operations["getModelChannelVectors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 重みのスナップショットの一覧を取得する
+         * @description 保存した重みのスナップショット((D))と、ファイルの大きさの合計
+         */
+        get: operations["getModelSnapshots"];
+        put?: never;
+        post?: never;
+        /**
+         * 重みのスナップショットを削除する
+         * @description スナップショットのファイルと一覧の行を消す。best / last の重みと、層ごとの学習の記録((A)〜(C))は残す。
+         *     ファイルを先に消すので、途中で失敗しても、もう一度送れば最後まで消える。
+         *     学習中のモデルかはサーバーで判定しない(GUI がボタンを押せないようにする)。
+         */
+        delete: operations["removeModelSnapshots"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/weight-trajectory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 最適化軌跡を求める
+         * @description 保存した重みのスナップショットを主成分分析で 3 次元に落とし、エポックごとの点を返す
+         *     (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (B))。
+         *     座標は中心のスナップショットからのずれを主成分の方向に射影したもの。node_id を指定すると、そのノードのパラメータだけで求める。
+         *     学習の実行中は 409(engine_busy)。
+         */
+        get: operations["getWeightTrajectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/loss-landscape": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 損失ランドスケープを求める
+         * @description 中心のスナップショットのまわりの 2 方向の格子で、検証データの loss と、勾配をその面に射影した値を求める
+         *     (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (A))。
+         *     方向は軌跡の主成分 1・2。スナップショットが 3 つ未満などで 2 つそろわなければ、フィルタごとに大きさをそろえた乱数の方向にする。
+         *     node_id を指定すると、そのノードのパラメータだけを動かす(ほかは中心の値のまま)。
+         *     データセット・loss・device・batch は、モデルの最新の学習設定を使う。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる。
+         *     学習の実行中・ほかの解析の実行中は 409(engine_busy)。
+         */
+        post: operations["computeLossLandscape"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models/{model_id}/resume": {
         parameters: {
             query?: never;
@@ -280,6 +418,28 @@ export interface paths {
          *     サーバー上のパスは返さない。0 件でも 200 で空の配列を返す。
          */
         get: operations["listDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * データセットのクラス名をクラス ID の順に取得する
+         * @description 学習設定画面で、損失のクラスごとの値(CrossEntropy の class_weights、Dice / Combo の excluded_classes、
+         *     Focal の class_alpha)の入力欄にクラス名を出すのに使う。
+         *     クラスは学習と同じ規則で数える(pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+         */
+        get: operations["listDatasetClasses"];
         put?: never;
         post?: never;
         delete?: never;
@@ -612,6 +772,13 @@ export interface components {
         CrossEntropyConfig: {
             /** @enum {string} */
             type: "cross_entropy";
+            /**
+             * @description クラスごとの重み(添字 = クラス ID)。省略・空なら重みを付けない。
+             *     数はデータセットのクラス数(GET /datasets/{dataset_id}/classes の数)と同じにする。
+             *     0 以上の有限の値で、少なくとも 1 つは 0 より大きい。平均は Σ w·loss / Σ w。
+             *     背景が画素の大半を占めるデータで、背景の寄与を下げるのに使う
+             */
+            class_weights?: number[];
         };
         MseLossConfig: {
             /** @enum {string} */
@@ -620,7 +787,13 @@ export interface components {
         DiceLossConfig: {
             /** @enum {string} */
             type: "dice";
+            excluded_classes?: components["schemas"]["ExcludedClasses"];
         };
+        /**
+         * @description Dice の平均から外すクラス ID。省略・空なら全クラスを平均する。
+         *     クラス数未満の ID で、重複なし。全部のクラスは外せない
+         */
+        ExcludedClasses: number[];
         FocalLossConfig: {
             /** @enum {string} */
             type: "focal";
@@ -631,9 +804,14 @@ export interface components {
             gamma: number;
             /**
              * Format: double
-             * @description クラス不均衡を補正する重み
+             * @description クラス不均衡を補正する重み(class_alpha を入れたときは使わない)
              */
             alpha: number;
+            /**
+             * @description クラスごとの α(添字 = クラス ID)。省略・空なら全クラスに alpha を使う。
+             *     数はデータセットのクラス数と同じにする。少なくとも 1 つは 0 より大きい
+             */
+            class_alpha?: number[];
         };
         ComboLossConfig: {
             /** @enum {string} */
@@ -643,6 +821,7 @@ export interface components {
              * @description Cross Entropy 項の重み。(1-alpha) が Dice 項の重みになる
              */
             alpha: number;
+            excluded_classes?: components["schemas"]["ExcludedClasses"];
         };
         BoundaryLossConfig: {
             /** @enum {string} */
@@ -753,6 +932,32 @@ export interface components {
             seed?: number | null;
             lr_scheduler?: components["schemas"]["LearningRateScheduler"];
             float_precision?: components["schemas"]["FloatPrecision"];
+            snapshot?: components["schemas"]["SnapshotConfig"];
+        };
+        /**
+         * @description 重みのスナップショットの保存の設定。学習開始・再開のリクエストでは省略でき、省略すると既定
+         *     (policy = fixed、precision = fp32、best_min_interval = 5)。項目を一部だけ送れば、残りは既定になる。
+         *     保存済みの設定の応答(ModelTrainingConfig)では必ず返す(スナップショットを入れる前の学習は none)。
+         */
+        SnapshotConfig: {
+            /**
+             * @description - fixed: 初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポック、学習でいちばん良かったエポック(最後の best)
+             *     - none: 保存しない
+             *     - fixed_and_best: fixed に加えて、best が更新されたエポック(前の best の保存から best_min_interval 未満なら保存しない。
+             *       ただし学習でいちばん良かったエポックは、間引いていても学習の終わり(最終エポック・停止)に保存する)
+             * @enum {string}
+             */
+            policy?: "fixed" | "none" | "fixed_and_best";
+            /**
+             * @description 保存する精度。fp16 にするとファイルがおよそ半分になる。初期の重みは常に fp32
+             * @enum {string}
+             */
+            precision?: "fp32" | "fp16";
+            /**
+             * Format: int32
+             * @description fixed_and_best のとき、best の保存の最小の間隔(エポック)
+             */
+            best_min_interval?: number;
         };
         /**
          * @description 順伝播の計算精度。学習開始・再開のリクエストでは省略でき、省略すると fp32。
@@ -899,6 +1104,146 @@ export interface components {
             epoch_elapsed_ms: number;
             /** @description 進捗(TrainingProcess)の metrics と同じ形。記録していないエポックは null */
             metrics: components["schemas"]["SegmentationMetrics"] | components["schemas"]["ClassificationMetrics"] | null;
+            /**
+             * Format: double
+             * @description モデル全体の勾配ノルム ‖∇θ‖₂ のバッチ平均(NaN / Inf のバッチを除く)。記録する前の学習では null
+             */
+            grad_norm_mean: number | null;
+            /**
+             * Format: double
+             * @description モデル全体の勾配ノルムのエポック内の最大。記録する前の学習では null
+             */
+            grad_norm_max: number | null;
+        };
+        LayerStatsResponse: {
+            /** @description エポックの順 */
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                /** @description パラメータを持つノードだけ。グラフの実行順(入力側が先) */
+                layers: components["schemas"]["LayerEpochStats"][];
+            }[];
+        };
+        /**
+         * @description 1 ノードの値。ノードのパラメータをまとめて 1 つのベクトル θ_n とみなす。
+         *     値がない(勾配がない・初期の重みが分からない・NaN / Inf になった)ものは null。0 とは区別する
+         */
+        LayerEpochStats: {
+            node_id: string;
+            /**
+             * Format: double
+             * @description バッチごとの ‖∇θ_n‖₂ のエポック内の平均。勾配が届かないノードは null
+             */
+            grad_norm_mean: number | null;
+            /** Format: double */
+            grad_norm_max: number | null;
+            /**
+             * Format: double
+             * @description エポックの終わりの ‖θ_n‖₂
+             */
+            weight_norm: number | null;
+            /**
+             * Format: double
+             * @description 最後のバッチの ‖Δθ_n‖₂ / ‖θ_n‖₂
+             */
+            update_ratio: number | null;
+            /**
+             * Format: int32
+             * @description 勾配に NaN / Inf があったバッチの数
+             */
+            nonfinite_batches: number;
+            /**
+             * Format: double
+             * @description ‖θ_n − θ_n(0)‖₂ / ‖θ_n(0)‖₂。初期の重みが分からない(初期の重みを保存していない再開)なら null
+             */
+            distance_from_init: number | null;
+            /**
+             * Format: double
+             * @description θ_n と θ_n(0) のコサイン類似度
+             */
+            cosine_to_init: number | null;
+            /**
+             * Format: double
+             * @description ‖θ_n − θ_n(前のエポック)‖₂ / ‖θ_n(前のエポック)‖₂
+             */
+            distance_from_previous: number | null;
+        };
+        ParameterStatsResponse: {
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                parameters: components["schemas"]["ParameterEpochStats"][];
+            }[];
+        };
+        ParameterEpochStats: {
+            node_id: string;
+            /** @description weight / bias / running_mean / running_var / in_proj_weight など */
+            name: string;
+            /** @description BN の running_mean / running_var なら true */
+            is_buffer: boolean;
+            shape: number[];
+            /** Format: int64 */
+            numel: number;
+            /** Format: double */
+            l2_norm: number | null;
+            /** Format: double */
+            mean: number | null;
+            /** Format: double */
+            std: number | null;
+            /** Format: double */
+            min: number | null;
+            /** Format: double */
+            max: number | null;
+            /**
+             * Format: double
+             * @description |x| < 1e-3 の要素の割合
+             */
+            near_zero_ratio: number | null;
+            /** @description [min, max] を 32 等分した区間ごとの個数。min / max が null なら空 */
+            histogram: number[];
+        };
+        ChannelVectorsResponse: {
+            epochs: {
+                /** Format: int32 */
+                epoch: number;
+                channels: components["schemas"]["ChannelVector"][];
+            }[];
+        };
+        ChannelVector: {
+            node_id: string;
+            name: string;
+            is_buffer: boolean;
+            /**
+             * @description - values: 1 次元のパラメータの値そのもの(bias、BN の γ・β・running_mean・running_var)
+             *     - out_norm: 2 次元以上のパラメータの、出力チャネル(0 番目の次元)ごとの L2 ノルム(Conv / Linear の weight)
+             * @enum {string}
+             */
+            reduction: "values" | "out_norm";
+            /** @description チャネルの順。NaN / Inf の要素は null */
+            values: (number | null)[];
+        };
+        WeightSnapshotsResponse: {
+            /** @description エポックの順 */
+            snapshots: components["schemas"]["WeightSnapshot"][];
+            /** Format: int64 */
+            total_bytes: number;
+        };
+        /** @description 保存した重みのスナップショット 1 つ。複数の理由(固定のエポックかつ best)を同時に持つことがある */
+        WeightSnapshot: {
+            /**
+             * Format: int32
+             * @description 終了したエポック数。学習開始前の初期の重みは 0
+             */
+            epoch: number;
+            is_init: boolean;
+            /** @description 固定のエポック(2 の累乗・最終)として保存した */
+            is_fixed: boolean;
+            /** @description best が更新されたエポック(固定のエポックと重なったときも付く) */
+            is_best: boolean;
+            /** @enum {string} */
+            precision: "fp32" | "fp16";
+            /** Format: int64 */
+            bytes: number;
         };
         ModelSummariesResponse: {
             models: components["schemas"]["ModelSummary"][];
@@ -936,6 +1281,8 @@ export interface components {
             save_last_every: number;
             /** @description 省略すると fp32。前回と違う精度で再開してよい(重みと optimizer の状態は fp32 で保存される) */
             float_precision?: components["schemas"]["FloatPrecision"];
+            /** @description 省略すると既定(fixed / fp32 / 5)。再開で変えてよい。再開のときは初期の重み(エポック 0)は保存しない */
+            snapshot?: components["schemas"]["SnapshotConfig"];
         };
         DatasetSummary: {
             /** @description /trainings の dataset_id に送る値 */
@@ -952,6 +1299,96 @@ export interface components {
             format: string;
             /** @description 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /) */
             missing: string[];
+        };
+        WeightTrajectoryResponse: {
+            model_id: string;
+            /** @description null ならモデル全体 */
+            node_id: string | null;
+            /** Format: int32 */
+            center_epoch: number;
+            /**
+             * Format: int64
+             * @description 対象のパラメータの要素数
+             */
+            parameter_count: number;
+            /** @description エポックの順。中心は原点。主成分が 3 つないときは、足りない座標が 0 */
+            points: components["schemas"]["TrajectoryPoint"][];
+            /** @description 主成分 1・2・3 の寄与率(軌跡の広がりのうちに占める割合。最大 3 個) */
+            explained_variance_ratio: number[];
+        };
+        TrajectoryPoint: {
+            /** Format: int32 */
+            epoch: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            z: number;
+        };
+        /** @description どの値も省略できる(省略なら既定値) */
+        LossLandscapeRequest: {
+            /** @description 省略・null・空ならモデル全体 */
+            node_id?: string | null;
+            /**
+             * Format: int32
+             * @description 省略なら最後のスナップショット
+             */
+            center_epoch?: number | null;
+            /**
+             * Format: int32
+             * @description 一辺の点の数(奇数)。既定 15
+             */
+            grid_size?: number | null;
+            /**
+             * Format: int32
+             * @description 検証データの先頭から使うバッチの数。既定 4
+             */
+            batch_count?: number | null;
+            /**
+             * Format: double
+             * @description 軌跡の広がりの何倍まで描くか(0 より大きく 10 以下)。既定 1.25
+             */
+            range_scale?: number | null;
+        };
+        LossLandscapeResponse: {
+            model_id: string;
+            node_id: string | null;
+            /** Format: int32 */
+            center_epoch: number;
+            /** Format: int64 */
+            parameter_count: number;
+            /**
+             * @description pca … 軌跡の主成分 1・2(軌跡が実際に通った面)
+             *     random … スナップショットが足りないときの乱数の方向(フィルタごとに大きさをそろえる)
+             * @enum {string}
+             */
+            direction_kind: "pca" | "random";
+            /** @description 方向 1 の座標 */
+            xs: number[];
+            /** @description 方向 2 の座標 */
+            ys: number[];
+            /** @description 行 = ys、列 = xs の loss(検証データの batch_count バッチの平均) */
+            losses: number[][];
+            /** @description −∇L・d1(下り坂の向きの方向 1 の成分)。並びは losses と同じ */
+            grad_x: number[][];
+            /** @description −∇L・d2 */
+            grad_y: number[][];
+            /** @description 面に射影した軌跡(pca のときだけ。z は 0) */
+            trajectory: components["schemas"]["TrajectoryPoint"][];
+            /** @description 方向 1・2 の寄与率(pca のときだけ) */
+            explained_variance_ratio: number[];
+        };
+        WeightAnalysisError: {
+            /**
+             * @description engine_busy … 学習の実行中、またはほかの解析の実行中
+             *     analysis_unavailable … スナップショットがない・指定のエポックやノードがない など
+             *     invalid_request … 値が範囲の外など
+             * @enum {string}
+             */
+            error: "engine_busy" | "analysis_unavailable" | "invalid_request";
+            /** @description 理由(画面にそのまま出す) */
+            message: string;
         };
         /** @description 違反の一覧のない 422 の本文。同じ状態コードで原因が違うものを区別する(作業 9 のエラーコードと同じ書き方) */
         ErrorCode: {
@@ -986,6 +1423,10 @@ export interface components {
             field: string;
             /** @description 利用者に見せる説明(日本語) */
             message: string;
+        };
+        DatasetClassesResponse: {
+            /** @description クラス名。添字 = クラス ID */
+            classes: string[];
         };
         DatasetSummariesResponse: {
             datasets: components["schemas"]["DatasetSummary"][];
@@ -1060,6 +1501,25 @@ export interface components {
              *     学習率を送らない古いサーバーでは、キーがないこともある
              */
             learning_rate?: number | null;
+            /**
+             * @description 層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム(進捗画面で学習中から見る)。
+             *     パラメータごとの要約とチャネルのベクトルは重いので載せない(/models/{model_id}/parameter-stats などで読む)。
+             *     まだ 1 エポックも終わっていない・送らない古い学習エンジンでは null。層ごとの状態を送らない古いサーバーでは、キーがない
+             */
+            model_stats?: components["schemas"]["ProgressModelStats"] | null;
+            /**
+             * @description このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重み(エポック 0)も入る)。
+             *     スナップショットを送らない古いサーバーでは、キーがない
+             */
+            snapshots?: components["schemas"]["WeightSnapshot"][];
+        };
+        ProgressModelStats: {
+            /** @description パラメータを持つノードだけ。グラフの実行順 */
+            layers: components["schemas"]["LayerEpochStats"][];
+            /** Format: double */
+            grad_norm_mean: number | null;
+            /** Format: double */
+            grad_norm_max: number | null;
         };
     };
     responses: {
@@ -1097,6 +1557,15 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description 学習中・ほかの解析中(engine_busy)、またはスナップショットがないなどで解析できない(analysis_unavailable) */
+        WeightAnalysisRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WeightAnalysisError"];
+            };
         };
     };
     parameters: {
@@ -1472,6 +1941,261 @@ export interface operations {
             };
         };
     };
+    getModelLayerStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayerStatsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelParameterStats: {
+        parameters: {
+            query?: {
+                /** @description 省略すると全ノード */
+                node_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParameterStatsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelChannelVectors: {
+        parameters: {
+            query: {
+                node_id: string;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelVectorsResponse"];
+                };
+            };
+            /** @description model_id が不正、または node_id がない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getModelSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightSnapshotsResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の読み取りに失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removeModelSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除した(スナップショットがなくても 204) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            /** @description DB の操作、または学習エンジンでのファイルの削除に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
+    getWeightTrajectory: {
+        parameters: {
+            query?: {
+                /** @description 省略・空ならモデル全体 */
+                node_id?: string;
+                /** @description 中心にするスナップショットのエポック。省略なら最後のスナップショット */
+                center_epoch?: number;
+            };
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 求められた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightTrajectoryResponse"];
+                };
+            };
+            400: components["responses"]["InvalidModelId"];
+            404: components["responses"]["ModelNotFound"];
+            409: components["responses"]["WeightAnalysisRefused"];
+            /** @description DB の読み取り、または学習エンジンでの計算に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
+    computeLossLandscape: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description /models の応答で返る学習済みモデルの識別子 */
+                model_id: components["parameters"]["ModelId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LossLandscapeRequest"];
+            };
+        };
+        responses: {
+            /** @description 求められた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LossLandscapeResponse"];
+                };
+            };
+            /** @description model_id が不正、または値が範囲の外(本文は WeightAnalysisError。model_id の誤りは本文なし) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightAnalysisError"];
+                };
+            };
+            404: components["responses"]["ModelNotFound"];
+            409: components["responses"]["WeightAnalysisRefused"];
+            /** @description DB の読み取り、または学習エンジンでの計算に失敗した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
+        };
+    };
     resumeTraining: {
         parameters: {
             query?: never;
@@ -1560,6 +2284,57 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listDatasetClasses: {
+        parameters: {
+            query: {
+                /** @description データセットの形式(学習設定の data_spec.image.annotation.type と同じ値) */
+                annotation: "pascal_voc" | "original";
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得できた */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetClassesResponse"];
+                };
+            };
+            /** @description dataset_id のデータセットが登録されていない(本文は ErrorCode の dataset_not_found) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorCode"];
+                };
+            };
+            /** @description annotation が知らない値(invalid_request)、またはデータセットの色表(labelmap.txt)が読めない(dataset_unreadable) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorCode"];
+                };
+            };
+            /** @description DB の読み取りに失敗した、または学習エンジンが依頼を拒否した */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            502: components["responses"]["UpstreamError"];
         };
     };
     uploadDataset: {

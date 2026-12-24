@@ -23,6 +23,8 @@ pub struct TrainingConfig {
     // 順伝播の計算精度。デバイスとの組み合わせ(bf16 は対応 GPU のみ)は C++ が学習開始前に確かめる。
     // GPU の世代は Rust からは分からず、判定を C++ の一か所にまとめるため、ここでは確かめない。
     pub float_precision: FloatPrecision,
+    // 重みのスナップショットをいつ・どの精度で保存するか。再開で変えてよい
+    pub snapshot: SnapshotConfig,
 }
 
 impl TrainingConfig {
@@ -248,23 +250,102 @@ pub enum FloatPrecision {
     // 順伝播を bf16 の混合精度(autocast)で行う。中間出力のメモリがおよそ半分になる
     Bf16,
 }
+// 重みのスナップショット(docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (D))。
+// training.proto の SnapshotConfig と対応させる。エポックは「終了したエポック数」で、初期の重みは 0。
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub enum SnapshotPolicy {
+    // 0(初期の重み)、2 の累乗のエポック、最終エポック、学習でいちばん良かったエポック(既定)
+    #[default]
+    Fixed,
+    // 保存しない
+    None,
+    // Fixed に加えて、best が更新されたエポック(best_min_interval で間引く)
+    FixedAndBest,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub enum SnapshotPrecision {
+    // 記録した指標がそのまま再現できる(既定)
+    #[default]
+    Fp32,
+    // 大きさが半分。近いエポックどうしの差を計算するには向かない。初期の重みは指定によらず fp32
+    Fp16,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct SnapshotConfig {
+    pub policy: SnapshotPolicy,
+    pub precision: SnapshotPrecision,
+    // FixedAndBest のとき、前の best のスナップショットから何エポック以上空けるか。0 なら間引かない
+    pub best_min_interval: u32,
+}
+
+impl Default for SnapshotConfig {
+    fn default() -> Self {
+        SnapshotConfig {
+            policy: SnapshotPolicy::Fixed,
+            precision: SnapshotPrecision::Fp32,
+            best_min_interval: 5,
+        }
+    }
+}
+
 // Loss
 // 並び順は training.proto の LossConfig(C++ の LossType)と対応させる。
+//
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は任意で、空なら使わない(いまと同じ計算)。
+// 入れるときはクラス ID の順に並べる。背景が画素の大半を占めるデータで、背景の寄与を下げるために使う
+// (docs/issues/2026-12-23/損失のクラスごとの重みと除外.md)。
+// 値の範囲は validate で、クラス数との照合は validate_classes で確かめる(クラス数はデータセットを読まないと分からない)。
 #[derive(Debug, PartialEq, Clone)]
 pub enum Loss {
-    CrossEntropy,
+    // class_weights: クラスごとの重み。平均は Σ w·loss / Σ w
+    CrossEntropy {
+        class_weights: Vec<f64>,
+    },
     Mse,
-    Dice,
-    Focal { gamma: f64, alpha: f64 },
+    // excluded_classes: Dice の平均から外すクラス ID
+    Dice {
+        excluded_classes: Vec<u32>,
+    },
+    // class_alpha: クラスごとの α。入れたときは alpha を使わない
+    Focal {
+        gamma: f64,
+        alpha: f64,
+        class_alpha: Vec<f64>,
+    },
     // alpha は Cross Entropy 項の重み。(1 - alpha) が Dice 項の重み。
-    Combo { alpha: f64 },
+    // excluded_classes: Dice 項の平均から外すクラス ID
+    Combo {
+        alpha: f64,
+        excluded_classes: Vec<u32>,
+    },
     Boundary,
 }
 
 impl Loss {
     fn validate(&self, v: &mut Violations) {
         match self {
-            Loss::Focal { gamma, alpha } => {
+            Loss::CrossEntropy { class_weights } => {
+                validate_class_values(v, "loss.class_weights", class_weights, None);
+            }
+            Loss::Dice { excluded_classes }
+            | Loss::Combo {
+                excluded_classes, ..
+            } => {
+                let mut seen = std::collections::HashSet::new();
+                if !excluded_classes.iter().all(|id| seen.insert(*id)) {
+                    v.push("loss.excluded_classes", "同じクラスが重なっています");
+                }
+            }
+            Loss::Focal { .. } | Loss::Mse | Loss::Boundary => {}
+        }
+        match self {
+            Loss::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => {
                 v.non_negative("loss.gamma", *gamma);
                 // alpha は損失全体にかける係数。0 だと損失が常に 0 になり学習しない
                 if !(*alpha > 0.0 && *alpha <= 1.0) {
@@ -273,8 +354,9 @@ impl Loss {
                         format!("0 より大きく 1 以下にしてください({alpha})"),
                     );
                 }
+                validate_class_values(v, "loss.class_alpha", class_alpha, Some(1.0));
             }
-            Loss::Combo { alpha } => {
+            Loss::Combo { alpha, .. } => {
                 // 0 なら Dice だけ、1 なら Cross Entropy だけになる。どちらも使える
                 if !(0.0..=1.0).contains(alpha) {
                     v.push(
@@ -283,8 +365,90 @@ impl Loss {
                     );
                 }
             }
-            Loss::CrossEntropy | Loss::Mse | Loss::Dice | Loss::Boundary => {}
+            Loss::CrossEntropy { .. } | Loss::Mse | Loss::Dice { .. } | Loss::Boundary => {}
         }
+    }
+
+    // クラスごとの値を使うか(使うときだけ、データセットのクラス数を調べて validate_classes を呼ぶ)
+    pub fn uses_class_settings(&self) -> bool {
+        match self {
+            Loss::CrossEntropy { class_weights } => !class_weights.is_empty(),
+            Loss::Dice { excluded_classes }
+            | Loss::Combo {
+                excluded_classes, ..
+            } => !excluded_classes.is_empty(),
+            Loss::Focal { class_alpha, .. } => !class_alpha.is_empty(),
+            Loss::Mse | Loss::Boundary => false,
+        }
+    }
+
+    // クラスごとの値の数と添字を、データセットのクラス数と照合する。違反がなければ空
+    pub fn validate_classes(&self, num_classes: usize) -> Vec<ConfigViolation> {
+        let mut v = Violations::default();
+        let check_count = |v: &mut Violations, field: &str, len: usize| {
+            if len != 0 && len != num_classes {
+                v.push(
+                    field,
+                    format!("数({len})が、データセットのクラス数({num_classes})と一致しません"),
+                );
+            }
+        };
+        match self {
+            Loss::CrossEntropy { class_weights } => {
+                check_count(&mut v, "loss.class_weights", class_weights.len());
+            }
+            Loss::Focal { class_alpha, .. } => {
+                check_count(&mut v, "loss.class_alpha", class_alpha.len());
+            }
+            Loss::Dice { excluded_classes }
+            | Loss::Combo {
+                excluded_classes, ..
+            } => {
+                for id in excluded_classes {
+                    if *id as usize >= num_classes {
+                        v.push(
+                            "loss.excluded_classes",
+                            format!(
+                                "クラス ID({id})が、データセットのクラス数({num_classes})の範囲外です"
+                            ),
+                        );
+                    }
+                }
+                let unique: std::collections::HashSet<_> = excluded_classes.iter().collect();
+                if num_classes > 0 && unique.len() >= num_classes {
+                    v.push(
+                        "loss.excluded_classes",
+                        "全部のクラスを外すことはできません",
+                    );
+                }
+            }
+            Loss::Mse | Loss::Boundary => {}
+        }
+        v.into_result().err().unwrap_or_default()
+    }
+}
+
+// クラスごとの重み・α の値の範囲。0 以上の有限の値(max があればそれ以下)で、少なくとも 1 つは 0 より大きい。
+// 空なら使わないので確かめない
+fn validate_class_values(v: &mut Violations, field: &str, values: &[f64], max: Option<f64>) {
+    if values.is_empty() {
+        return;
+    }
+    for (i, value) in values.iter().enumerate() {
+        let in_range = value.is_finite() && *value >= 0.0 && max.is_none_or(|m| *value <= m);
+        if !in_range {
+            let range = match max {
+                Some(m) => format!("0 以上 {m} 以下"),
+                None => "0 以上の有限の値".to_string(),
+            };
+            v.push(
+                format!("{field}[{i}]"),
+                format!("{range}にしてください({value})"),
+            );
+        }
+    }
+    if !values.iter().any(|value| *value > 0.0) {
+        v.push(field, "少なくとも 1 つは 0 より大きくしてください");
     }
 }
 
@@ -299,6 +463,7 @@ mod tests {
 
     fn valid_config() -> TrainingConfig {
         TrainingConfig {
+            snapshot: Default::default(),
             float_precision: FloatPrecision::Fp32,
             model_name: "model".to_string(),
             model_graph: ModelGraph {
@@ -336,7 +501,9 @@ mod tests {
                 beta2: 0.999,
                 eps: 1e-8,
             },
-            loss: Loss::CrossEntropy,
+            loss: Loss::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: None,
             data_spec: DataSpec::Image(ImageSpec {
                 input_width: 256,
@@ -658,14 +825,16 @@ mod tests {
         assert_eq!(
             violated_fields(&with_loss(Loss::Focal {
                 gamma: 0.0,
-                alpha: 1.0
+                alpha: 1.0,
+                class_alpha: vec![],
             })),
             Vec::<String>::new()
         );
         assert_eq!(
             violated_fields(&with_loss(Loss::Focal {
                 gamma: -1.0,
-                alpha: 0.0
+                alpha: 0.0,
+                class_alpha: vec![],
             })),
             vec!["loss.gamma", "loss.alpha"]
         );
@@ -674,7 +843,10 @@ mod tests {
     #[test]
     fn combo_alpha_accepts_both_ends() {
         let with_alpha = |alpha| TrainingConfig {
-            loss: Loss::Combo { alpha },
+            loss: Loss::Combo {
+                alpha,
+                excluded_classes: vec![],
+            },
             ..valid_config()
         };
         for alpha in [0.0, 1.0] {
@@ -683,6 +855,111 @@ mod tests {
         for alpha in [-0.1, 1.1] {
             assert_eq!(violated_fields(&with_alpha(alpha)), vec!["loss.alpha"]);
         }
+    }
+
+    fn loss_violations(loss: Loss) -> Vec<String> {
+        violated_fields(&TrainingConfig {
+            loss,
+            ..valid_config()
+        })
+    }
+
+    #[test]
+    fn class_weights_ranges() {
+        let ce = |class_weights: Vec<f64>| Loss::CrossEntropy { class_weights };
+        assert!(loss_violations(ce(vec![])).is_empty());
+        assert!(loss_violations(ce(vec![0.0, 1.0, 9.5])).is_empty());
+        assert_eq!(
+            loss_violations(ce(vec![-1.0, f64::NAN, 1.0])),
+            vec!["loss.class_weights[0]", "loss.class_weights[1]"]
+        );
+        assert_eq!(
+            loss_violations(ce(vec![0.0, 0.0])),
+            vec!["loss.class_weights"]
+        );
+    }
+
+    #[test]
+    fn class_alpha_must_be_at_most_one() {
+        let focal = |class_alpha: Vec<f64>| Loss::Focal {
+            gamma: 2.0,
+            alpha: 0.25,
+            class_alpha,
+        };
+        assert!(loss_violations(focal(vec![0.0, 1.0])).is_empty());
+        assert_eq!(
+            loss_violations(focal(vec![0.5, 1.5])),
+            vec!["loss.class_alpha[1]"]
+        );
+    }
+
+    #[test]
+    fn excluded_classes_must_be_unique() {
+        assert_eq!(
+            loss_violations(Loss::Dice {
+                excluded_classes: vec![0, 0]
+            }),
+            vec!["loss.excluded_classes"]
+        );
+        assert_eq!(
+            loss_violations(Loss::Combo {
+                alpha: 0.5,
+                excluded_classes: vec![1, 1]
+            }),
+            vec!["loss.excluded_classes"]
+        );
+    }
+
+    fn class_violation_fields(loss: &Loss, num_classes: usize) -> Vec<String> {
+        loss.validate_classes(num_classes)
+            .into_iter()
+            .map(|v| v.field)
+            .collect()
+    }
+
+    #[test]
+    fn validate_classes_checks_counts_and_ids() {
+        let ce = Loss::CrossEntropy {
+            class_weights: vec![0.1, 1.0],
+        };
+        assert!(class_violation_fields(&ce, 2).is_empty());
+        assert_eq!(class_violation_fields(&ce, 3), vec!["loss.class_weights"]);
+
+        let focal = Loss::Focal {
+            gamma: 2.0,
+            alpha: 0.25,
+            class_alpha: vec![0.5; 3],
+        };
+        assert_eq!(class_violation_fields(&focal, 2), vec!["loss.class_alpha"]);
+
+        let dice = |excluded_classes: Vec<u32>| Loss::Dice { excluded_classes };
+        assert!(class_violation_fields(&dice(vec![0]), 3).is_empty());
+        assert_eq!(
+            class_violation_fields(&dice(vec![3]), 3),
+            vec!["loss.excluded_classes"]
+        );
+        assert_eq!(
+            class_violation_fields(&dice(vec![0, 1, 2]), 3),
+            vec!["loss.excluded_classes"]
+        );
+    }
+
+    #[test]
+    fn uses_class_settings_only_when_values_are_given() {
+        assert!(!Loss::CrossEntropy {
+            class_weights: vec![]
+        }
+        .uses_class_settings());
+        assert!(Loss::CrossEntropy {
+            class_weights: vec![1.0]
+        }
+        .uses_class_settings());
+        assert!(Loss::Combo {
+            alpha: 0.5,
+            excluded_classes: vec![0]
+        }
+        .uses_class_settings());
+        assert!(!Loss::Boundary.uses_class_settings());
     }
 
     #[test]

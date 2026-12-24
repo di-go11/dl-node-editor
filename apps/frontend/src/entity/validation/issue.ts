@@ -55,6 +55,8 @@ export type IssueCode =
   | 'training/param-invalid'
   | 'training/task-unavailable'
   | 'training/loss-task-mismatch'
+  // 損失のクラスごとの値(重み・除外・α)の範囲外、またはデータセットのクラス数との食い違い
+  | 'training/loss-class-invalid'
   | 'training/output-activation'
   // 学習再開: epoch(合計)が完了済みのエポック数以下
   | 'training/epoch-not-increased'

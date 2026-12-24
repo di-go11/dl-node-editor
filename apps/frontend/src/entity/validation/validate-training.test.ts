@@ -155,6 +155,16 @@ describe('数値の項目', () => {
     ])
   })
 
+  it('スナップショットの best の間隔は fixed_and_best のときだけ確かめ、0 以上', () => {
+    const snapshot = (policy: 'fixed' | 'fixed_and_best', bestMinInterval: number) =>
+      validSettings({ snapshot: { policy, precision: 'fp32', bestMinInterval } })
+    expect(issuesOf(snapshot('fixed_and_best', 0))).toEqual([])
+    expect(issuesOf(snapshot('fixed', -1))).toEqual([])
+    expect(summaryOf(issuesOf(snapshot('fixed_and_best', -1)))).toEqual([
+      'training/out-of-range @ snapshot.best_min_interval',
+    ])
+  })
+
   it('seed は null(固定しない)も 0 も正しい値', () => {
     expect(issuesOf(validSettings({ seed: null }))).toEqual([])
     expect(issuesOf(validSettings({ seed: 0 }))).toEqual([])
@@ -268,6 +278,74 @@ describe('data_spec', () => {
     const dataSpec = { ...base, annotation: { kind: 'pascal_voc' as const, params: {} } }
     expect(summaryOf(issuesOf(validSettings({ dataSpec })))).toEqual([
       'training/param-missing @ data_spec.image.annotation.pascal_voc.include_difficult',
+    ])
+  })
+})
+
+describe('loss のクラスごとの値', () => {
+  const classes = ['background', 'bloccolli', 'catted_bloccolli']
+  const lossIssues = (patch: Partial<TrainingSettings>, datasetClasses?: readonly string[]) =>
+    summaryOf(
+      validateTrainingSettings({
+        settings: validSettings(patch),
+        ...(datasetClasses === undefined ? {} : { datasetClasses }),
+      }).issues,
+    ).filter((summary) => summary.startsWith('training/loss-class-invalid'))
+
+  const withWeights = (classWeights: readonly number[] | null): Partial<TrainingSettings> => ({
+    lossClasses: { classWeights, excludedClasses: [], classAlpha: null },
+  })
+
+  it('使わなければ問題なし', () => {
+    expect(lossIssues({}, classes)).toEqual([])
+  })
+
+  it('CrossEntropy の重み: 範囲外・全部 0・クラス数との食い違い', () => {
+    expect(lossIssues(withWeights([0.05, 1, 9]), classes)).toEqual([])
+    expect(lossIssues(withWeights([-1, 1, 1]), classes)).toEqual([
+      'training/loss-class-invalid @ loss.cross_entropy.class_weights[0]',
+    ])
+    expect(lossIssues(withWeights([0, 0, 0]), classes)).toEqual([
+      'training/loss-class-invalid @ loss.cross_entropy.class_weights',
+    ])
+    expect(lossIssues(withWeights([1, 1]), classes)).toEqual([
+      'training/loss-class-invalid @ loss.cross_entropy.class_weights',
+    ])
+  })
+
+  it('クラスの一覧がなければ、数は照合しない(サーバーが照合する)', () => {
+    expect(lossIssues(withWeights([1, 1]))).toEqual([])
+  })
+
+  it('選んでいない損失の値は見ない(Dice を選んでいれば重みは無視)', () => {
+    expect(lossIssues({ ...withWeights([-1]), loss: defaultVariant(LOSS_TYPES, 'dice') })).toEqual(
+      [],
+    )
+  })
+
+  it('Focal の α は 1 以下', () => {
+    expect(
+      lossIssues(
+        {
+          loss: defaultVariant(LOSS_TYPES, 'focal'),
+          lossClasses: { classWeights: null, excludedClasses: [], classAlpha: [0.1, 1.5, 0.5] },
+        },
+        classes,
+      ),
+    ).toEqual(['training/loss-class-invalid @ loss.focal.class_alpha[1]'])
+  })
+
+  it('Dice の除外: 範囲外の ID・全部を外す', () => {
+    const dice = (excludedClasses: readonly number[]): Partial<TrainingSettings> => ({
+      loss: defaultVariant(LOSS_TYPES, 'dice'),
+      lossClasses: { classWeights: null, excludedClasses, classAlpha: null },
+    })
+    expect(lossIssues(dice([0]), classes)).toEqual([])
+    expect(lossIssues(dice([3]), classes)).toEqual([
+      'training/loss-class-invalid @ loss.dice.excluded_classes',
+    ])
+    expect(lossIssues(dice([0, 1, 2]), classes)).toEqual([
+      'training/loss-class-invalid @ loss.dice.excluded_classes',
     ])
   })
 })

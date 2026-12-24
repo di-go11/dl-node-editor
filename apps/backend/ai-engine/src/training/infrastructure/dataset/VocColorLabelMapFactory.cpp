@@ -32,3 +32,11 @@ ColorLabelMap VocColorLabelMapFactory::create()
 
     return labelMap;
 }
+
+std::vector<std::string> VocColorLabelMapFactory::classNames()
+{
+    // PASCAL VOC 2012 のクラス(devkit の順)
+    return {"background", "aeroplane", "bicycle", "bird", "boat", "bottle", "bus",
+            "car", "cat", "chair", "cow", "diningtable", "dog", "horse",
+            "motorbike", "person", "pottedplant", "sheep", "sofa", "train", "tvmonitor"};
+}

@@ -16,10 +16,13 @@
 // infrastructure(具象クラス)
 #include "training/infrastructure/torch_func/TorchOptimizerFactory.hpp"
 #include "training/infrastructure/torch_func/TorchLossFactory.hpp"
+#include "training/entities/domain_objects/LossClassSettings.hpp"
 #include "training/infrastructure/torch_model/TorchModel.hpp"
 #include "training/infrastructure/torch_model/TorchModelFactory.hpp"
 #include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointStore.hpp"
+#include "checkpoint/infrastructure/torch/SnapshotStore.hpp"
+#include "training/infrastructure/torch_model/stats/ModelStatsCollector.hpp"
 #include "training/infrastructure/torch_model/CheckpointModelLoader.hpp"
 #include "checkpoint/infrastructure/torch/CheckpointArchiveIO.hpp"
 using checkpoint::infrastructure::libtorch::readCheckpointMeta;
@@ -240,6 +243,18 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
                                  ")と重なっています。クラス数以上の値(通常は 255)にしてください");
     }
 
+    // 損失のクラスごとの値(重み・除外・α)の数と添字を、クラス数と照合する。
+    // gRPC の経路では Rust が学習前の確認で同じ照合をしているが、CLI の経路や、確認のあとに色表が変わった場合に備える。
+    if (const std::vector<std::string> lossErrors = lossClassCountErrors(command.loss, numClasses); !lossErrors.empty())
+    {
+        std::string message = "runTrainingJob: loss:";
+        for (const std::string &e : lossErrors)
+        {
+            message += " " + e;
+        }
+        throw std::runtime_error(message);
+    }
+
     // モデル / Optimizer の生成口。checkpoint からの再構築(CheckpointModelLoader)も
     // 同じ factory を使うため、cold start 側もここを通しておく。
     auto modelFactory = std::make_shared<TorchModelFactory>();
@@ -350,11 +365,32 @@ TrainingStatus runTrainingJob(const TrainingRuntimeConfig &runtime,
                                          command.epochSize,
                                          trainDataset->batchCount());
 
-    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer, lrScheduler);
+    // 層ごとの統計の集計。distance_from_init の基準(初期の重み)は、新規の学習なら今の重み、
+    // 再開なら初期の重みのスナップショット(e00000.pt)。スナップショットがなければ基準なし(null になる)。
+    std::optional<std::vector<at::Tensor>> initialParameters;
+    if (resumePath.empty())
+    {
+        initialParameters = ModelStatsCollector::captureParameters(*model);
+    }
+    else
+    {
+        initialParameters = checkpoint::infrastructure::libtorch::readSnapshotParameters(
+            snapshotFilePath(runtime.checkpointOutputDirPath, command.modelId, 0u));
+        if (!initialParameters.has_value())
+        {
+            std::cout << "初期の重みのスナップショットがないため、distance_from_init / cosine_to_init は記録しません" << std::endl;
+        }
+    }
+    auto statsCollector = std::make_shared<ModelStatsCollector>(model, std::move(initialParameters));
+
+    auto trainer = std::make_shared<TorchModelTrainer>(model, loss, optimizer, lrScheduler, statsCollector);
     auto evaluator = std::make_shared<TorchModelEvaluator>(*model, *loss, numClasses, imageSpec->taskSpecs);
     auto checkpointStore = std::make_shared<checkpoint::infrastructure::libtorch::CheckpointStore>(model, optimizer, runtime.checkpointOutputDirPath, command.modelId, graph);
 
-    TrainModelUsecase usecase(param, command.saveLastEvery, trainer, evaluator, checkpointStore, progressObserver);
+    auto snapshotStore = std::make_shared<checkpoint::infrastructure::libtorch::SnapshotStore>(model, runtime.checkpointOutputDirPath, command.modelId, graph);
+
+    TrainModelUsecase usecase(param, command.saveLastEvery, trainer, evaluator, checkpointStore, progressObserver,
+                              snapshotStore, command.snapshot);
 
     TrainingDatasets datasets;
     datasets.trainDataset = trainDataset;

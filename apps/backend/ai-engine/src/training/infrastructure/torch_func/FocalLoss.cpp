@@ -2,7 +2,20 @@
 
 #include <torch/torch.h>
 
-FocalLoss::FocalLoss(const int numClasses, const double gamma, const double alpha, const int64_t ignoreIndex) : _numClasses(numClasses), _gamma(gamma), _alpha(alpha), _ignoreIndex(ignoreIndex) {}
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+FocalLoss::FocalLoss(const int numClasses, const double gamma, const double alpha, const int64_t ignoreIndex,
+                     std::vector<double> classAlpha)
+    : _numClasses(numClasses), _gamma(gamma), _alpha(alpha), _ignoreIndex(ignoreIndex), _classAlpha(std::move(classAlpha))
+{
+    if (!_classAlpha.empty() && _classAlpha.size() != static_cast<size_t>(numClasses))
+    {
+        throw std::invalid_argument("FocalLoss: class_alpha の数(" + std::to_string(_classAlpha.size()) +
+                                    ")が、クラス数(" + std::to_string(numClasses) + ")と一致しません");
+    }
+}
 
 void FocalLoss::lossOut(const at::Tensor &predicted, const at::Tensor &target, at::Tensor &output)
 {
@@ -19,7 +32,18 @@ void FocalLoss::lossOut(const at::Tensor &predicted, const at::Tensor &target, a
     pt = pt.clamp_min(1e-8);
 
     at::Tensor focalWeight = (1.0 - pt).pow(_gamma);
-    at::Tensor perPixelLoss = -_alpha * focalWeight * torch::log(pt);
+    at::Tensor perPixelLoss;
+    if (_classAlpha.empty())
+    {
+        perPixelLoss = -_alpha * focalWeight * torch::log(pt);
+    }
+    else
+    {
+        // 画素ごとに、正解のクラスの α を引く([N,H,W])
+        const at::Tensor alphaPerPixel =
+            torch::tensor(_classAlpha, torch::kFloat64).to(pt.options()).index({safeTarget});
+        perPixelLoss = -alphaPerPixel * focalWeight * torch::log(pt);
+    }
 
     at::Tensor maskedLoss = perPixelLoss * validMask.to(perPixelLoss.dtype());
     output = maskedLoss.sum() / validMask.sum().to(maskedLoss.dtype()).clamp_min(1.0);

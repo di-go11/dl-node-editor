@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchTransformerEncoderLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 #include "training/infrastructure/torch_func/TorchMultiheadAttentionCall.hpp"
 
@@ -81,6 +82,11 @@ std::vector<at::Tensor> TorchTransformerEncoderLayer::forward(const std::vector<
 std::vector<at::Tensor> TorchTransformerEncoderLayer::parameters() const
 {
     return _block->parameters();
+}
+
+std::vector<std::string> TorchTransformerEncoderLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_block);
 }
 
 void TorchTransformerEncoderLayer::setTrain(bool trainingMode)

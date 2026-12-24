@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchPositionalEncodingLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 
 #include <torch/torch.h>
@@ -50,6 +51,11 @@ std::vector<at::Tensor> TorchPositionalEncodingLayer::forward(const std::vector<
 std::vector<at::Tensor> TorchPositionalEncodingLayer::parameters() const
 {
     return _module->parameters();
+}
+
+std::vector<std::string> TorchPositionalEncodingLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_module);
 }
 
 void TorchPositionalEncodingLayer::setTrain(bool trainingMode)

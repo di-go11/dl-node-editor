@@ -4,6 +4,7 @@ use entities::training::config::Optimizer as OptimizerConfig;
 use entities::training::config::TrainingConfig;
 use entities::training::config::{
     FloatPrecision, LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
+    SnapshotConfig, SnapshotPolicy, SnapshotPrecision,
 };
 use entities::training::JobId;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,9 @@ pub struct TrainingConfigDto {
     // 任意。省略したら fp32(bf16 を足す前と同じ動作。古いクライアントもそのまま動く)
     #[serde(default)]
     pub float_precision: FloatPrecisionDto,
+    // 任意。省略したら既定(固定のエポック・fp32・best の最小の間隔 5。古いクライアントもそのまま動く)
+    #[serde(default)]
+    pub snapshot: SnapshotConfigDto,
 }
 
 // Dto->ユースケースの入力。dataset_id が空ならエラー(ハンドラが 422 にする)
@@ -55,6 +59,7 @@ impl TryFrom<TrainingConfigDto> for StartTrainingConfig {
                 .lr_scheduler
                 .map_or_else(LearningRateScheduler::none, Into::into),
             float_precision: value.float_precision.into(),
+            snapshot: value.snapshot.into(),
         })
     }
 }
@@ -76,6 +81,8 @@ pub struct SavedTrainingConfigDto {
     // 再開では変えられない(保存した設定で再開する)。画面に表示するために返す
     pub lr_scheduler: LearningRateSchedulerDto,
     pub float_precision: FloatPrecisionDto,
+    // 最新の run の設定(再開で変えられる)
+    pub snapshot: SnapshotConfigDto,
 }
 
 // entity->Dto(dataset_path はここで落とす)
@@ -94,6 +101,7 @@ impl From<TrainingConfig> for SavedTrainingConfigDto {
             save_last_every: value.save_last_every,
             lr_scheduler: value.lr_scheduler.into(),
             float_precision: value.float_precision.into(),
+            snapshot: value.snapshot.into(),
         }
     }
 }
@@ -122,6 +130,9 @@ pub struct ResumeTrainingConfigDto {
     // 任意。省略したら fp32。再開で変えてよい(重みと optimizer の状態は fp32 で保存されるため)
     #[serde(default)]
     pub float_precision: FloatPrecisionDto,
+    // 任意。省略したら既定(固定のエポック・fp32)。再開で変えてよい
+    #[serde(default)]
+    pub snapshot: SnapshotConfigDto,
 }
 
 impl From<ResumeTrainingConfigDto> for ResumeTrainingConfig {
@@ -134,6 +145,7 @@ impl From<ResumeTrainingConfigDto> for ResumeTrainingConfig {
             loss: value.loss.into(),
             save_last_every: value.save_last_every,
             float_precision: value.float_precision.into(),
+            snapshot: value.snapshot.into(),
         }
     }
 }
@@ -154,24 +166,57 @@ impl From<JobId> for StartTrainingResponseDto {
 // lossをドメインと同じ型にするためのドメイン再実装
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は省略できる(省略 = 空 = 使わない)。
+// 空のときは書き出さないので、使わない設定の JSON はこれまでと同じ形になる。
 pub enum LossConfigDto {
-    CrossEntropy,
+    CrossEntropy {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        class_weights: Vec<f64>,
+    },
     Mse,
-    Dice,
-    Focal { gamma: f64, alpha: f64 },
+    Dice {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_classes: Vec<u32>,
+    },
+    Focal {
+        gamma: f64,
+        alpha: f64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        class_alpha: Vec<f64>,
+    },
     // alpha は Cross Entropy 項の重み。(1 - alpha) が Dice 項の重み。
-    Combo { alpha: f64 },
+    Combo {
+        alpha: f64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_classes: Vec<u32>,
+    },
     Boundary,
 }
 
 impl From<LossConfigDto> for LossConfig {
     fn from(value: LossConfigDto) -> Self {
         match value {
-            LossConfigDto::CrossEntropy => LossConfig::CrossEntropy,
+            LossConfigDto::CrossEntropy { class_weights } => {
+                LossConfig::CrossEntropy { class_weights }
+            }
             LossConfigDto::Mse => LossConfig::Mse,
-            LossConfigDto::Dice => LossConfig::Dice,
-            LossConfigDto::Focal { gamma, alpha } => LossConfig::Focal { gamma, alpha },
-            LossConfigDto::Combo { alpha } => LossConfig::Combo { alpha },
+            LossConfigDto::Dice { excluded_classes } => LossConfig::Dice { excluded_classes },
+            LossConfigDto::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => LossConfig::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            },
+            LossConfigDto::Combo {
+                alpha,
+                excluded_classes,
+            } => LossConfig::Combo {
+                alpha,
+                excluded_classes,
+            },
             LossConfigDto::Boundary => LossConfig::Boundary,
         }
     }
@@ -248,11 +293,27 @@ impl From<OptimizerConfigDto> for OptimizerConfig {
 impl From<LossConfig> for LossConfigDto {
     fn from(value: LossConfig) -> Self {
         match value {
-            LossConfig::CrossEntropy => LossConfigDto::CrossEntropy,
+            LossConfig::CrossEntropy { class_weights } => {
+                LossConfigDto::CrossEntropy { class_weights }
+            }
             LossConfig::Mse => LossConfigDto::Mse,
-            LossConfig::Dice => LossConfigDto::Dice,
-            LossConfig::Focal { gamma, alpha } => LossConfigDto::Focal { gamma, alpha },
-            LossConfig::Combo { alpha } => LossConfigDto::Combo { alpha },
+            LossConfig::Dice { excluded_classes } => LossConfigDto::Dice { excluded_classes },
+            LossConfig::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => LossConfigDto::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            },
+            LossConfig::Combo {
+                alpha,
+                excluded_classes,
+            } => LossConfigDto::Combo {
+                alpha,
+                excluded_classes,
+            },
             LossConfig::Boundary => LossConfigDto::Boundary,
         }
     }
@@ -356,6 +417,85 @@ impl From<FloatPrecision> for FloatPrecisionDto {
     }
 }
 
+// 重みのスナップショットの設定。JSON は { "policy": "fixed" | "none" | "fixed_and_best", "precision": "fp32" | "fp16", "best_min_interval": 5 }。
+// 項目ごとに省略でき、省略したものは既定の値になる
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SnapshotConfigDto {
+    pub policy: SnapshotPolicyDto,
+    pub precision: SnapshotPrecisionDto,
+    pub best_min_interval: u32,
+}
+
+impl Default for SnapshotConfigDto {
+    fn default() -> Self {
+        SnapshotConfig::default().into()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Default, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapshotPolicyDto {
+    #[default]
+    Fixed,
+    None,
+    FixedAndBest,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Default, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapshotPrecisionDto {
+    #[default]
+    Fp32,
+    Fp16,
+}
+
+impl From<SnapshotPrecisionDto> for SnapshotPrecision {
+    fn from(value: SnapshotPrecisionDto) -> Self {
+        match value {
+            SnapshotPrecisionDto::Fp32 => SnapshotPrecision::Fp32,
+            SnapshotPrecisionDto::Fp16 => SnapshotPrecision::Fp16,
+        }
+    }
+}
+
+impl From<SnapshotPrecision> for SnapshotPrecisionDto {
+    fn from(value: SnapshotPrecision) -> Self {
+        match value {
+            SnapshotPrecision::Fp32 => SnapshotPrecisionDto::Fp32,
+            SnapshotPrecision::Fp16 => SnapshotPrecisionDto::Fp16,
+        }
+    }
+}
+
+impl From<SnapshotConfigDto> for SnapshotConfig {
+    fn from(value: SnapshotConfigDto) -> Self {
+        SnapshotConfig {
+            policy: match value.policy {
+                SnapshotPolicyDto::Fixed => SnapshotPolicy::Fixed,
+                SnapshotPolicyDto::None => SnapshotPolicy::None,
+                SnapshotPolicyDto::FixedAndBest => SnapshotPolicy::FixedAndBest,
+            },
+            precision: value.precision.into(),
+            best_min_interval: value.best_min_interval,
+        }
+    }
+}
+
+impl From<SnapshotConfig> for SnapshotConfigDto {
+    fn from(value: SnapshotConfig) -> Self {
+        SnapshotConfigDto {
+            policy: match value.policy {
+                SnapshotPolicy::Fixed => SnapshotPolicyDto::Fixed,
+                SnapshotPolicy::None => SnapshotPolicyDto::None,
+                SnapshotPolicy::FixedAndBest => SnapshotPolicyDto::FixedAndBest,
+            },
+            precision: value.precision.into(),
+            best_min_interval: value.best_min_interval,
+        }
+    }
+}
+
 impl From<LearningRateSchedulerDto> for LearningRateScheduler {
     fn from(value: LearningRateSchedulerDto) -> Self {
         LearningRateScheduler {
@@ -417,6 +557,7 @@ mod tests {
 
     fn gen_saved_config() -> TrainingConfig {
         TrainingConfig {
+            snapshot: Default::default(),
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             float_precision: FloatPrecision::Bf16,
             model_name: "test_model".to_string(),
@@ -435,7 +576,9 @@ mod tests {
                 beta2: 0.999,
                 eps: 1e-8,
             },
-            loss: LossConfig::CrossEntropy,
+            loss: LossConfig::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: None,
             data_spec: DataSpec::Image(ImageSpec {
                 input_width: 256,
@@ -507,8 +650,33 @@ mod tests {
                 },
                 "save_last_every": 1,
                 "lr_scheduler": { "type": "none", "update_interval": "per_batch", "warmup_epochs": 0 },
-                "float_precision": "bf16"
+                "float_precision": "bf16",
+                "snapshot": { "policy": "fixed", "precision": "fp32", "best_min_interval": 5 }
             })
+        );
+    }
+
+    // snapshot を省略したリクエスト(古いクライアント)は既定(fixed / fp32 / 5)。一部だけ送れば残りは既定
+    #[test]
+    fn start_request_snapshot_defaults_to_fixed() {
+        let json = gen_start_request(serde_json::json!({ "dataset_id": "dataset-1" }));
+        let dto: TrainingConfigDto = serde_json::from_value(json).unwrap();
+        let config = StartTrainingConfig::try_from(dto).unwrap();
+        assert_eq!(config.snapshot, SnapshotConfig::default());
+
+        let json = gen_start_request(serde_json::json!({
+            "dataset_id": "dataset-1",
+            "snapshot": { "policy": "fixed_and_best", "precision": "fp16" }
+        }));
+        let dto: TrainingConfigDto = serde_json::from_value(json).unwrap();
+        let config = StartTrainingConfig::try_from(dto).unwrap();
+        assert_eq!(
+            config.snapshot,
+            SnapshotConfig {
+                policy: SnapshotPolicy::FixedAndBest,
+                precision: SnapshotPrecision::Fp16,
+                best_min_interval: 5,
+            }
         );
     }
 
@@ -618,6 +786,7 @@ mod tests {
         assert_eq!(
             ResumeTrainingConfig::from(dto),
             ResumeTrainingConfig {
+                snapshot: Default::default(),
                 epoch: 20,
                 batch: 4,
                 device: "cpu".to_string(),
@@ -628,7 +797,9 @@ mod tests {
                     beta2: 0.999,
                     eps: 1e-8,
                 },
-                loss: LossConfig::Dice,
+                loss: LossConfig::Dice {
+                    excluded_classes: vec![],
+                },
                 save_last_every: 5,
                 float_precision: FloatPrecision::Bf16,
             }
@@ -734,6 +905,7 @@ mod tests {
             LossConfig::Focal {
                 gamma: 2.0,
                 alpha: 0.25,
+                class_alpha: vec![],
             }
         );
         assert_eq!(

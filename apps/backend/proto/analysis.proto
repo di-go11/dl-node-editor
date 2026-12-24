@@ -1,0 +1,70 @@
+syntax = "proto3";
+package analysis.v1;
+
+import "training.proto";
+import "google/protobuf/wrappers.proto";
+
+// 最適化軌跡と損失ランドスケープ(docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md)。
+// どちらも学習中に保存した重みのスナップショット(snapshots/<model_id>/eNNNNN.pt)から計算する。
+// 学習の実行中は FAILED_PRECONDITION で断る(GPU とメモリを取り合わないため)。
+// スナップショットがない・中心のエポックがない・ノードにパラメータがないときも FAILED_PRECONDITION。
+
+message AnalysisTarget {
+    string model_id = 1;
+    // 空ならモデル全体。ノード ID ならそのノードのパラメータだけを動かす・射影する
+    string node_id = 2;
+    // 中心にするスナップショットのエポック。未設定なら最後のスナップショット
+    google.protobuf.UInt32Value center_epoch = 3;
+}
+
+// 中心のスナップショットからのずれを、主成分の方向に射影した座標
+message TrajectoryPoint {
+    uint32 epoch = 1;
+    double x = 2;
+    double y = 3;
+    double z = 4;
+}
+
+message TrajectoryRequest {
+    AnalysisTarget target = 1;
+}
+
+message TrajectoryResponse {
+    uint32 center_epoch = 1;
+    uint64 parameter_count = 2;           // 対象のパラメータの要素数
+    repeated TrajectoryPoint points = 3;  // エポックの順。主成分が 3 つないときは、足りない座標が 0
+    repeated double explained_variance_ratio = 4; // 主成分ごとの寄与率(最大 3 個)
+}
+
+enum LandscapeDirectionKind {
+    LANDSCAPE_DIRECTION_KIND_UNSPECIFIED = 0;
+    LANDSCAPE_DIRECTION_KIND_PCA = 1;    // 軌跡の主成分 1・2
+    LANDSCAPE_DIRECTION_KIND_RANDOM = 2; // スナップショットが足りないときの乱数の方向(フィルタごとに大きさをそろえる)
+}
+
+message LossLandscapeRequest {
+    AnalysisTarget target = 1;
+    // 学習の設定(データセット・loss・device・batch を使う。model_graph はスナップショットのものを使う)
+    training.v1.StartTrainingRequest config = 2;
+    uint32 grid_size = 3;   // 一辺の点の数。3〜41 の奇数
+    uint32 batch_count = 4; // 検証データの先頭から使うバッチの数。1〜32
+    double range_scale = 5; // 軌跡の広がりの何倍まで描くか。0 < range_scale <= 10
+}
+
+message LossLandscapeResponse {
+    uint32 center_epoch = 1;
+    uint64 parameter_count = 2;
+    LandscapeDirectionKind direction_kind = 3;
+    repeated double xs = 4;      // 方向 1 の座標(grid_size 個)
+    repeated double ys = 5;      // 方向 2 の座標
+    repeated double losses = 6;  // losses[iy * grid_size + ix]
+    repeated double grad_x = 7;  // −∇L・d1(下り坂の向きの成分)
+    repeated double grad_y = 8;  // −∇L・d2
+    repeated TrajectoryPoint trajectory = 9;       // 面に射影した軌跡(PCA のときだけ。z は 0)
+    repeated double explained_variance_ratio = 10; // 方向 1・2 の寄与率(PCA のときだけ)
+}
+
+service WeightAnalysisService {
+    rpc ComputeTrajectory(TrajectoryRequest) returns (TrajectoryResponse);
+    rpc ComputeLossLandscape(LossLandscapeRequest) returns (LossLandscapeResponse);
+}

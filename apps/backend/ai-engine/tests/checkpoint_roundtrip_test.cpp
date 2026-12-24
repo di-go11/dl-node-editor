@@ -28,6 +28,7 @@
 #include "training/application/impl/StartTrainingCommand.hpp"
 #include "training/application/interfaces/ITrainingJobManager.hpp"
 #include "training/entities/domain_objects/CheckpointMeta.hpp"
+#include "training/entities/domain_objects/model_graph/layers/BatchNormSpec.hpp"
 #include "training/entities/domain_objects/model_graph/layers/Conv2DSpec.hpp"
 #include "training/entities/domain_objects/model_graph/NodeSpec.hpp"
 #include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
@@ -71,6 +72,24 @@ ModelGraph makeGraph(int numClasses)
     conv.stride = 1;
     conv.padding = 1;
     graph.add(NodeSpec{conv});
+    return graph.build();
+}
+
+// Conv2D(3 → numClasses, kernel) → BatchNorm(numClasses)。BN の統計量(buffer)の保存を確かめる。
+ModelGraph makeBatchNormGraph(int numClasses, int kernelSize = 3)
+{
+    ModelGraphBuilder graph;
+    Conv2DSpec conv;
+    conv.inChannels = 3;
+    conv.outChannels = numClasses;
+    conv.kernelSize = kernelSize;
+    conv.stride = 1;
+    conv.padding = kernelSize / 2;
+    graph.add(NodeSpec{conv});
+    BatchNormSpec bn;
+    bn.numFeatures = numClasses;
+    bn.momentum = 0.5;
+    graph.add(NodeSpec{bn});
     return graph.build();
 }
 
@@ -295,6 +314,102 @@ int main()
             emptyThrew = true;
         }
         check(emptyThrew, "CheckpointStore は modelId が空なら std::invalid_argument を投げる");
+    }
+
+    // ---- BatchNorm の統計量(running_mean / running_var / num_batches_tracked)の保存・復元 ----
+    {
+        const ModelGraph bnGraph = makeBatchNormGraph(numClasses);
+        Bundle bnSrc = makeBundle(bnGraph, builder, 0.05);
+        // train モードで回して、統計量を初期値(平均 0・分散 1)から動かす
+        bnSrc.model->setTrain();
+        at::Tensor bnInput = torch::randn({2, 3, 4, 4}) * 3.0 + 1.0;
+        at::Tensor bnTarget = torch::randint(0, numClasses, {2, 4, 4}, torch::TensorOptions().dtype(torch::kInt64));
+        trainSteps(bnSrc, bnInput, bnTarget, 3);
+
+        const std::vector<at::Tensor> srcBuffers = snapshot(bnSrc.model->buffers());
+        check(srcBuffers.size() == 3u, "BN: buffer は running_mean / running_var / num_batches_tracked の 3 つ");
+
+        const std::vector<NodeTensorLayout> layout = bnSrc.model->nodeTensorLayout();
+        check(layout.size() == 2u, "BN: パラメータか buffer を持つノードは Conv と BN の 2 つ");
+        if (layout.size() == 2u)
+        {
+            check(layout[0].parameterNames == std::vector<std::string>{"weight", "bias"} && layout[0].bufferNames.empty(),
+                  "BN: Conv のパラメータの名前は weight / bias で、buffer はない");
+            check(layout[1].parameterOffset == 2u && layout[1].bufferOffset == 0u,
+                  "BN: BN のパラメータは parameters() の 2 番目から、buffer は buffers() の 0 番目から");
+            check(layout[1].bufferNames == std::vector<std::string>{"running_mean", "running_var", "num_batches_tracked"},
+                  "BN: BN の buffer の名前は running_mean / running_var / num_batches_tracked");
+        }
+
+        {
+            CheckpointStore store(bnSrc.model, bnSrc.optimizer, dir.string(), "bn", bnGraph);
+            store.saveLast(CheckpointMeta{0, 0.0});
+        }
+
+        Bundle bnDst = makeBundle(bnGraph, builder, 0.05);
+        {
+            CheckpointStore store(bnDst.model, bnDst.optimizer, dir.string(), "bn", bnGraph);
+            store.loadLast();
+        }
+        check(allClose(bnDst.model->buffers(), srcBuffers), "BN: 読み直すと統計量が保存時と一致する");
+
+        bnSrc.model->setEval();
+        bnDst.model->setEval();
+        torch::NoGradGuard noGrad;
+        const at::Tensor probe = torch::randn({1, 3, 4, 4});
+        check(torch::allclose(bnSrc.model->forward(probe), bnDst.model->forward(probe), 1e-5, 1e-5),
+              "BN: 読み直したモデルは eval モードで保存前と同じ出力を返す");
+
+        // 統計量を保存する前の形式(buffer のキーがない)も読める
+        {
+            const std::filesystem::path noBufferPath = dir / "no_buffer.pt";
+            {
+                torch::serialize::OutputArchive archive;
+                const std::vector<at::Tensor> params = bnSrc.model->parameters();
+                archive.write("model_param_count", torch::tensor(static_cast<int64_t>(params.size())));
+                for (std::size_t i = 0; i < params.size(); ++i)
+                {
+                    archive.write("model_param_" + std::to_string(i), params[i]);
+                }
+                archive.save_to(noBufferPath.string());
+            }
+            Bundle oldDst = makeBundle(bnGraph, builder, 0.05);
+            bool oldThrew = false;
+            try
+            {
+                torch::serialize::InputArchive archive;
+                archive.load_from(noBufferPath.string());
+                TorchCheckpointReader reader(archive);
+                oldDst.model->readFrom(reader);
+            }
+            catch (const std::exception &)
+            {
+                oldThrew = true;
+            }
+            check(!oldThrew && allClose(oldDst.params, snapshot(bnSrc.model->parameters())),
+                  "BN: buffer のない古い形式も例外なしで読め、パラメータは復元される");
+        }
+
+        // パラメータの形が違うと例外になる(数は同じで、Conv のカーネルだけ 3 → 1)
+        {
+            const ModelGraph otherKernel = makeBatchNormGraph(numClasses, 1);
+            Bundle shapeDst = makeBundle(otherKernel, builder, 0.05);
+            bool shapeThrew = false;
+            try
+            {
+                torch::serialize::InputArchive archive;
+                archive.load_from((dir / "bn_last.pt").string());
+                torch::serialize::InputArchive modelArchive;
+                archive.read("model", modelArchive);
+                TorchCheckpointReader reader(modelArchive);
+                shapeDst.model->readFrom(reader);
+            }
+            catch (const std::runtime_error &)
+            {
+                shapeThrew = true;
+            }
+            check(shapeThrew, "BN: パラメータの形が違う checkpoint は std::runtime_error になる");
+        }
     }
 
     // ---- 学習開始前の確認(checkTrainingJobPreconditions) ----

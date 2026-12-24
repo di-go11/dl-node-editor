@@ -89,6 +89,9 @@ export const modelHistoryJsonSchema = z.object({
       learning_rate: z.number().nullable(),
       epoch_elapsed_ms: z.number(),
       metrics: metricsJsonSchema.nullable(),
+      // 勾配ノルムを足す前のサーバーは返さない
+      grad_norm_mean: z.number().nullable().default(null),
+      grad_norm_max: z.number().nullable().default(null),
     }),
   ),
 })
@@ -113,6 +116,8 @@ function historyFromJson(json: z.infer<typeof modelHistoryJsonSchema>): Training
       learningRate: epoch.learning_rate,
       epochElapsedMs: epoch.epoch_elapsed_ms,
       metrics: epoch.metrics === null ? null : metricsFromJson(epoch.metrics),
+      gradNormMean: epoch.grad_norm_mean,
+      gradNormMax: epoch.grad_norm_max,
     })),
   }
 }

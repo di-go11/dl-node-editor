@@ -1,5 +1,7 @@
 #include "api/grpc/TrainingProtoMapper.hpp"
 
+#include "training/entities/domain_objects/LossClassSettings.hpp"
+
 #include "checkpoint/entities/ModelId.hpp"
 #include "training/entities/domain_objects/FloatPrecision.hpp"
 #include "training/entities/domain_objects/model_graph/dag/GraphValidation.hpp"
@@ -8,6 +10,8 @@
 #include <cmath>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -547,27 +551,141 @@ namespace
         }
     }
 
-    LossConfig toLoss(const training::v1::LossConfig &loss)
+    SnapshotConfig toSnapshotConfig(const training::v1::StartTrainingRequest &request)
+    {
+        SnapshotConfig config; // 未設定なら既定(固定のエポック・fp32)
+        if (!request.has_snapshot())
+        {
+            return config;
+        }
+        const training::v1::SnapshotConfig &snapshot = request.snapshot();
+        switch (snapshot.policy())
+        {
+        case training::v1::SNAPSHOT_POLICY_FIXED:
+            config.policy = SnapshotPolicy::Fixed;
+            break;
+        case training::v1::SNAPSHOT_POLICY_NONE:
+            config.policy = SnapshotPolicy::None;
+            break;
+        case training::v1::SNAPSHOT_POLICY_FIXED_AND_BEST:
+            config.policy = SnapshotPolicy::FixedAndBest;
+            break;
+        default:
+            invalid("snapshot.policy: unknown value");
+        }
+        switch (snapshot.precision())
+        {
+        case training::v1::SNAPSHOT_PRECISION_FP32:
+            config.precision = SnapshotPrecision::FP32;
+            break;
+        case training::v1::SNAPSHOT_PRECISION_FP16:
+            config.precision = SnapshotPrecision::FP16;
+            break;
+        default:
+            invalid("snapshot.precision: unknown value");
+        }
+        config.bestMinInterval = snapshot.best_min_interval();
+        return config;
+    }
+
+    training::v1::SnapshotPrecision toProtoSnapshotPrecision(SnapshotPrecision precision)
+    {
+        return precision == SnapshotPrecision::FP16 ? training::v1::SNAPSHOT_PRECISION_FP16
+                                                    : training::v1::SNAPSHOT_PRECISION_FP32;
+    }
+
+    template <typename Setter>
+    void setIfPresent(const std::optional<double> &value, Setter mutableField)
+    {
+        if (value.has_value())
+        {
+            mutableField()->set_value(*value);
+        }
+    }
+
+    void fillModelStats(const ModelStatsReport &stats, training::v1::ModelStats &out)
+    {
+        for (const LayerEpochStats &layer : stats.layers)
+        {
+            training::v1::LayerEpochStats *l = out.add_layers();
+            l->set_node_id(layer.nodeId);
+            setIfPresent(layer.gradNormMean, [l] { return l->mutable_grad_norm_mean(); });
+            setIfPresent(layer.gradNormMax, [l] { return l->mutable_grad_norm_max(); });
+            l->set_weight_norm(layer.weightNorm);
+            setIfPresent(layer.updateRatio, [l] { return l->mutable_update_ratio(); });
+            l->set_nonfinite_batches(layer.nonfiniteBatches);
+            setIfPresent(layer.distanceFromInit, [l] { return l->mutable_distance_from_init(); });
+            setIfPresent(layer.cosineToInit, [l] { return l->mutable_cosine_to_init(); });
+            setIfPresent(layer.distanceFromPrevious, [l] { return l->mutable_distance_from_previous(); });
+        }
+        for (const ParameterEpochStats &param : stats.parameters)
+        {
+            training::v1::ParameterEpochStats *p = out.add_parameters();
+            p->set_node_id(param.nodeId);
+            p->set_name(param.name);
+            p->set_is_buffer(param.isBuffer);
+            for (const std::int64_t dim : param.shape)
+            {
+                p->add_shape(dim);
+            }
+            p->set_numel(param.numel);
+            p->set_l2_norm(param.l2Norm);
+            p->set_mean(param.mean);
+            p->set_std(param.std);
+            p->set_min(param.min);
+            p->set_max(param.max);
+            p->set_near_zero_ratio(param.nearZeroRatio);
+            for (const std::uint64_t count : param.histogram)
+            {
+                p->add_histogram(count);
+            }
+        }
+        for (const ChannelVector &channel : stats.channels)
+        {
+            training::v1::ChannelVector *c = out.add_channels();
+            c->set_node_id(channel.nodeId);
+            c->set_name(channel.name);
+            c->set_is_buffer(channel.isBuffer);
+            c->set_reduction(channel.reduction == ChannelReduction::OutNorm ? training::v1::CHANNEL_REDUCTION_OUT_NORM
+                                                                            : training::v1::CHANNEL_REDUCTION_VALUES);
+            c->mutable_values()->Add(channel.values.begin(), channel.values.end());
+        }
+        setIfPresent(stats.gradNormMean, [&out] { return out.mutable_grad_norm_mean(); });
+        setIfPresent(stats.gradNormMax, [&out] { return out.mutable_grad_norm_max(); });
+    }
+
+    LossConfig toLossVariant(const training::v1::LossConfig &loss)
     {
         switch (loss.config_case())
         {
         case training::v1::LossConfig::kCrossEntropy:
-            return CrossEntropyConfig{};
+        {
+            CrossEntropyConfig c;
+            c.classWeights.assign(loss.cross_entropy().class_weights().begin(),
+                                  loss.cross_entropy().class_weights().end());
+            return c;
+        }
         case training::v1::LossConfig::kMse:
             return MseLossConfig{};
         case training::v1::LossConfig::kDice:
-            return DiceLossConfig{};
+        {
+            DiceLossConfig c;
+            c.excludedClasses.assign(loss.dice().excluded_classes().begin(), loss.dice().excluded_classes().end());
+            return c;
+        }
         case training::v1::LossConfig::kFocal:
         {
             FocalLossConfig c;
             c.gamma = loss.focal().gamma();
             c.alpha = loss.focal().alpha();
+            c.classAlpha.assign(loss.focal().class_alpha().begin(), loss.focal().class_alpha().end());
             return c;
         }
         case training::v1::LossConfig::kCombo:
         {
             ComboLossConfig c;
             c.alpha = loss.combo().alpha();
+            c.excludedClasses.assign(loss.combo().excluded_classes().begin(), loss.combo().excluded_classes().end());
             return c;
         }
         case training::v1::LossConfig::kBoundary:
@@ -576,6 +694,23 @@ namespace
             break;
         }
         invalid("loss の種類が指定されていません");
+    }
+
+    // クラスごとの値の範囲もここで確かめる。クラス数との照合は、色表を読んだあと(TrainingJob)で行う
+    LossConfig toLoss(const training::v1::LossConfig &loss)
+    {
+        LossConfig config = toLossVariant(loss);
+        const std::vector<std::string> errors = lossClassValueErrors(config);
+        if (!errors.empty())
+        {
+            std::string message = "loss: ";
+            for (size_t i = 0; i < errors.size(); ++i)
+            {
+                message += (i == 0 ? "" : " / ") + errors[i];
+            }
+            invalid(message);
+        }
+        return config;
     }
 
     // ---- data_spec ----
@@ -711,6 +846,7 @@ StartTrainingCommand toStartTrainingCommand(const training::v1::StartTrainingReq
     command.saveLastEvery = request.save_last_every();
     command.lrScheduler = toLrScheduler(request.lr_scheduler());
     command.floatPrecision = toFloatPrecision(request.float_precision());
+    command.snapshot = toSnapshotConfig(request);
 
     if (request.dataset_path().empty())
     {
@@ -749,6 +885,18 @@ ModelGraphCheckRequest toModelGraphCheckRequest(const training::v1::ValidateMode
         invalid("data_spec が指定されていません");
     }
     result.dataSpec = toDataSpec(request.data_spec());
+    result.datasetPath = request.dataset_path();
+    return result;
+}
+
+DatasetClassesRequest toDatasetClassesRequest(const training::v1::ListDatasetClassesRequest &request)
+{
+    if (!request.has_annotation())
+    {
+        invalid("annotation が指定されていません");
+    }
+    DatasetClassesRequest result;
+    result.annotation = toAnnotation(request.annotation());
     result.datasetPath = request.dataset_path();
     return result;
 }
@@ -823,4 +971,18 @@ void fillStreamProgressResponse(const TrainingProcessSnapshot &snapshot, trainin
     response.set_total_elapsed_ms(report.totalElapsedMs);
     response.set_learning_rate(report.learningRate);
     fillMetrics(report.validation.taskMetrics, response);
+    if (report.modelStats.has_value())
+    {
+        fillModelStats(*report.modelStats, *response.mutable_model_stats());
+    }
+    for (const SnapshotRecord &record : report.snapshots)
+    {
+        training::v1::WeightSnapshot *snapshot = response.add_snapshots();
+        snapshot->set_epoch(record.epoch);
+        snapshot->set_is_init(record.isInit);
+        snapshot->set_is_fixed(record.isFixed);
+        snapshot->set_is_best(record.isBest);
+        snapshot->set_precision(toProtoSnapshotPrecision(record.precision));
+        snapshot->set_bytes(record.bytes);
+    }
 }

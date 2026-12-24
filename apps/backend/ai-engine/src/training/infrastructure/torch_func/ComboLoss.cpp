@@ -2,9 +2,12 @@
 
 #include <torch/torch.h>
 
-ComboLoss::ComboLoss(const int numClasses, const double alpha, const int64_t ignoreIndex)
+#include <utility>
+
+ComboLoss::ComboLoss(const int numClasses, const double alpha, const int64_t ignoreIndex,
+                     std::vector<uint32_t> excludedClasses)
     : _alpha(alpha),
-      _dice(numClasses, ignoreIndex),
+      _dice(numClasses, ignoreIndex, std::move(excludedClasses)),
       _crossEntropy(numClasses, /*gamma=*/0.0, /*alpha=*/1.0, ignoreIndex)
 {
 }

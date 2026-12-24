@@ -212,18 +212,27 @@ function ModelTable({
             </td>
             <td className={styles.number}>{model.completedEpochs}</td>
             <td>
-              {model.resumable ? (
-                <Link to={`/models/${encodeURIComponent(model.modelId)}`}>
-                  パラメータ一覧&学習再開
+              <div className={styles.rowActions}>
+                {model.resumable ? (
+                  <Link
+                    to={`/models/${encodeURIComponent(model.modelId)}`}
+                    className={styles.rowLink}
+                  >
+                    パラメータ一覧&学習再開
+                  </Link>
+                ) : (
+                  <span className={styles.muted} title="モデル構造が保存されていない古いモデルです">
+                    再開できません
+                  </span>
+                )}
+                {/* 学習の記録(グラフと表)は、再開できない古いモデルでも見られる */}
+                <Link
+                  to={`/models/${encodeURIComponent(model.modelId)}/history`}
+                  className={styles.rowLink}
+                >
+                  学習の記録
                 </Link>
-              ) : (
-                <span className={styles.muted} title="モデル構造が保存されていない古いモデルです">
-                  再開できません
-                </span>
-              )}
-              {' / '}
-              {/* 学習の記録(グラフと表)は、再開できない古いモデルでも見られる */}
-              <Link to={`/models/${encodeURIComponent(model.modelId)}/history`}>学習の記録</Link>
+              </div>
             </td>
             <td>
               <RemoveButton

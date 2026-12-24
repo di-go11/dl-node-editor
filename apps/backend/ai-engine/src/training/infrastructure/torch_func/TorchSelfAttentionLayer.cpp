@@ -1,4 +1,5 @@
 #include "training/infrastructure/torch_func/TorchSelfAttentionLayer.hpp"
+#include "training/infrastructure/torch_func/ModuleTensorNames.hpp"
 #include "training/infrastructure/torch_func/DeviceToTorch.hpp"
 #include "training/infrastructure/torch_func/TorchMultiheadAttentionCall.hpp"
 
@@ -20,6 +21,11 @@ std::vector<at::Tensor> TorchSelfAttentionLayer::forward(const std::vector<at::T
 std::vector<at::Tensor> TorchSelfAttentionLayer::parameters() const
 {
     return _attention->parameters();
+}
+
+std::vector<std::string> TorchSelfAttentionLayer::parameterNames() const
+{
+    return training::infrastructure::torch_func::parameterNamesOf(*_attention);
 }
 
 void TorchSelfAttentionLayer::setTrain(bool trainingMode)

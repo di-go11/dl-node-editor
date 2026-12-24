@@ -11,6 +11,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "training/entities/domain_objects/DatasetSplit.hpp"
 #include "training/entities/domain_objects/ImageAnnotationConfig.hpp"
@@ -155,6 +156,35 @@ int main()
             thrown = true;
         }
         check(thrown, "マスク: 無視する色がなければ void はエラー");
+    }
+
+    // ---------- クラス名(学習設定の画面で、損失のクラスごとの値の欄に出す) ----------
+    {
+        const std::vector<std::string> voc = loadDatasetClassNames(PascalVocConfig{}, "");
+        check(voc.size() == 21 && voc.front() == "background" && voc[15] == "person",
+              "クラス名: PascalVoc は VOC の 21 クラス(色表と同じ順)");
+        check(voc.size() == loadDatasetLabelMap(PascalVocConfig{}, "").entryCount(),
+              "クラス名: PascalVoc の数がクラス数と同じ");
+
+        const fs::path root = freshDir("dataset_label_map_test_class_names");
+        writeText(root / "labelmap.txt",
+                  "# label:color_rgb:parts:actions\nbackground:0,0,0::\n\n bloccolli :36,179,83::\ncatted_bloccolli:250,50,83::\n");
+        const std::vector<std::string> names = loadDatasetClassNames(OriginalConfig{}, root.string());
+        check(names == std::vector<std::string>{"background", "bloccolli", "catted_bloccolli"},
+              "クラス名: Original は labelmap.txt の行の順(コメント・空行を飛ばし、前後の空白を除く)");
+        check(names.size() == loadDatasetLabelMap(OriginalConfig{}, root.string()).entryCount(),
+              "クラス名: Original の数がクラス数と同じ");
+
+        bool thrown = false;
+        try
+        {
+            loadDatasetClassNames(OriginalConfig{}, freshDir("dataset_label_map_test_no_labelmap").string());
+        }
+        catch (const std::runtime_error &)
+        {
+            thrown = true;
+        }
+        check(thrown, "クラス名: labelmap.txt がなければ例外");
     }
 
     if (failureCount > 0)

@@ -1,5 +1,6 @@
 #include "checkpoint/infrastructure/fs/CheckpointLocation.hpp"
 
+#include <cstdio>
 #include <filesystem>
 #include <stdexcept>
 
@@ -31,4 +32,16 @@ std::vector<std::string> listCheckpointFiles(const std::string &outputDir, const
     }
 
     return checkpointFiles;
+}
+
+std::string snapshotDirPath(const std::string &outputDir, const std::string &modelId)
+{
+    return (std::filesystem::path(outputDir) / "snapshots" / modelId).string();
+}
+
+std::string snapshotFilePath(const std::string &outputDir, const std::string &modelId, unsigned int epoch)
+{
+    char name[32];
+    std::snprintf(name, sizeof(name), "e%05u.pt", epoch);
+    return (std::filesystem::path(snapshotDirPath(outputDir, modelId)) / name).string();
 }

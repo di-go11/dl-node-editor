@@ -46,6 +46,9 @@ export type HistoryEpoch = {
   readonly learningRate: number | null
   readonly epochElapsedMs: number
   readonly metrics: ProgressMetrics | null
+  /** モデル全体の勾配ノルム ‖∇θ‖₂ のバッチ平均・最大。記録する前の学習では null */
+  readonly gradNormMean: number | null
+  readonly gradNormMax: number | null
 }
 
 /**
@@ -72,6 +75,26 @@ export function historyLearningRatePoints(history: TrainingHistory): readonly Le
     epoch: epoch.epoch,
     learningRate: epoch.learningRate,
   }))
+}
+
+/** モデル全体の勾配ノルムのグラフの点。再開をまたいだエポックの扱いは loss と同じ */
+export type GradNormPoint = {
+  readonly epoch: number
+  readonly mean: number | null
+  readonly max: number | null
+}
+
+export function historyGradNormPoints(history: TrainingHistory): readonly GradNormPoint[] {
+  return latestEpochs(history).map((epoch) => ({
+    epoch: epoch.epoch,
+    mean: epoch.gradNormMean,
+    max: epoch.gradNormMax,
+  }))
+}
+
+/** 勾配ノルムを 1 エポックでも記録していれば true(記録する前の学習ではグラフを出さない) */
+export function hasGradNorm(points: readonly GradNormPoint[]): boolean {
+  return points.some((point) => point.mean !== null || point.max !== null)
 }
 
 /** mIoU(分類は accuracy)とクラスごとの値のグラフの点。再開をまたいだエポックの扱いは loss と同じ */

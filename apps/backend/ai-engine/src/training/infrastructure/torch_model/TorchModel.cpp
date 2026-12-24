@@ -12,6 +12,7 @@
 
 #include <torch/torch.h>
 
+#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -67,6 +68,7 @@ TorchModel::TorchModel(const ValidatedModelGraph &graph, ILayerBuilder &builder,
         auto layer = builder.build(node.spec);
         layer->to(_device);
         _layers.push_back(std::move(layer));
+        _nodeIds.push_back(node.id);
 
         // 層の forward に渡す順(入力ポートの順)に、接続元を並べる。
         // 同じポートに複数つながる場合(Add / Concat)は、つないだ順に並ぶ。
@@ -136,6 +138,30 @@ void TorchModel::writeTo(ICheckpointWriter &archive) const
     {
         out.write("model_param_" + std::to_string(i), params[i]);
     }
+
+    // BatchNorm の running_mean / running_var / num_batches_tracked。
+    // これがないと、読み直したモデルの eval モードの出力が保存前と変わる(統計量が初期値になる)。
+    const std::vector<at::Tensor> bufs = buffers();
+    out.write("model_buffer_count", torch::tensor(static_cast<int64_t>(bufs.size())));
+    for (std::size_t i = 0; i < bufs.size(); ++i)
+    {
+        out.write("model_buffer_" + std::to_string(i), bufs[i]);
+    }
+}
+
+namespace
+{
+    // 読み込んだテンソルの形がモデルと同じかを確かめる。copy_ はブロードキャストが効くので、
+    // 確かめないと形が違っても黙って通ってしまう。
+    void requireSameShape(const at::Tensor &current, const at::Tensor &loaded, const std::string &what, std::size_t index)
+    {
+        if (current.sizes() != loaded.sizes())
+        {
+            throw std::runtime_error(
+                "TorchModel::readFrom: " + what + " " + std::to_string(index) + " の形が一致しません (archive=" +
+                c10::str(loaded.sizes()) + ", model=" + c10::str(current.sizes()) + ")");
+        }
+    }
 }
 
 void TorchModel::readFrom(ICheckpointReader &archive)
@@ -161,10 +187,40 @@ void TorchModel::readFrom(ICheckpointReader &archive)
     {
         at::Tensor loaded;
         in.read("model_param_" + std::to_string(i), loaded);
+        requireSameShape(current[i], loaded, "parameter", i);
         // checkpoint は別 device で保存されていることがある(CPU 保存 → GPU 再開 等)。
         // copy_ は cross-device を吸収するが、意図を明示するため現行 param の
-        // device へ揃えてから書き戻す。
+        // device へ揃えてから書き戻す。fp16 で保存したスナップショットも、ここで fp32 に戻る。
         current[i].copy_(loaded.to(current[i].device()));
+    }
+
+    // buffer(BatchNorm の統計量)。BN の統計量を保存する前の checkpoint にはキーがない。
+    std::vector<at::Tensor> currentBuffers = buffers();
+    at::Tensor bufferCountTensor;
+    if (!in.try_read("model_buffer_count", bufferCountTensor))
+    {
+        if (!currentBuffers.empty())
+        {
+            std::cerr << "[warn] checkpoint に BatchNorm の統計量がありません(旧形式)。"
+                         "eval モードの出力は保存時と一致しません"
+                      << std::endl;
+        }
+        return;
+    }
+    const auto storedBufferCount = static_cast<std::size_t>(bufferCountTensor.item<int64_t>());
+    if (storedBufferCount != currentBuffers.size())
+    {
+        throw std::runtime_error(
+            "TorchModel::readFrom: buffer count mismatch (archive=" +
+            std::to_string(storedBufferCount) + ", model=" + std::to_string(currentBuffers.size()) + ")");
+    }
+    for (std::size_t i = 0; i < currentBuffers.size(); ++i)
+    {
+        at::Tensor loaded;
+        in.read("model_buffer_" + std::to_string(i), loaded);
+        requireSameShape(currentBuffers[i], loaded, "buffer", i);
+        // num_batches_tracked は int64。copy_ は型ごとそのまま入る
+        currentBuffers[i].copy_(loaded.to(currentBuffers[i].device()));
     }
 }
 
@@ -193,4 +249,38 @@ std::vector<at::Tensor> TorchModel::parameters() const
         params.insert(params.end(), layerParams.begin(), layerParams.end());
     }
     return params;
+}
+
+std::vector<at::Tensor> TorchModel::buffers() const
+{
+    std::vector<at::Tensor> bufs;
+    for (const auto &layer : _layers)
+    {
+        std::vector<at::Tensor> layerBuffers = layer->buffers();
+        bufs.insert(bufs.end(), layerBuffers.begin(), layerBuffers.end());
+    }
+    return bufs;
+}
+
+std::vector<NodeTensorLayout> TorchModel::nodeTensorLayout() const
+{
+    std::vector<NodeTensorLayout> layout;
+    std::size_t parameterOffset = 0;
+    std::size_t bufferOffset = 0;
+    for (std::size_t i = 0; i < _layers.size(); ++i)
+    {
+        NodeTensorLayout node;
+        node.nodeId = _nodeIds[i];
+        node.parameterOffset = parameterOffset;
+        node.parameterNames = _layers[i]->parameterNames();
+        node.bufferOffset = bufferOffset;
+        node.bufferNames = _layers[i]->bufferNames();
+        parameterOffset += node.parameterNames.size();
+        bufferOffset += node.bufferNames.size();
+        if (!node.parameterNames.empty() || !node.bufferNames.empty())
+        {
+            layout.push_back(std::move(node));
+        }
+    }
+    return layout;
 }

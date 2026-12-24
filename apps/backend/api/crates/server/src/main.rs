@@ -2,13 +2,13 @@ use adapters::GrpcCapabilityProvider;
 use adapters::GrpcTrainingProgressProvider;
 use adapters::GrpcTrainingStarter;
 use adapters::GrpcTrainingStopper;
-use adapters::GrpcWeightFileRemover;
 use adapters::connect_database;
 use adapters::http::AppState;
 use adapters::http::HttpConfig;
 use adapters::http::router;
 use adapters::training::{recording_channel, run_recording_worker};
 use adapters::{FileDatasetSaver, SqliteDatasetRepository, UuidDatasetIdGenerator};
+use adapters::{GrpcWeightAnalyzer, GrpcWeightFileRemover};
 use adapters::{SqliteTrainingRepository, UuidModelGenerator};
 use entities::training::JobId;
 use std::eprintln;
@@ -16,9 +16,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tonic::transport::Channel;
 use usecases::capabilities::GetCapabilities;
+use usecases::dataset::read_dataset_classes::ReadDatasetClasses;
 use usecases::dataset::read_datasets_summary::ReadDatasetsSummary;
 use usecases::dataset::upload_dataset::UploadDataset;
-use usecases::model::{GetModelHistory, GetModelSummary, GetModelTrainingConfig, RemoveModel};
+use usecases::model::{
+    AnalyzeWeights, GetModelHistory, GetModelStats, GetModelSummary, GetModelTrainingConfig,
+    RemoveModel, RemoveSnapshots,
+};
 use usecases::training::{
     GetTrainingProcess, RecordTrainingProgress, ResumeProgressRecordings, ResumeTraining,
     StartTraining, StopTraining, ValidateTrainingConfig,
@@ -140,11 +144,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_dataset_summary: Arc::new(ReadDatasetsSummary::new(SqliteDatasetRepository::new(
             pool.clone(),
         ))),
+        // データセットのクラス名。dataset_id からパスを引き、クラスは C++ に数えてもらう
+        read_dataset_classes: Arc::new(ReadDatasetClasses::new(
+            SqliteDatasetRepository::new(pool.clone()),
+            GrpcTrainingStarter::new(channel.clone()),
+        )),
         // モデルの削除。重みファイルを C++ に消してもらってから、DB の行を消す
         remove_model: Arc::new(RemoveModel::new(
             SqliteTrainingRepository::new(pool.clone()),
             GrpcWeightFileRemover::new(channel.clone()),
             SqliteTrainingRepository::new(pool.clone()),
+        )),
+        // 層ごとの学習の状態とスナップショットの一覧
+        get_model_stats: Arc::new(GetModelStats::new(SqliteTrainingRepository::new(
+            pool.clone(),
+        ))),
+        // スナップショットの削除。ファイルを C++ に消してもらってから、weight_snapshots の行を消す
+        remove_snapshots: Arc::new(RemoveSnapshots::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightFileRemover::new(channel.clone()),
+            SqliteTrainingRepository::new(pool.clone()),
+        )),
+        // 最適化軌跡と損失ランドスケープ。地形には DB の学習設定(データセット・loss)を一緒に送る
+        analyze_weights: Arc::new(AnalyzeWeights::new(
+            SqliteTrainingRepository::new(pool.clone()),
+            GrpcWeightAnalyzer::new(channel.clone()),
         )),
     };
 

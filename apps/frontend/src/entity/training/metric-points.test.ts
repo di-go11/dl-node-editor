@@ -32,6 +32,8 @@ const progress = (patch: Partial<TrainingProgress>): TrainingProgress => ({
   totalElapsedMs: 0,
   errorMessage: null,
   learningRate: null,
+  modelStats: null,
+  snapshots: [],
   ...patch,
 })
 

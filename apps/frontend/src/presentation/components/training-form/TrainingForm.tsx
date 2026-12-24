@@ -12,12 +12,21 @@ import { FLOAT_PRECISIONS, isFloatPrecision } from '../../../entity/training/flo
 import type { LossInput, LossKind } from '../../../entity/training/loss'
 import { LOSS_TYPES } from '../../../entity/training/loss'
 import { OPTIMIZER_TYPES } from '../../../entity/training/optimizer'
+import {
+  isSnapshotPolicy,
+  isSnapshotPrecision,
+  SNAPSHOT_BEST_MIN_INTERVAL_DEF,
+  SNAPSHOT_POLICIES,
+  SNAPSHOT_PRECISIONS,
+} from '../../../entity/training/snapshot'
 import type { TrainingSettings } from '../../../entity/training/training-settings'
 import { TRAINING_NUMBER_DEFS } from '../../../entity/training/training-settings'
 import type { Issue } from '../../../entity/validation/issue'
 import { ParamField } from '../param-form/ParamField'
 
+import type { DatasetClassesState } from '../dataset/use-dataset-classes'
 import { DatasetField } from './DatasetField'
+import { LossClassField } from './LossClassField'
 import { LrSchedulerField } from './LrSchedulerField'
 import styles from './TrainingForm.module.css'
 import type { UseDatasets } from '../dataset/use-datasets'
@@ -55,6 +64,11 @@ export type TrainingFormProps = {
   readonly bf16Devices?: readonly string[] | null
   /** データセットの選択肢(useDatasets の結果)。新規学習でだけ使う(再開ではデータセットを変えられない) */
   readonly datasets?: UseDatasets
+  /**
+   * 選んだデータセットのクラス名(useDatasetClasses の結果)。損失のクラスごとの値の行の名前に使う。
+   * 省略すればクラス名を出さない(値はクラス ID の順に並べる)
+   */
+  readonly datasetClasses?: DatasetClassesState
   /** 学習再開のフォームにする(省略すれば新規学習) */
   readonly resume?: {
     /** 前回までに完了したエポック数 */
@@ -145,6 +159,7 @@ export function TrainingForm({
   deviceIds,
   bf16Devices = null,
   datasets,
+  datasetClasses,
   resume,
 }: TrainingFormProps) {
   const deviceId = useId()
@@ -305,6 +320,32 @@ export function TrainingForm({
         hint={
           <p className={styles.hint}>{LOSS_INPUT_HINT[LOSS_TYPES[settings.loss.kind].input]}</p>
         }
+        footer={
+          <LossClassField
+            kind={settings.loss.kind}
+            value={settings.lossClasses}
+            onChange={(update) => onChange((s) => ({ ...s, lossClasses: update(s.lossClasses) }))}
+            classes={
+              datasetClasses ??
+              (resume === undefined
+                ? { status: 'unavailable' }
+                : {
+                    status: 'unavailable',
+                    reason: '学習再開ではクラス名を出しません。値はクラス ID の順です。',
+                  })
+            }
+            messages={issues
+              .filter(
+                (issue) =>
+                  issue.code === 'training/loss-class-invalid' ||
+                  (issue.code === 'training/server-rejected' &&
+                    /^loss\.[a-z_]+\.(class_weights|excluded_classes|class_alpha)/.test(
+                      issue.field ?? '',
+                    )),
+              )
+              .map((issue) => issue.message)}
+          />
+        }
       />
 
       <fieldset className={styles.fieldset}>
@@ -369,9 +410,97 @@ export function TrainingForm({
           }))}
       </fieldset>
 
+      <SnapshotFields settings={settings} onChange={onChange} resuming={resuming} />
+
       {/* データの仕様は再開では変えられない(出力チャンネル数や前回の条件と合わなくなる) */}
       {!resuming && <DataSpecFields settings={settings} onChange={onChange} issues={issues} />}
     </div>
+  )
+}
+
+/**
+ * 重みのスナップショットの欄(保存の方針・精度・best の間隔)。再開でも変えてよい。
+ * best / last の checkpoint とは別に、決まったエポックの重みを残す(後から特徴を計算する・seed をまたいで比べる)
+ */
+function SnapshotFields({
+  settings,
+  onChange,
+  resuming,
+}: Pick<TrainingFormProps, 'settings' | 'onChange'> & { readonly resuming: boolean }) {
+  const policyId = useId()
+  const precisionId = useId()
+  const numberField = numberFieldOf(onChange)
+  const snapshot = settings.snapshot
+
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend className={styles.legend}>
+        重みのスナップショット
+        <span className={styles.name}>snapshot</span>
+      </legend>
+      <div className={styles.field}>
+        <label htmlFor={policyId} className={styles.label}>
+          保存するエポック
+          <span className={styles.name}>policy</span>
+        </label>
+        <select
+          id={policyId}
+          className={styles.select}
+          value={snapshot.policy}
+          onChange={(event) => {
+            const policy = event.target.value
+            if (isSnapshotPolicy(policy)) {
+              onChange((s) => ({ ...s, snapshot: { ...s.snapshot, policy } }))
+            }
+          }}
+        >
+          {Object.entries(SNAPSHOT_POLICIES).map(([key, def]) => (
+            <option key={key} value={key}>
+              {def.label}
+            </option>
+          ))}
+        </select>
+        <p className={styles.hint}>{SNAPSHOT_POLICIES[snapshot.policy].description}</p>
+        {resuming && snapshot.policy !== 'none' && (
+          <p className={styles.hint}>
+            再開では初期の重み(エポック 0)は保存しません(新規学習のときに保存したものを使います)。
+          </p>
+        )}
+      </div>
+      {snapshot.policy !== 'none' && (
+        <div className={styles.field}>
+          <label htmlFor={precisionId} className={styles.label}>
+            保存する精度
+            <span className={styles.name}>precision</span>
+          </label>
+          <select
+            id={precisionId}
+            className={styles.select}
+            value={snapshot.precision}
+            onChange={(event) => {
+              const precision = event.target.value
+              if (isSnapshotPrecision(precision)) {
+                onChange((s) => ({ ...s, snapshot: { ...s.snapshot, precision } }))
+              }
+            }}
+          >
+            {Object.entries(SNAPSHOT_PRECISIONS).map(([key, def]) => (
+              <option key={key} value={key}>
+                {def.label}
+              </option>
+            ))}
+          </select>
+          <p className={styles.hint}>{SNAPSHOT_PRECISIONS[snapshot.precision].description}</p>
+        </div>
+      )}
+      {snapshot.policy === 'fixed_and_best' &&
+        numberField(
+          'best_min_interval',
+          SNAPSHOT_BEST_MIN_INTERVAL_DEF,
+          snapshot.bestMinInterval,
+          (s, bestMinInterval) => ({ ...s, snapshot: { ...s.snapshot, bestMinInterval } }),
+        )}
+    </fieldset>
   )
 }
 

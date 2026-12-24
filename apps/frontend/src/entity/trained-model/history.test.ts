@@ -21,6 +21,8 @@ const epoch = (patch: Partial<HistoryEpoch>): HistoryEpoch => ({
   valLoss: 0.6,
   learningRate: 1e-3,
   epochElapsedMs: 1000,
+  gradNormMean: null,
+  gradNormMax: null,
   metrics: {
     kind: 'segmentation',
     pixelAcc: 0.9,

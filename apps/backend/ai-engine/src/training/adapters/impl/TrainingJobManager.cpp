@@ -30,6 +30,19 @@ TrainingJobManager::~TrainingJobManager()
     }
 }
 
+bool TrainingJobManager::hasRunningJob()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    for (const auto &[jobId, job] : _jobs)
+    {
+        if (!job.finished->load())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string TrainingJobManager::start(const StartTrainingCommand &command)
 {
     std::lock_guard<std::mutex> lock(_mutex);

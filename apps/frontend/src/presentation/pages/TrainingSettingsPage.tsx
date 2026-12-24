@@ -9,6 +9,7 @@ import { useCapabilities } from '../components/header/use-capabilities'
 import { LogPanel } from '../components/log/LogPanel'
 import { TrainingForm } from '../components/training-form/TrainingForm'
 import { useDatasets } from '../components/dataset/use-datasets'
+import { useDatasetClasses } from '../components/dataset/use-dataset-classes'
 import { useEditorStore } from '../stores/editor-store-context'
 
 import styles from './TrainingSettingsPage.module.css'
@@ -71,6 +72,10 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
     [capabilities],
   )
 
+  // 選んだデータセットのクラス名。損失のクラスごとの値の行の名前と、値の数の照合に使う
+  const datasetClasses = useDatasetClasses(settings.datasetId, settings.dataSpec.annotation.kind)
+  const classNames = datasetClasses.status === 'ready' ? datasetClasses.classes : null
+
   // 入力欄の横に出す問題。チェックのボタンを押さなくても、入力のたびに計算して見せる
   const formIssues = useMemo(
     () =>
@@ -78,8 +83,9 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
         settings,
         ...(deviceIds === null ? {} : { availableDevices: deviceIds }),
         ...(bf16Devices === null ? {} : { bf16Devices }),
+        ...(classNames === null ? {} : { datasetClasses: classNames }),
       }).issues,
-    [settings, deviceIds, bf16Devices],
+    [settings, deviceIds, bf16Devices, classNames],
   )
 
   const run = useTrainingRun(deviceIds ?? undefined, bf16Devices ?? undefined)
@@ -100,7 +106,9 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
         </span>
         <div className={styles.spacer} />
         {run.state.kind === 'running' && (
-          <Link to={`/progress/${encodeURIComponent(run.state.jobId)}`}>進捗を見る</Link>
+          <Link to={`/progress/${encodeURIComponent(run.state.jobId)}`} className={styles.back}>
+            進捗を見る
+          </Link>
         )}
         <button
           type="button"
@@ -132,6 +140,7 @@ function TrainingSettingsContent({ settings }: { readonly settings: TrainingSett
           deviceIds={deviceIds}
           bf16Devices={bf16Devices}
           datasets={datasets}
+          datasetClasses={datasetClasses}
         />
       </main>
 

@@ -43,6 +43,8 @@ describe('appendLossPoint', () => {
     totalElapsedMs: 0,
     errorMessage: null,
     learningRate: null,
+    modelStats: null,
+    snapshots: [],
     ...patch,
   })
 
@@ -84,6 +86,8 @@ describe('appendLearningRatePoint', () => {
     totalElapsedMs: 0,
     errorMessage: null,
     learningRate: 1e-3,
+    modelStats: null,
+    snapshots: [],
     ...patch,
   })
 

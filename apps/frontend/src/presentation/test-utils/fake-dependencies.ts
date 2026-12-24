@@ -1,4 +1,4 @@
-import { apiOk } from '../../application/ports/api-result'
+import { apiError, apiOk } from '../../application/ports/api-result'
 import type { DatasetSummary } from '../../entity/dataset/dataset'
 import { defaultNodeCatalog } from '../../entity/node-catalog/entries'
 import { defaultTrainingSettings } from '../../entity/training/training-settings'
@@ -56,9 +56,30 @@ export function fakeDependencies(overrides: Partial<Dependencies> = {}): Depende
       resume: () => Promise.resolve(apiOk({ jobId: 'job-1', status: 'running' })),
       remove: () => Promise.resolve(apiOk(null)),
     },
+    // 層ごとの記録・スナップショットはなし。グラフも分からない(ノードの ID だけで表示する)
+    modelStatsApi: {
+      getLayerStats: () => Promise.resolve(apiOk([])),
+      getParameterStats: () => Promise.resolve(apiOk([])),
+      getChannelVectors: () => Promise.resolve(apiOk([])),
+      getSnapshots: () => Promise.resolve(apiOk({ snapshots: [], totalBytes: 0 })),
+      removeSnapshots: () => Promise.resolve(apiOk(null)),
+      getGraphOutline: () => Promise.resolve(apiOk(null)),
+    },
+    // 重みの解析は、スナップショットのないモデルと同じく失敗する(テストで上書きする)
+    weightAnalysisApi: {
+      getTrajectory: () =>
+        Promise.resolve(
+          apiError({ kind: 'http', status: 409, message: 'スナップショットがありません' }),
+        ),
+      computeLossLandscape: () =>
+        Promise.resolve(
+          apiError({ kind: 'http', status: 409, message: 'スナップショットがありません' }),
+        ),
+    },
     datasetApi: {
       list: () => Promise.resolve(apiOk(FAKE_DATASETS)),
       upload: () => Promise.resolve(apiOk(null)),
+      classes: () => Promise.resolve(apiOk(['background', 'bloccolli', 'catted_bloccolli'])),
     },
     ...overrides,
   }

@@ -3,7 +3,7 @@ use crate::pb::training::v1::{self as training_pb};
 use entities::training::config::TrainingConfig;
 use entities::training::config::{
     FloatPrecision, LearningRateScheduler, LearningRateSchedulerConfig, LearningRateUpdateInterval,
-    Loss, Optimizer,
+    Loss, Optimizer, SnapshotConfig, SnapshotPolicy, SnapshotPrecision,
 };
 use entities::training::JobId;
 
@@ -43,6 +43,33 @@ impl From<&TrainingConfig> for training_pb::StartTrainingRequest {
             lr_scheduler: Some((&value.lr_scheduler).into()),
             // 再開でも今回の要求の精度を送る(再開で精度を変えてよい)
             float_precision: training_pb::FloatPrecision::from(value.float_precision) as i32,
+            // 再開でも今回の要求の設定を送る(再開で変えてよい)
+            snapshot: Some(value.snapshot.into()),
+        }
+    }
+}
+
+// スナップショットの設定のドメインを proto に変換する
+impl From<SnapshotConfig> for training_pb::SnapshotConfig {
+    fn from(value: SnapshotConfig) -> Self {
+        let policy = match value.policy {
+            SnapshotPolicy::Fixed => training_pb::SnapshotPolicy::Fixed,
+            SnapshotPolicy::None => training_pb::SnapshotPolicy::None,
+            SnapshotPolicy::FixedAndBest => training_pb::SnapshotPolicy::FixedAndBest,
+        };
+        training_pb::SnapshotConfig {
+            policy: policy as i32,
+            precision: training_pb::SnapshotPrecision::from(value.precision) as i32,
+            best_min_interval: value.best_min_interval,
+        }
+    }
+}
+
+impl From<SnapshotPrecision> for training_pb::SnapshotPrecision {
+    fn from(value: SnapshotPrecision) -> Self {
+        match value {
+            SnapshotPrecision::Fp32 => training_pb::SnapshotPrecision::Fp32,
+            SnapshotPrecision::Fp16 => training_pb::SnapshotPrecision::Fp16,
         }
     }
 }
@@ -147,24 +174,37 @@ impl From<&Optimizer> for training_pb::OptimizerConfig {
 impl From<&Loss> for training_pb::LossConfig {
     fn from(value: &Loss) -> Self {
         match value {
-            Loss::CrossEntropy => training_pb::LossConfig {
-                config: Some(LossConfig::CrossEntropy(training_pb::CrossEntropyConfig {})),
+            Loss::CrossEntropy { class_weights } => training_pb::LossConfig {
+                config: Some(LossConfig::CrossEntropy(training_pb::CrossEntropyConfig {
+                    class_weights: class_weights.clone(),
+                })),
             },
             Loss::Mse => training_pb::LossConfig {
                 config: Some(LossConfig::Mse(training_pb::MseLossConfig {})),
             },
-            Loss::Dice => training_pb::LossConfig {
-                config: Some(LossConfig::Dice(training_pb::DiceLossConfig {})),
+            Loss::Dice { excluded_classes } => training_pb::LossConfig {
+                config: Some(LossConfig::Dice(training_pb::DiceLossConfig {
+                    excluded_classes: excluded_classes.clone(),
+                })),
             },
-            Loss::Focal { gamma, alpha } => training_pb::LossConfig {
+            Loss::Focal {
+                gamma,
+                alpha,
+                class_alpha,
+            } => training_pb::LossConfig {
                 config: Some(LossConfig::Focal(training_pb::FocalLossConfig {
                     gamma: *gamma,
                     alpha: *alpha,
+                    class_alpha: class_alpha.clone(),
                 })),
             },
-            Loss::Combo { alpha } => training_pb::LossConfig {
+            Loss::Combo {
+                alpha,
+                excluded_classes,
+            } => training_pb::LossConfig {
                 config: Some(LossConfig::Combo(training_pb::ComboLossConfig {
                     alpha: *alpha,
+                    excluded_classes: excluded_classes.clone(),
                 })),
             },
             Loss::Boundary => training_pb::LossConfig {

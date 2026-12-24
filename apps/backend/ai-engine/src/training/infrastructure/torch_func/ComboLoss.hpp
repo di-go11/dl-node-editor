@@ -5,6 +5,7 @@
 #include "training/infrastructure/torch_func/FocalLoss.hpp"
 
 #include <cstdint>
+#include <vector>
 
 // Combo Loss = alpha * CrossEntropy + (1-alpha) * DiceLoss。
 //
@@ -17,7 +18,8 @@ class ComboLoss : public ILoss
 {
 public:
     // alpha: Cross Entropy 項の重み。(1-alpha) が Dice 項の重み。
-    ComboLoss(int numClasses, double alpha = 0.5, int64_t ignoreIndex = 255);
+    // excludedClasses: Dice 項の平均から外すクラス ID(DiceLoss と同じ)。Cross Entropy 項には影響しない。
+    ComboLoss(int numClasses, double alpha = 0.5, int64_t ignoreIndex = 255, std::vector<uint32_t> excludedClasses = {});
     void lossOut(const at::Tensor &predicted, const at::Tensor &target, at::Tensor &output) override;
 
 private:

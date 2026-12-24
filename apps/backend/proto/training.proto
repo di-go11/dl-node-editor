@@ -2,6 +2,7 @@ syntax = "proto3";
 package training.v1;
 
 import "model_graph.proto";
+import "google/protobuf/wrappers.proto";
 
 // FAILED_PRECONDITION の理由は、トレーラーのメタデータ error-reason で区別する(StartTraining / ValidateModelGraph):
 //   resume_precondition  … 再開の条件を満たさない(checkpoint がない・読めない、指定のエポック数まで学習済み)
@@ -16,6 +17,10 @@ service TrainingService {
     // 学習を始めずに、モデルのグラフの構造と形を検証する(単項)。GPU は使わず、学習中でも呼べる。
     // 見つかった問題は status ではなく応答の violations で返す(問題があっても OK)。
     rpc ValidateModelGraph(ValidateModelGraphRequest) returns (ValidateModelGraphResponse);
+    // データセットのクラス名を、クラス ID の順に返す(単項)。クラス数と同じ規則で決める
+    // (pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+    // labelmap.txt が読めなければ FAILED_PRECONDITION(error-reason は dataset_unreadable)
+    rpc ListDatasetClasses(ListDatasetClassesRequest) returns (ListDatasetClassesResponse);
 }
 
 // ---StartTrainingRequest---
@@ -61,11 +66,20 @@ message LearningRateSchedulerConfig {
 
 // ---loss---
 
-message CrossEntropyConfig {}
+// クラスごとの値(class_weights / excluded_classes / class_alpha)は任意。空なら使わない(いまと同じ計算)。
+// 入れるときは、クラス ID(0 〜 クラス数 - 1)の順に並べる。数がクラス数と合わなければ学習を始めない。
+// 背景が画素の大半を占めるデータで、背景の寄与を下げるために使う(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md)。
+
+// class_weights: クラスごとの重み。0 以上で、少なくとも 1 つは 0 より大きい。平均は Σ w·loss / Σ w
+message CrossEntropyConfig { repeated double class_weights = 1; }
 message MseLossConfig {}
-message DiceLossConfig {}
-message FocalLossConfig { double gamma = 1; double alpha = 2; }
-message ComboLossConfig { double alpha = 1; } // Cross Entropy 項の重み。(1-alpha) が Dice 項の重み。送る側が必ず値を埋める(未設定だと 0.0 になる)
+// excluded_classes: Dice の平均から外すクラス ID。重複なし。全部は外せない
+message DiceLossConfig { repeated uint32 excluded_classes = 1; }
+// class_alpha: クラスごとの α(0 以上 1 以下、少なくとも 1 つは 0 より大きい)。入れたときは alpha を使わない
+message FocalLossConfig { double gamma = 1; double alpha = 2; repeated double class_alpha = 3; }
+// alpha: Cross Entropy 項の重み。(1-alpha) が Dice 項の重み。送る側が必ず値を埋める(未設定だと 0.0 になる)
+// excluded_classes: Dice 項の平均から外すクラス ID(DiceLossConfig と同じ)
+message ComboLossConfig { double alpha = 1; repeated uint32 excluded_classes = 2; }
 message BoundaryLossConfig {}
 
 // 並び順は C++ の LossConfig(std::variant)/ LossType と対応させる。
@@ -129,6 +143,27 @@ message DataSpec { oneof spec { ImageSpec image = 1; } } //データのvariant
 // (proto3 の optional はシステムの protoc 3.12 では実験フラグが必要なため使わない)。
 message Seed { uint64 value = 1; }
 
+// ---snapshot---
+// 重みのスナップショット(docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (D))。
+// エポックは「終了したエポック数」(1 始まり)。学習開始前の初期の重みは 0。
+
+enum SnapshotPolicy {
+    SNAPSHOT_POLICY_FIXED = 0;          // 既定。0(初期の重み)、2 の累乗のエポック、最終エポック、学習でいちばん良かったエポック
+    SNAPSHOT_POLICY_NONE = 1;           // 保存しない
+    SNAPSHOT_POLICY_FIXED_AND_BEST = 2; // FIXED に加えて、best が更新されたエポック(best_min_interval で間引く。最後の best は間引かない)
+}
+
+enum SnapshotPrecision {
+    SNAPSHOT_PRECISION_FP32 = 0; // 既定
+    SNAPSHOT_PRECISION_FP16 = 1; // 初期の重み(0)は指定によらず fp32
+}
+
+message SnapshotConfig {
+    SnapshotPolicy policy = 1;
+    SnapshotPrecision precision = 2;
+    uint32 best_min_interval = 3; // FIXED_AND_BEST のときだけ使う。前の best のスナップショットから何エポック空けるか。0 なら間引かない
+}
+
 // ---merge---
 
 message StartTrainingRequest {
@@ -151,6 +186,7 @@ message StartTrainingRequest {
     bool resume = 14; // 再開するかしないか
     LearningRateSchedulerConfig lr_scheduler = 15;
     FloatPrecision float_precision = 16;
+    SnapshotConfig snapshot = 17; // 未設定なら既定(FIXED・FP32)
 }
 
 message StartTrainingResponse {
@@ -182,6 +218,76 @@ message StreamProgressResponse{
     // このエポックの最後のバッチで使った学習率(Optimizer から読んだ値。スケジューラなしなら optimizer の設定値)。
     // 1 エポックも終わっていない(epoch = 0)ときは 0
     double learning_rate = 10;
+    // 層ごとの学習の状態(集計しない ai-engine では未設定)
+    ModelStats model_stats = 11;
+    // このエポックの後に保存したスナップショット。最初のエポックには学習開始前の初期の重み(epoch 0)も入る
+    repeated WeightSnapshot snapshots = 12;
+}
+
+// ---層ごとの学習の状態---
+// docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (A)〜(C)。
+// 値がない(勾配がない・初期の重みが分からない など)ものは DoubleValue を未設定にする(0 とは区別する)。
+// 重みや勾配が NaN / Inf になったときは、double にも NaN / Inf がそのまま入る。
+
+// (A) ノード 1 つの値。パラメータを持つノードだけ、層の並び順(graph.nodes の順)
+message LayerEpochStats {
+    string node_id = 1;
+    google.protobuf.DoubleValue grad_norm_mean = 2;         // バッチごとの ‖∇θ_n‖₂ の平均(NaN / Inf のバッチを除く)
+    google.protobuf.DoubleValue grad_norm_max = 3;
+    double weight_norm = 4;                                 // エポックの終わりの ‖θ_n‖₂
+    google.protobuf.DoubleValue update_ratio = 5;           // 最後のバッチの ‖Δθ_n‖₂ / ‖θ_n‖₂
+    uint32 nonfinite_batches = 6;                           // 勾配に NaN / Inf があったバッチの数
+    google.protobuf.DoubleValue distance_from_init = 7;     // ‖θ_n − θ_n(0)‖₂ / ‖θ_n(0)‖₂
+    google.protobuf.DoubleValue cosine_to_init = 8;         // θ_n と θ_n(0) のコサイン類似度
+    google.protobuf.DoubleValue distance_from_previous = 9; // ‖θ_n − θ_n(前のエポック)‖₂ / ‖θ_n(前のエポック)‖₂
+}
+
+// (B) パラメータ・buffer 1 つの要約
+message ParameterEpochStats {
+    string node_id = 1;
+    string name = 2;                // weight / bias / running_mean / running_var など
+    bool is_buffer = 3;
+    repeated int64 shape = 4;
+    uint64 numel = 5;
+    double l2_norm = 6;
+    double mean = 7;
+    double std = 8;                 // 母標準偏差
+    double min = 9;
+    double max = 10;
+    double near_zero_ratio = 11;    // |x| < 1e-3 の割合
+    repeated uint64 histogram = 12; // [min, max] を 32 等分した区間ごとの個数。min / max が NaN / Inf なら空
+}
+
+enum ChannelReduction {
+    CHANNEL_REDUCTION_VALUES = 0;   // 1 次元の値そのもの(bias、BN の γ・β・running_mean・running_var)
+    CHANNEL_REDUCTION_OUT_NORM = 1; // 2 次元以上の、出力チャネル(0 番目の次元)ごとの L2 ノルム(Conv / Linear の weight)
+}
+
+// (C) パラメータ・buffer 1 つの、チャネルごとのベクトル
+message ChannelVector {
+    string node_id = 1;
+    string name = 2;
+    bool is_buffer = 3;
+    ChannelReduction reduction = 4;
+    repeated float values = 5;
+}
+
+message ModelStats {
+    repeated LayerEpochStats layers = 1;
+    repeated ParameterEpochStats parameters = 2;
+    repeated ChannelVector channels = 3;
+    google.protobuf.DoubleValue grad_norm_mean = 4; // モデル全体の ‖∇θ‖₂ のバッチ平均
+    google.protobuf.DoubleValue grad_norm_max = 5;
+}
+
+// (D) 保存したスナップショット 1 つ
+message WeightSnapshot {
+    uint32 epoch = 1;  // 終了したエポック数。初期の重みは 0
+    bool is_init = 2;
+    bool is_fixed = 3;
+    bool is_best = 4;
+    SnapshotPrecision precision = 5;
+    uint64 bytes = 6;  // ファイルの大きさ
 }
 
 message SegmentationMetrics{
@@ -231,6 +337,17 @@ message GraphViolation {
 
 message ValidateModelGraphResponse {
     repeated GraphViolation violations = 1; // 空なら問題なし
+}
+
+// ---ListDatasetClasses---
+
+message ListDatasetClassesRequest {
+    ImageAnnotationConfig annotation = 1; // データセットの形式(クラスの決め方が変わる)
+    string dataset_path = 2;
+}
+
+message ListDatasetClassesResponse {
+    repeated string class_names = 1; // クラス ID の順(添字 = クラス ID)
 }
 
 // 順伝播の計算精度

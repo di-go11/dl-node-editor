@@ -2,6 +2,7 @@
 // torch に依存しない(ai_engine_grpc / ai_engine_proto と、グラフの検証の GraphValidation.cpp だけをリンクする)。
 
 #include "api/grpc/TrainingProtoMapper.hpp"
+#include "training/entities/domain_objects/LossClassSettings.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -839,6 +840,122 @@ int main()
         const auto &whole = res.violations(4);
         check(!whole.has_node_index() && !whole.has_input_index() && !whole.has_output_index(),
               "グラフ検証の応答: グラフ全体の問題は添字なし");
+    }
+
+    // ---- loss のクラスごとの値(docs/issues/2026-12-23/損失のクラスごとの重みと除外.md) ----
+    {
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        auto *ce = r.mutable_loss()->mutable_cross_entropy();
+        ce->add_class_weights(0.1);
+        ce->add_class_weights(1.0);
+        ce->add_class_weights(5.0);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        const auto *config = std::get_if<CrossEntropyConfig>(&c.loss);
+        check(config != nullptr && config->classWeights == std::vector<double>{0.1, 1.0, 5.0},
+              "変換: CrossEntropy の class_weights");
+    }
+    {
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        auto *dice = r.mutable_loss()->mutable_dice();
+        dice->add_excluded_classes(0);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        const auto *config = std::get_if<DiceLossConfig>(&c.loss);
+        check(config != nullptr && config->excludedClasses == std::vector<uint32_t>{0},
+              "変換: Dice の excluded_classes");
+    }
+    {
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        auto *focal = r.mutable_loss()->mutable_focal();
+        focal->set_gamma(2.0);
+        focal->set_alpha(0.25);
+        focal->add_class_alpha(0.1);
+        focal->add_class_alpha(0.9);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        const auto *config = std::get_if<FocalLossConfig>(&c.loss);
+        check(config != nullptr && config->classAlpha == std::vector<double>{0.1, 0.9}, "変換: Focal の class_alpha");
+    }
+    {
+        training::v1::StartTrainingRequest r = makeValidRequest();
+        auto *combo = r.mutable_loss()->mutable_combo();
+        combo->set_alpha(0.5);
+        combo->add_excluded_classes(0);
+        const StartTrainingCommand c = toStartTrainingCommand(r);
+        const auto *config = std::get_if<ComboLossConfig>(&c.loss);
+        check(config != nullptr && config->excludedClasses == std::vector<uint32_t>{0},
+              "変換: Combo の excluded_classes");
+    }
+
+    // 値の範囲の違反は INVALID_ARGUMENT(std::invalid_argument)
+    {
+        const auto rejects = [](const std::function<void(training::v1::StartTrainingRequest &)> &mutate)
+        {
+            training::v1::StartTrainingRequest r = makeValidRequest();
+            mutate(r);
+            try
+            {
+                toStartTrainingCommand(r);
+            }
+            catch (const std::invalid_argument &)
+            {
+                return true;
+            }
+            return false;
+        };
+        check(rejects([](auto &r)
+                      {
+                          auto *ce = r.mutable_loss()->mutable_cross_entropy();
+                          ce->add_class_weights(-1.0);
+                          ce->add_class_weights(1.0);
+                      }),
+              "拒否: class_weights が負");
+        check(rejects([](auto &r)
+                      {
+                          auto *ce = r.mutable_loss()->mutable_cross_entropy();
+                          ce->add_class_weights(0.0);
+                          ce->add_class_weights(0.0);
+                      }),
+              "拒否: class_weights がすべて 0");
+        check(rejects([](auto &r)
+                      {
+                          auto *ce = r.mutable_loss()->mutable_cross_entropy();
+                          ce->add_class_weights(std::numeric_limits<double>::infinity());
+                      }),
+              "拒否: class_weights が有限でない");
+        check(rejects([](auto &r)
+                      {
+                          auto *focal = r.mutable_loss()->mutable_focal();
+                          focal->set_gamma(2.0);
+                          focal->set_alpha(0.25);
+                          focal->add_class_alpha(1.5);
+                      }),
+              "拒否: class_alpha が 1 より大きい");
+        check(rejects([](auto &r)
+                      {
+                          auto *dice = r.mutable_loss()->mutable_dice();
+                          dice->add_excluded_classes(0);
+                          dice->add_excluded_classes(0);
+                      }),
+              "拒否: excluded_classes の重複");
+    }
+
+    // クラス数との照合(学習の開始時に TrainingJob が使う)
+    {
+        CrossEntropyConfig ce;
+        ce.classWeights = {1.0, 1.0};
+        check(lossClassCountErrors(ce, 2).empty(), "照合: 重みの数 = クラス数なら問題なし");
+        check(lossClassCountErrors(ce, 3).size() == 1, "照合: 重みの数 ≠ クラス数");
+        check(lossClassCountErrors(CrossEntropyConfig{}, 3).empty(), "照合: 重みを入れなければ問題なし");
+
+        DiceLossConfig dice;
+        dice.excludedClasses = {3};
+        check(!lossClassCountErrors(dice, 3).empty(), "照合: 除外の ID がクラス数の範囲外");
+        dice.excludedClasses = {0, 1, 2};
+        check(!lossClassCountErrors(dice, 3).empty(), "照合: 全部のクラスは外せない");
+        dice.excludedClasses = {0};
+        check(lossClassCountErrors(dice, 3).empty(), "照合: 背景だけを外すのは問題なし");
+
+        FocalLossConfig focal{2.0, 0.25, {0.1, 0.9}};
+        check(lossClassCountErrors(focal, 3).size() == 1, "照合: α の数 ≠ クラス数");
     }
 
     if (failureCount == 0)

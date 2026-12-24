@@ -1,13 +1,22 @@
-import { useNavigate, useParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import { finishRun } from '../../application/run-state/run-state'
+import { hasGradNorm } from '../../entity/trained-model/history'
+import type { GraphNodeOutline } from '../../entity/trained-model/layer-stats'
+import { outlineOfGraph, snapshotListOf } from '../../entity/trained-model/layer-stats'
 import { hasMetrics, metricsChartTitle } from '../../entity/training/metric-points'
 import type { ProgressMetrics } from '../../entity/training/progress'
 import { hasLearningRate, TRAINING_STATUS_LABELS } from '../../entity/training/progress'
+import { safeFileName } from '../components/history/export-files'
+import { LayerStatsSection } from '../components/layer-stats/LayerStatsSection'
+import { SnapshotTable } from '../components/layer-stats/SnapshotTable'
 import { ConfusionMatrixTable } from '../components/metrics/ConfusionMatrixTable'
+import { GradNormChart } from '../components/progress/GradNormChart'
 import { LearningRateChart } from '../components/progress/LearningRateChart'
 import { LossChart } from '../components/progress/LossChart'
 import { MetricsChart } from '../components/progress/MetricsChart'
+import type { EditorStoreState } from '../stores/editor-store'
 import { useEditorStoreApi } from '../stores/editor-store-context'
 
 import styles from './ProgressPage.module.css'
@@ -102,14 +111,39 @@ function MetricsView({
   )
 }
 
+/**
+ * この学習に送ったグラフの概要とモデル名。エディタがこの学習を実行中のときだけ分かる
+ * (再読み込みや別の学習の URL では分からないので、ノードの ID だけで表示し、ファイル名は job_id にする)。
+ * 学習が終わると状態は editing に戻るので、画面を開いたときに 1 回だけ読む
+ */
+type RunOrigin = {
+  readonly outline: readonly GraphNodeOutline[] | null
+  readonly baseName: string
+}
+
+function runOriginOf(state: EditorStoreState, jobId: string): RunOrigin {
+  const { runState, document } = state
+  if (runState.kind !== 'running' || runState.jobId !== jobId) {
+    return { outline: null, baseName: `job_${safeFileName(jobId)}` }
+  }
+  return {
+    outline: outlineOfGraph(document.graph),
+    baseName: safeFileName(document.training?.modelName ?? `job_${jobId}`),
+  }
+}
+
 function TrainingProgressView({ jobId }: { readonly jobId: string }) {
   const navigate = useNavigate()
   const store = useEditorStoreApi()
+  const [origin] = useState(() => runOriginOf(store.getState(), jobId))
   const {
     latest,
     lossPoints,
     learningRatePoints,
     metricPoints,
+    gradNormPoints,
+    layerEpochs,
+    snapshots,
     problem,
     ended,
     stopping,
@@ -218,6 +252,35 @@ function TrainingProgressView({ jobId }: { readonly jobId: string }) {
         <section className={styles.section} aria-label="学習率の推移">
           <h2>学習率の推移</h2>
           <LearningRateChart points={learningRatePoints} />
+        </section>
+      )}
+
+      {/* 層ごとの状態を送らない古いサーバーでは、何も届かないので出さない */}
+      {hasGradNorm(gradNormPoints) && (
+        <section className={styles.section} aria-label="勾配ノルムの推移">
+          <h2>勾配ノルムの推移</h2>
+          <GradNormChart points={gradNormPoints} />
+        </section>
+      )}
+
+      {layerEpochs.length > 0 && (
+        <section className={styles.section}>
+          <LayerStatsSection
+            epochs={layerEpochs}
+            outline={origin.outline}
+            baseName={origin.baseName}
+          />
+          <p className={styles.muted}>
+            受信を始めた後のエポックだけです。全エポックの値と、パラメータ・チャネルごとの記録は
+            <Link to="/models">学習済みモデル</Link>の「学習の記録」で見られます。
+          </p>
+        </section>
+      )}
+
+      {snapshots.length > 0 && (
+        <section className={styles.section} aria-label="保存したスナップショット">
+          <h2>保存したスナップショット</h2>
+          <SnapshotTable list={snapshotListOf(snapshots)} baseName={origin.baseName} />
         </section>
       )}
 

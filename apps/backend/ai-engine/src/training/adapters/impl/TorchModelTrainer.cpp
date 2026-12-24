@@ -13,6 +13,7 @@
 #include "../interfaces/ILoss.hpp"
 #include "../interfaces/IOptimizer.hpp"
 #include "../interfaces/ILearningRateScheduler.hpp"
+#include "../interfaces/IModelStatsCollector.hpp"
 #include "training/application/interfaces/IDatasetRepository.hpp"
 
 #include <cstdint>
@@ -21,11 +22,13 @@ TorchModelTrainer::TorchModelTrainer(
     const std::shared_ptr<IModel> &model,
     const std::shared_ptr<ILoss> &loss,
     const std::shared_ptr<IOptimizer> &optimizer,
-    const std::shared_ptr<ILearningRateScheduler> &lrScheduler)
+    const std::shared_ptr<ILearningRateScheduler> &lrScheduler,
+    const std::shared_ptr<IModelStatsCollector> &statsCollector)
     : _model(model),
       _loss(loss),
       _optimizer(optimizer),
-      _lrScheduler(lrScheduler)
+      _lrScheduler(lrScheduler),
+      _statsCollector(statsCollector)
 {
 }
 
@@ -53,6 +56,11 @@ EpochMetrics TorchModelTrainer::trainOneEpoch(IDatasetRepository &trainData, uns
     trainData.reset();
     const uint64_t batchesPerEpoch = trainData.batchCount();
 
+    if (_statsCollector)
+    {
+        _statsCollector->beginEpoch();
+    }
+
     for (uint64_t b = 0; trainData.hasNext(); ++b)
     {
         if (updatePerBatch)
@@ -67,10 +75,27 @@ EpochMetrics TorchModelTrainer::trainOneEpoch(IDatasetRepository &trainData, uns
         torch::Tensor input = converter.convert(batch.input);         // [N,C,H,W] float
         torch::Tensor target = converter.convertTarget(batch.target); // [N,H,W]   int64
 
+        // 最後のバッチだけ、更新前の重みを複製して更新比を求める(メモリと時間を 1 エポックに 1 回で済ませる)
+        if (_statsCollector && b + 1 == batchesPerEpoch)
+        {
+            _statsCollector->beforeLastBatch();
+        }
+
         torch::Tensor loss = _model->trainStep(input, target, *_loss, *_optimizer);
+
+        if (_statsCollector)
+        {
+            _statsCollector->afterBatch(); // trainStep の後に残っている勾配を足し込む
+        }
 
         lossSum += loss.item<double>() * target.numel();
         pixelCount += target.numel();
+    }
+
+    _lastStats.reset();
+    if (_statsCollector)
+    {
+        _lastStats = _statsCollector->endEpoch();
     }
 
     EpochMetrics metrics;
@@ -83,4 +108,9 @@ EpochMetrics TorchModelTrainer::trainOneEpoch(IDatasetRepository &trainData, uns
 double TorchModelTrainer::learningRate() const
 {
     return _optimizer->learningRate();
+}
+
+std::optional<ModelStatsReport> TorchModelTrainer::modelStats() const
+{
+    return _lastStats;
 }

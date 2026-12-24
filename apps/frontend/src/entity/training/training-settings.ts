@@ -3,8 +3,11 @@ import type { IntParamDef } from '../param/param-def'
 import type { DataSpec } from './data-spec'
 import { defaultImageDataSpec } from './data-spec'
 import type { FloatPrecision } from './float-precision'
+import { defaultSnapshotSettings, type SnapshotSettings } from './snapshot'
 import { DEFAULT_FLOAT_PRECISION } from './float-precision'
 import type { LossConfig } from './loss'
+import type { LossClassSettings } from './loss-classes'
+import { defaultLossClassSettings } from './loss-classes'
 import type { LrSchedulerSettings } from './lr-scheduler'
 import { defaultLrScheduler } from './lr-scheduler'
 import { DEFAULT_LOSS_KIND, LOSS_TYPES } from './loss'
@@ -31,6 +34,11 @@ export type TrainingSettings = {
   readonly modelName: string
   readonly optimizer: OptimizerConfig
   readonly loss: LossConfig
+  /**
+   * 損失のクラスごとの値(重み・除外・α)。種類を切り替えても残し、送るときに選んだ種類のものだけを使う。
+   * 保存ファイルに項目がなければ「使わない」として読む
+   */
+  readonly lossClasses: LossClassSettings
   readonly epoch: number
   readonly batch: number
   /**
@@ -60,6 +68,11 @@ export type TrainingSettings = {
    * 保存ファイルに項目がなければ fp32 として読む
    */
   readonly floatPrecision: FloatPrecision
+  /**
+   * 重みのスナップショットの保存の設定。再開でも変えてよい。
+   * 保存ファイルに項目がなければ既定(固定のエポック・fp32)として読む
+   */
+  readonly snapshot: SnapshotSettings
 }
 
 /**
@@ -132,6 +145,7 @@ export function defaultTrainingSettings(): TrainingSettings {
     modelName: 'model',
     optimizer: defaultVariant(OPTIMIZER_TYPES, DEFAULT_OPTIMIZER_KIND),
     loss: defaultVariant(LOSS_TYPES, DEFAULT_LOSS_KIND),
+    lossClasses: defaultLossClassSettings(),
     epoch: TRAINING_NUMBER_DEFS.epoch.default,
     batch: TRAINING_NUMBER_DEFS.batch.default,
     datasetId: '',
@@ -141,5 +155,6 @@ export function defaultTrainingSettings(): TrainingSettings {
     seed: null,
     lrScheduler: defaultLrScheduler(),
     floatPrecision: DEFAULT_FLOAT_PRECISION,
+    snapshot: defaultSnapshotSettings(),
   }
 }

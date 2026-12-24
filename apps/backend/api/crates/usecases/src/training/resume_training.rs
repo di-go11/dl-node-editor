@@ -87,68 +87,12 @@ where
 mod tests {
     use super::*;
     use crate::training::RecordError;
-    use entities::model::layer::{Conv2DSpec, NodeSpec};
-    use entities::model::{ModelGraph, Node, NodeInput, PortRef};
+    use entities::model::ModelGraph;
     use entities::training::TrainingJobStatus;
-    use entities::training::config::{
-        DataSpec, ImageAnnotationConfig, ImageSpec, ImageTaskSpec, Loss, Optimizer,
-        PascalVocConfig, SegmentationSpec, TrainingConfig,
-    };
+    use entities::training::config::{Loss, Optimizer, TrainingConfig};
     use std::sync::{Arc, Mutex};
 
-    fn gen_config() -> TrainingConfig {
-        TrainingConfig {
-            float_precision: entities::training::config::FloatPrecision::Fp32,
-            lr_scheduler: entities::training::config::LearningRateScheduler::none(),
-            model_name: "test_model".to_string(),
-            model_graph: ModelGraph {
-                nodes: vec![Node {
-                    id: "conv1".to_string(),
-                    spec: NodeSpec::Conv2D(Conv2DSpec {
-                        in_channels: 3,
-                        out_channels: 21,
-                        kernel_size: 1,
-                        stride: 1,
-                        padding: 0,
-                        dilation: 1,
-                    }),
-                    inputs: vec![NodeInput {
-                        port: "x".to_string(),
-                        source: None,
-                    }],
-                }],
-                outputs: vec![PortRef {
-                    node_id: "conv1".to_string(),
-                    port: "y".to_string(),
-                }],
-            },
-            epoch: 10,
-            batch: 2,
-            device: "cpu".to_string(),
-            dataset_path: "/datasets/dataset-1".to_string(),
-            optimizer: Optimizer::Adam {
-                learning_rate: 1e-3,
-                weight_decay: 0.0,
-                beta1: 0.9,
-                beta2: 0.999,
-                eps: 1e-8,
-            },
-            loss: Loss::CrossEntropy,
-            seed: Some(42),
-            data_spec: DataSpec::Image(ImageSpec {
-                input_width: 256,
-                input_height: 256,
-                image_task_spec: ImageTaskSpec::Segmentation(SegmentationSpec {
-                    ignore_index: 255,
-                    ignore_color: None,
-                }),
-                image_annotation_config: ImageAnnotationConfig::PascalVoc(PascalVocConfig {
-                    include_difficult: false,
-                }),
-            }),
-            save_last_every: 1,
-        }
-    }
+    use crate::test_support::gen_config;
 
     // 呼び出された順番を記録する。各フェイクで共有して、呼び出し順を確認する
     type CallLog = Arc<Mutex<Vec<&'static str>>>;
@@ -266,6 +210,7 @@ mod tests {
     // 前回(gen_config)から、変えてよい項目をすべて変えた入力
     fn gen_input() -> ResumeTrainingConfig {
         ResumeTrainingConfig {
+            snapshot: Default::default(),
             float_precision: entities::training::config::FloatPrecision::Bf16,
             epoch: 20,
             batch: 4,
@@ -277,7 +222,9 @@ mod tests {
                 beta2: 0.99,
                 eps: 1e-7,
             },
-            loss: Loss::Dice,
+            loss: Loss::Dice {
+                excluded_classes: vec![],
+            },
             save_last_every: 5,
         }
     }
@@ -291,6 +238,7 @@ mod tests {
 
         let saved = gen_config();
         let expected = TrainingConfig {
+            snapshot: Default::default(),
             float_precision: input.float_precision,
             // 学習率スケジューラは再開で変えられない(前回の値)
             lr_scheduler: saved.lr_scheduler,

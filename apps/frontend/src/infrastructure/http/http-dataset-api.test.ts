@@ -37,6 +37,23 @@ describe('createHttpDatasetApi', () => {
     })
   })
 
+  it('クラス名は形式ごとの数え方で返る(pascal_voc は VOC の 21 クラス)', async () => {
+    const api = createHttpDatasetApi(client())
+    const id = MOCK_DATASETS[0]?.dataset_id ?? ''
+
+    const voc = await api.classes(id, 'pascal_voc')
+    expect(voc.ok && voc.value.length).toBe(21)
+
+    const original = await api.classes(id, 'original')
+    expect(original).toEqual({ ok: true, value: ['background', 'bloccolli', 'catted_bloccolli'] })
+  })
+
+  it('登録されていないデータセットのクラス名は 404 の説明を返す', async () => {
+    const result = await createHttpDatasetApi(client()).classes('no-such-dataset', 'original')
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error.message).toContain('登録されていません')
+  })
+
   it('0 件なら空の一覧を返す', async () => {
     server.use(http.get(`${TEST_BASE_URL}/datasets`, () => HttpResponse.json({ datasets: [] })))
     expect(await createHttpDatasetApi(client()).list()).toEqual({ ok: true, value: [] })

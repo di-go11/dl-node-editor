@@ -3,7 +3,7 @@ use super::config::StartTrainingConfig;
 use super::config_check::{ConfigCheckError, check_training_config};
 use super::ports::ModelGraphValidator;
 use super::read_training_record::TrainingRecordReader;
-use crate::dataset::ports::DatasetFinder;
+use crate::dataset::ports::{DatasetClassLister, DatasetFinder};
 
 // 型パラメータの境界は、AppState の where 句と合わせるため R だけ構造体に付け、M / F は impl 側に付ける
 pub struct ValidateTrainingConfig<R: TrainingRecordReader, M, F> {
@@ -14,7 +14,7 @@ pub struct ValidateTrainingConfig<R: TrainingRecordReader, M, F> {
     datasets: F,
 }
 
-impl<R: TrainingRecordReader, M: ModelGraphValidator, F: DatasetFinder>
+impl<R: TrainingRecordReader, M: ModelGraphValidator + DatasetClassLister, F: DatasetFinder>
     ValidateTrainingConfig<R, M, F>
 {
     pub fn new(reader: R, validator: M, datasets: F) -> Self {
@@ -75,7 +75,7 @@ mod tests {
     use super::ValidateTrainingConfig;
     use super::ValidateTrainingConfigError;
     use crate::dataset::error::DatasetError;
-    use crate::dataset::ports::DatasetFinder;
+    use crate::dataset::ports::{DatasetClassLister, DatasetFinder};
     use crate::training::ModelGraphValidator;
     use crate::training::ModelGraphValidatorError;
     use crate::training::RecordError;
@@ -94,6 +94,7 @@ mod tests {
     // グラフの中身は C++(FakeValidator)が確かめる前提なので、それ以外は最小限の値にする
     fn gen_config(model_name: &str) -> StartTrainingConfig {
         StartTrainingConfig {
+            snapshot: Default::default(),
             float_precision: entities::training::config::FloatPrecision::Fp32,
             lr_scheduler: entities::training::config::LearningRateScheduler::none(),
             model_name: model_name.to_string(),
@@ -111,7 +112,9 @@ mod tests {
                 momentum: 0.0,
                 nesterov: false,
             },
-            loss: Loss::CrossEntropy,
+            loss: Loss::CrossEntropy {
+                class_weights: vec![],
+            },
             seed: None,
             data_spec: DataSpec::Image(ImageSpec {
                 input_width: 32,
@@ -163,6 +166,21 @@ mod tests {
         }
     }
 
+    // データセットのクラスは 3 つ(背景 + 物体 2 つ)とする
+    impl DatasetClassLister for FakeValidator {
+        async fn list_classes(
+            &self,
+            _annotation: &entities::training::config::ImageAnnotationConfig,
+            _dataset_path: &str,
+        ) -> Result<Vec<String>, crate::dataset::error::DatasetClassListError> {
+            Ok(vec![
+                "background".to_string(),
+                "a".to_string(),
+                "b".to_string(),
+            ])
+        }
+    }
+
     struct FakeFinder {
         result: Result<Option<DatasetConfig>, DatasetError>,
     }
@@ -206,6 +224,56 @@ mod tests {
             field: "model_graph.nodes[0].inputs[0]".to_string(),
             message: "参照先のノードが存在しません: enc9".to_string(),
         }
+    }
+
+    // 損失のクラスごとの値は、データセットのクラス数(FakeValidator は 3)と照合する
+    #[tokio::test]
+    async fn checks_loss_class_values_against_dataset_classes() {
+        let usecase = gen_usecase(Ok(None));
+        let with_weights = |class_weights: Vec<f64>| StartTrainingConfig {
+            loss: Loss::CrossEntropy { class_weights },
+            ..gen_config("any")
+        };
+
+        assert_eq!(
+            usecase.execute(&with_weights(vec![0.1, 1.0, 5.0])).await,
+            Ok(())
+        );
+
+        let result = usecase.execute(&with_weights(vec![0.1, 1.0])).await;
+        let Err(ValidateTrainingConfigError::InvalidConfig(violations)) = &result else {
+            panic!("InvalidConfig になるはず: {result:?}");
+        };
+        assert_eq!(
+            violations
+                .iter()
+                .map(|v| v.field.as_str())
+                .collect::<Vec<_>>(),
+            vec!["loss.class_weights"]
+        );
+    }
+
+    // 値の範囲の違反があるときは、同じ欄に違反が重ならないよう、数の照合はしない
+    #[tokio::test]
+    async fn skips_class_count_check_when_values_are_out_of_range() {
+        let usecase = gen_usecase(Ok(None));
+        let config = StartTrainingConfig {
+            loss: Loss::CrossEntropy {
+                class_weights: vec![-1.0, 1.0],
+            },
+            ..gen_config("any")
+        };
+        let result = usecase.execute(&config).await;
+        let Err(ValidateTrainingConfigError::InvalidConfig(violations)) = &result else {
+            panic!("InvalidConfig になるはず: {result:?}");
+        };
+        assert_eq!(
+            violations
+                .iter()
+                .map(|v| v.field.as_str())
+                .collect::<Vec<_>>(),
+            vec!["loss.class_weights[0]"]
+        );
     }
 
     #[tokio::test]

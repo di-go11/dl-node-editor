@@ -34,6 +34,15 @@ function summaryFromJson(json: DatasetSummaryJson): DatasetSummary {
   }
 }
 
+/** GET /datasets/{dataset_id}/classes の応答。添字 = クラス ID */
+export const datasetClassesJsonSchema = z.object({ classes: z.array(z.string()) })
+
+const CLASSES_MESSAGES: HttpErrorMessages = {
+  404: 'データセットが登録されていません(削除された可能性があります)。',
+  422: 'データセットの色表(labelmap.txt)を読めません。',
+  502: '学習エンジンに接続できません。',
+}
+
 /** アップロードの状態コードの説明(422 だけは本文があり、uploadLayoutMessage で足りないものを並べる) */
 const UPLOAD_MESSAGES: HttpErrorMessages = {
   400: 'zip・名前・形式のどれかが足りません。',
@@ -78,6 +87,16 @@ export function createHttpDatasetApi(client: ApiClient): DatasetApi {
         (json) => json.datasets.map(summaryFromJson),
       ),
 
+    classes: (datasetId, annotation) =>
+      callApi(
+        () =>
+          client.GET('/datasets/{dataset_id}/classes', {
+            params: { path: { dataset_id: datasetId }, query: { annotation } },
+          }),
+        datasetClassesJsonSchema,
+        (json) => json.classes,
+        CLASSES_MESSAGES,
+      ),
     upload: async (upload) => {
       // 422 のときだけ本文(足りないファイル)を読み、説明に使う
       let layoutMessage: string | undefined

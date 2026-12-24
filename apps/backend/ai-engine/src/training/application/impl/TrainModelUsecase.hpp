@@ -4,6 +4,7 @@
 #include <string>
 
 #include "training/application/impl/TrainingResumeState.hpp"
+#include "training/entities/domain_objects/snapshot/SnapshotConfig.hpp"
 #include "training/entities/domain_objects/TrainingStatus.hpp"
 
 // インターフェース、クラスの前方宣言
@@ -14,6 +15,7 @@ class TrainingDatasets;
 class ICheckpointStore;
 class ITrainingProgressObserver;
 class TrainingStopToken;
+class ISnapshotStore;
 
 class TrainModelUsecase
 {
@@ -24,6 +26,8 @@ private:
     std::shared_ptr<IModelEvaluator> _evaluator;
     std::shared_ptr<ICheckpointStore> _checkpointStore;
     std::shared_ptr<ITrainingProgressObserver> _progressObserver; // エポックごとの結果の通知先
+    std::shared_ptr<ISnapshotStore> _snapshotStore;               // nullptr ならスナップショットを保存しない
+    SnapshotConfig _snapshotConfig;
 
 public:
     TrainModelUsecase(const std::shared_ptr<TrainParam> &param,
@@ -31,7 +35,9 @@ public:
                       const std::shared_ptr<IModelTrainer> &trainer,
                       const std::shared_ptr<IModelEvaluator> &evaluator,
                       const std::shared_ptr<ICheckpointStore> &checkpointStore,
-                      const std::shared_ptr<ITrainingProgressObserver> &progressObserver);
+                      const std::shared_ptr<ITrainingProgressObserver> &progressObserver,
+                      const std::shared_ptr<ISnapshotStore> &snapshotStore = nullptr,
+                      const SnapshotConfig &snapshotConfig = {});
 
     ~TrainModelUsecase() = default;
 

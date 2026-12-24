@@ -5,12 +5,13 @@ use entities::model::ModelGraph;
 use entities::model::ModelId;
 use entities::training::config::{
     DataSpec, FloatPrecision, ImageAnnotationConfig, ImageTaskSpec, LearningRateSchedulerConfig,
-    LearningRateUpdateInterval, Loss, Optimizer, TrainingConfig,
+    LearningRateUpdateInterval, Loss, Optimizer, SnapshotPolicy, SnapshotPrecision, TrainingConfig,
 };
 use entities::training::JobId;
 use entities::training::Metrics;
 use entities::training::TrainingJobStatus;
 use entities::training::TrainingProcess;
+use entities::training::{ChannelReduction, ModelStats, WeightSnapshot};
 
 use usecases::training::{
     RecordError, RepositoryError, TrainingProgressRecorder, TrainingRunRegistar,
@@ -110,13 +111,15 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
                 ),
             };
         let (loss_type, loss_gamma, loss_alpha) = match &config.loss {
-            Loss::CrossEntropy => ("cross_entropy", None, None),
+            Loss::CrossEntropy { .. } => ("cross_entropy", None, None),
             Loss::Mse => ("mse", None, None),
-            Loss::Dice => ("dice", None, None),
-            Loss::Focal { gamma, alpha } => ("focal", Some(*gamma), Some(*alpha)),
-            Loss::Combo { alpha } => ("combo", None, Some(*alpha)),
+            Loss::Dice { .. } => ("dice", None, None),
+            Loss::Focal { gamma, alpha, .. } => ("focal", Some(*gamma), Some(*alpha)),
+            Loss::Combo { alpha, .. } => ("combo", None, Some(*alpha)),
             Loss::Boundary => ("boundary", None, None),
         };
+        // クラスごとの値(0009)。loss_type ごとに意味が変わる JSON の配列。使わないときは NULL
+        let loss_class_values = loss_class_values_json(&config.loss);
         let DataSpec::Image(image_spec) = &config.data_spec;
         let (task_type, ignore_index, ignore_color) = match &image_spec.image_task_spec {
             ImageTaskSpec::Classification => ("classification", None, None),
@@ -149,10 +152,15 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
             FloatPrecision::Fp32 => "fp32",
             FloatPrecision::Bf16 => "bf16",
         };
+        let snapshot_policy = match config.snapshot.policy {
+            SnapshotPolicy::Fixed => "fixed",
+            SnapshotPolicy::None => "none",
+            SnapshotPolicy::FixedAndBest => "fixed_and_best",
+        };
 
         // training_configはtraining_runsを外部キーで参照するため、後にinsertする
         sqlx::query(
-            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs,float_precision)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO training_config (job_id,epochs,batch,device,dataset_path,save_last_every,resume_from,seed,optimizer_type,learning_rate,weight_decay,beta1,beta2,eps,momentum,nesterov,loss_type,loss_gamma,loss_alpha,loss_class_values,data_type,input_width,input_height,task_type,ignore_index,annotation_type,include_difficult,ignore_color_r,ignore_color_g,ignore_color_b,lr_scheduler_type,lr_power,lr_min_lr,lr_step_size,lr_gamma,lr_update_interval,lr_warmup_epochs,float_precision,snapshot_policy,snapshot_precision,snapshot_best_min_interval)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(config.epoch)
@@ -174,6 +182,7 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(loss_type)
         .bind(loss_gamma)
         .bind(loss_alpha)
+        .bind(loss_class_values)
         .bind("image") // DataSpecはImageのみ
         .bind(image_spec.input_width)
         .bind(image_spec.input_height)
@@ -195,6 +204,10 @@ impl TrainingRunRegistar for SqliteTrainingRepository {
         .bind(scheduler.warmup_epochs)
         // 計算精度(0007)
         .bind(float_precision)
+        // 重みのスナップショット(0008)
+        .bind(snapshot_policy)
+        .bind(snapshot_precision_name(config.snapshot.precision))
+        .bind(config.snapshot.best_min_interval)
         .execute(&mut *connect)
         .await
         .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
@@ -258,7 +271,7 @@ impl TrainingProgressRecorder for SqliteTrainingRepository {
 
         // メトリクスのテーブルが外部キーで参照するため、training_epochsを先にinsertする
         sqlx::query(
-            "INSERT INTO training_epochs (job_id,epoch,train_loss,val_loss,epoch_elapsed_ms,learning_rate)VALUES (?,?,?,?,?,?)",
+            "INSERT INTO training_epochs (job_id,epoch,train_loss,val_loss,epoch_elapsed_ms,learning_rate,grad_norm_mean,grad_norm_max)VALUES (?,?,?,?,?,?,?,?)",
         )
         .bind(job_id.as_str())
         .bind(epoch)
@@ -267,6 +280,9 @@ impl TrainingProgressRecorder for SqliteTrainingRepository {
         .bind(epoch_elapsed_ms)
         // 学習率を送らない古い学習エンジンのときは NULL(0005)
         .bind(process.learning_rate)
+        // モデル全体の勾配ノルム(0008)。送らない古い学習エンジンのときは NULL
+        .bind(process.model_stats.as_ref().and_then(|s| s.grad_norm_mean))
+        .bind(process.model_stats.as_ref().and_then(|s| s.grad_norm_max))
         .execute(&mut *connect)
         .await
         .map_err(|e| RepositoryError::QueryFailed(e.to_string()))?;
@@ -335,12 +351,155 @@ impl TrainingProgressRecorder for SqliteTrainingRepository {
             None => {}
         }
 
+        // 層ごとの学習の状態(0008)。training_epochs を参照するので後に入れる
+        if let Some(stats) = &process.model_stats {
+            insert_model_stats(&mut connect, job_id, epoch, stats).await?;
+        }
+        // 保存した重みのスナップショットの記録(0008)
+        for snapshot in &process.snapshots {
+            insert_snapshot(&mut connect, job_id, snapshot).await?;
+        }
+
         connect
             .commit()
             .await
             .map_err(|e| RepositoryError::TransactionFailed(e.to_string()))?;
         Ok(())
     }
+}
+
+fn snapshot_precision_name(precision: SnapshotPrecision) -> &'static str {
+    match precision {
+        SnapshotPrecision::Fp32 => "fp32",
+        SnapshotPrecision::Fp16 => "fp16",
+    }
+}
+
+fn query_failed(e: sqlx::Error) -> RecordError {
+    RepositoryError::QueryFailed(e.to_string()).into()
+}
+
+// (C) のベクトルは float32 のリトルエンディアンで入れる
+pub(crate) fn encode_f32_le(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+async fn insert_model_stats(
+    connect: &mut sqlx::SqliteConnection,
+    job_id: &JobId,
+    epoch: u32,
+    stats: &ModelStats,
+) -> Result<(), RecordError> {
+    // 行を入れた順(rowid)が層の並び順になる。読むときはこの順で返す
+    for layer in &stats.layers {
+        sqlx::query(
+            "INSERT INTO layer_epoch_stats (job_id,epoch,node_id,grad_norm_mean,grad_norm_max,weight_norm,update_ratio,nonfinite_batches,distance_from_init,cosine_to_init,distance_from_previous)VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(job_id.as_str())
+        .bind(epoch)
+        .bind(&layer.node_id)
+        .bind(layer.grad_norm_mean)
+        .bind(layer.grad_norm_max)
+        .bind(layer.weight_norm)
+        .bind(layer.update_ratio)
+        .bind(layer.nonfinite_batches)
+        .bind(layer.distance_from_init)
+        .bind(layer.cosine_to_init)
+        .bind(layer.distance_from_previous)
+        .execute(&mut *connect)
+        .await
+        .map_err(query_failed)?;
+    }
+    for param in &stats.parameters {
+        let shape = serde_json::to_string(&param.shape)
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+        let histogram = serde_json::to_string(&param.histogram)
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+        sqlx::query(
+            "INSERT INTO parameter_epoch_stats (job_id,epoch,node_id,name,is_buffer,shape,numel,l2_norm,mean,std,min,max,near_zero_ratio,histogram)VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(job_id.as_str())
+        .bind(epoch)
+        .bind(&param.node_id)
+        .bind(&param.name)
+        .bind(param.is_buffer)
+        .bind(shape)
+        .bind(param.numel as i64)
+        .bind(param.l2_norm)
+        .bind(param.mean)
+        .bind(param.std)
+        .bind(param.min)
+        .bind(param.max)
+        .bind(param.near_zero_ratio)
+        .bind(histogram)
+        .execute(&mut *connect)
+        .await
+        .map_err(query_failed)?;
+    }
+    for channel in &stats.channels {
+        let reduction = match channel.reduction {
+            ChannelReduction::Values => "values",
+            ChannelReduction::OutNorm => "out_norm",
+        };
+        sqlx::query(
+            "INSERT INTO channel_epoch_vectors (job_id,epoch,node_id,name,is_buffer,reduction,vector)VALUES (?,?,?,?,?,?,?)",
+        )
+        .bind(job_id.as_str())
+        .bind(epoch)
+        .bind(&channel.node_id)
+        .bind(&channel.name)
+        .bind(channel.is_buffer)
+        .bind(reduction)
+        .bind(encode_f32_le(&channel.values))
+        .execute(&mut *connect)
+        .await
+        .map_err(query_failed)?;
+    }
+    Ok(())
+}
+
+// 同じモデル・同じエポックのスナップショットがあれば上書きする(再開して同じエポックを学習し直したとき。ファイルも上書きされている)
+async fn insert_snapshot(
+    connect: &mut sqlx::SqliteConnection,
+    job_id: &JobId,
+    snapshot: &WeightSnapshot,
+) -> Result<(), RecordError> {
+    sqlx::query(
+        "INSERT OR REPLACE INTO weight_snapshots (model_id,epoch,job_id,is_init,is_fixed,is_best,precision,bytes,created_at) \
+         SELECT model_id,?,?,?,?,?,?,?,? FROM training_runs WHERE job_id = ?",
+    )
+    .bind(snapshot.epoch)
+    .bind(job_id.as_str())
+    .bind(snapshot.is_init)
+    .bind(snapshot.is_fixed)
+    .bind(snapshot.is_best)
+    .bind(snapshot_precision_name(snapshot.precision))
+    .bind(snapshot.bytes as i64)
+    .bind(Utc::now())
+    .bind(job_id.as_str())
+    .execute(&mut *connect)
+    .await
+    .map_err(query_failed)?;
+    Ok(())
+}
+
+// 損失のクラスごとの値を、training_config.loss_class_values の JSON にする(0009)。空なら NULL
+fn loss_class_values_json(loss: &Loss) -> Option<String> {
+    let json = match loss {
+        Loss::CrossEntropy { class_weights } if !class_weights.is_empty() => {
+            serde_json::to_string(class_weights)
+        }
+        Loss::Focal { class_alpha, .. } if !class_alpha.is_empty() => {
+            serde_json::to_string(class_alpha)
+        }
+        Loss::Dice { excluded_classes }
+        | Loss::Combo {
+            excluded_classes, ..
+        } if !excluded_classes.is_empty() => serde_json::to_string(excluded_classes),
+        _ => return None,
+    };
+    // Vec<f64> / Vec<u32> の JSON 化は失敗しない(NaN は validate で弾いてある)
+    json.ok()
 }
 
 #[cfg(test)]

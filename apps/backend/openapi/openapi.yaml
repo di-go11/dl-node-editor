@@ -334,6 +334,219 @@ paths:
         "500":
           description: DB の読み取りに失敗した
 
+  /models/{model_id}/layer-stats:
+    get:
+      tags: [models]
+      operationId: getModelLayerStats
+      summary: 層(ノード)ごとの学習の状態を取得する
+      description: |
+        全エポック・全ノードの勾配ノルム・重みのノルム・更新率・初期値からの距離などを返す
+        (docs/issues/2026-12-16/層ごとの勾配ノルムと重みのノルムの記録.md の (A))。
+        - エポックは学習の記録と同じく再開をまたいで続き、同じエポックが複数の run にあれば後の run の値を返す
+        - 統計を記録する前のエポックは含まない(記録がなければ epochs は空)
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LayerStatsResponse"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の読み取りに失敗した
+
+  /models/{model_id}/parameter-stats:
+    get:
+      tags: [models]
+      operationId: getModelParameterStats
+      summary: パラメータ・buffer ごとの要約を取得する
+      description: |
+        ノルム・平均・標準偏差・最小・最大・0 に近い要素の割合・ヒストグラム((B))。エポックの扱いは layer-stats と同じ。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+        - name: node_id
+          in: query
+          required: false
+          description: 省略すると全ノード
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParameterStatsResponse"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の読み取りに失敗した
+
+  /models/{model_id}/channel-vectors:
+    get:
+      tags: [models]
+      operationId: getModelChannelVectors
+      summary: 1 ノードのチャネルごとのベクトルを取得する
+      description: |
+        パラメータ・buffer ごとの、チャネルごとのベクトル((C))。全ノードだと大きくなるので node_id は必須。
+        エポックの扱いは layer-stats と同じ。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+        - name: node_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelVectorsResponse"
+        "400":
+          description: model_id が不正、または node_id がない
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の読み取りに失敗した
+
+  /models/{model_id}/snapshots:
+    get:
+      tags: [models]
+      operationId: getModelSnapshots
+      summary: 重みのスナップショットの一覧を取得する
+      description: 保存した重みのスナップショット((D))と、ファイルの大きさの合計
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeightSnapshotsResponse"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の読み取りに失敗した
+    delete:
+      tags: [models]
+      operationId: removeModelSnapshots
+      summary: 重みのスナップショットを削除する
+      description: |
+        スナップショットのファイルと一覧の行を消す。best / last の重みと、層ごとの学習の記録((A)〜(C))は残す。
+        ファイルを先に消すので、途中で失敗しても、もう一度送れば最後まで消える。
+        学習中のモデルかはサーバーで判定しない(GUI がボタンを押せないようにする)。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      responses:
+        "204":
+          description: 削除した(スナップショットがなくても 204)
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "500":
+          description: DB の操作、または学習エンジンでのファイルの削除に失敗した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+
+  /models/{model_id}/weight-trajectory:
+    get:
+      tags: [models]
+      operationId: getWeightTrajectory
+      summary: 最適化軌跡を求める
+      description: |
+        保存した重みのスナップショットを主成分分析で 3 次元に落とし、エポックごとの点を返す
+        (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (B))。
+        座標は中心のスナップショットからのずれを主成分の方向に射影したもの。node_id を指定すると、そのノードのパラメータだけで求める。
+        学習の実行中は 409(engine_busy)。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+        - name: node_id
+          in: query
+          required: false
+          description: 省略・空ならモデル全体
+          schema:
+            type: string
+        - name: center_epoch
+          in: query
+          required: false
+          description: 中心にするスナップショットのエポック。省略なら最後のスナップショット
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+      responses:
+        "200":
+          description: 求められた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeightTrajectoryResponse"
+        "400":
+          $ref: "#/components/responses/InvalidModelId"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "409":
+          $ref: "#/components/responses/WeightAnalysisRefused"
+        "500":
+          description: DB の読み取り、または学習エンジンでの計算に失敗した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+
+  /models/{model_id}/loss-landscape:
+    post:
+      tags: [models]
+      operationId: computeLossLandscape
+      summary: 損失ランドスケープを求める
+      description: |
+        中心のスナップショットのまわりの 2 方向の格子で、検証データの loss と、勾配をその面に射影した値を求める
+        (docs/issues/2026-12-22/最適化軌跡と損失ランドスケープ.md の (A))。
+        方向は軌跡の主成分 1・2。スナップショットが 3 つ未満などで 2 つそろわなければ、フィルタごとに大きさをそろえた乱数の方向にする。
+        node_id を指定すると、そのノードのパラメータだけを動かす(ほかは中心の値のまま)。
+        データセット・loss・device・batch は、モデルの最新の学習設定を使う。格子の点ごとに forward と backward を回すので、数十秒〜数分かかる。
+        学習の実行中・ほかの解析の実行中は 409(engine_busy)。
+      parameters:
+        - $ref: "#/components/parameters/ModelId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LossLandscapeRequest"
+      responses:
+        "200":
+          description: 求められた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LossLandscapeResponse"
+        "400":
+          description: model_id が不正、または値が範囲の外(本文は WeightAnalysisError。model_id の誤りは本文なし)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeightAnalysisError"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "409":
+          $ref: "#/components/responses/WeightAnalysisRefused"
+        "500":
+          description: DB の読み取り、または学習エンジンでの計算に失敗した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+
   /models/{model_id}/resume:
     post:
       tags: [models]
@@ -406,6 +619,53 @@ paths:
                 $ref: "#/components/schemas/DatasetSummariesResponse"
         "500":
           description: DB の読み取りに失敗した
+
+  /datasets/{dataset_id}/classes:
+    get:
+      tags: [datasets]
+      operationId: listDatasetClasses
+      summary: データセットのクラス名をクラス ID の順に取得する
+      description: |
+        学習設定画面で、損失のクラスごとの値(CrossEntropy の class_weights、Dice / Combo の excluded_classes、
+        Focal の class_alpha)の入力欄にクラス名を出すのに使う。
+        クラスは学習と同じ規則で数える(pascal_voc は VOC の 21 クラス、original は labelmap.txt の行の順)。
+      parameters:
+        - name: dataset_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: annotation
+          in: query
+          required: true
+          description: データセットの形式(学習設定の data_spec.image.annotation.type と同じ値)
+          schema:
+            type: string
+            enum: [pascal_voc, original]
+      responses:
+        "200":
+          description: 取得できた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetClassesResponse"
+        "404":
+          description: dataset_id のデータセットが登録されていない(本文は ErrorCode の dataset_not_found)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorCode"
+        "422":
+          description: |
+            annotation が知らない値(invalid_request)、またはデータセットの色表(labelmap.txt)が読めない(dataset_unreadable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorCode"
+        "500":
+          description: DB の読み取りに失敗した、または学習エンジンが依頼を拒否した
+        "502":
+          $ref: "#/components/responses/UpstreamError"
 
   /datasets/upload:
     post:
@@ -487,6 +747,12 @@ components:
       description: 指定した model_id のモデル(または学習の記録)が見つからない
     UpstreamError:
       description: 学習エンジン(C++ / gRPC)との通信に失敗した
+    WeightAnalysisRefused:
+      description: 学習中・ほかの解析中(engine_busy)、またはスナップショットがないなどで解析できない(analysis_unavailable)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WeightAnalysisError"
 
   schemas:
     # ------------------------------------------------------------
@@ -1094,6 +1360,17 @@ components:
         type:
           type: string
           enum: [cross_entropy]
+        class_weights:
+          type: array
+          items:
+            type: number
+            format: double
+            minimum: 0
+          description: |
+            クラスごとの重み(添字 = クラス ID)。省略・空なら重みを付けない。
+            数はデータセットのクラス数(GET /datasets/{dataset_id}/classes の数)と同じにする。
+            0 以上の有限の値で、少なくとも 1 つは 0 より大きい。平均は Σ w·loss / Σ w。
+            背景が画素の大半を占めるデータで、背景の寄与を下げるのに使う
 
     MseLossConfig:
       type: object
@@ -1110,6 +1387,18 @@ components:
         type:
           type: string
           enum: [dice]
+        excluded_classes:
+          $ref: "#/components/schemas/ExcludedClasses"
+
+    ExcludedClasses:
+      type: array
+      items:
+        type: integer
+        format: uint32
+        minimum: 0
+      description: |
+        Dice の平均から外すクラス ID。省略・空なら全クラスを平均する。
+        クラス数未満の ID で、重複なし。全部のクラスは外せない
 
     FocalLossConfig:
       type: object
@@ -1128,7 +1417,17 @@ components:
           format: double
           minimum: 0
           maximum: 1
-          description: クラス不均衡を補正する重み
+          description: クラス不均衡を補正する重み(class_alpha を入れたときは使わない)
+        class_alpha:
+          type: array
+          items:
+            type: number
+            format: double
+            minimum: 0
+            maximum: 1
+          description: |
+            クラスごとの α(添字 = クラス ID)。省略・空なら全クラスに alpha を使う。
+            数はデータセットのクラス数と同じにする。少なくとも 1 つは 0 より大きい
 
     ComboLossConfig:
       type: object
@@ -1143,6 +1442,8 @@ components:
           minimum: 0
           maximum: 1
           description: Cross Entropy 項の重み。(1-alpha) が Dice 項の重みになる
+        excluded_classes:
+          $ref: "#/components/schemas/ExcludedClasses"
 
     BoundaryLossConfig:
       type: object
@@ -1347,6 +1648,33 @@ components:
           $ref: "#/components/schemas/LearningRateScheduler"
         float_precision:
           $ref: "#/components/schemas/FloatPrecision"
+        snapshot:
+          $ref: "#/components/schemas/SnapshotConfig"
+
+    SnapshotConfig:
+      description: |
+        重みのスナップショットの保存の設定。学習開始・再開のリクエストでは省略でき、省略すると既定
+        (policy = fixed、precision = fp32、best_min_interval = 5)。項目を一部だけ送れば、残りは既定になる。
+        保存済みの設定の応答(ModelTrainingConfig)では必ず返す(スナップショットを入れる前の学習は none)。
+      type: object
+      properties:
+        policy:
+          type: string
+          enum: [fixed, none, fixed_and_best]
+          description: |
+            - fixed: 初期の重み(エポック 0)、2 の累乗のエポック(1, 2, 4, 8, …)、最終エポック、学習でいちばん良かったエポック(最後の best)
+            - none: 保存しない
+            - fixed_and_best: fixed に加えて、best が更新されたエポック(前の best の保存から best_min_interval 未満なら保存しない。
+              ただし学習でいちばん良かったエポックは、間引いていても学習の終わり(最終エポック・停止)に保存する)
+        precision:
+          type: string
+          enum: [fp32, fp16]
+          description: 保存する精度。fp16 にするとファイルがおよそ半分になる。初期の重みは常に fp32
+        best_min_interval:
+          type: integer
+          format: int32
+          minimum: 0
+          description: fixed_and_best のとき、best の保存の最小の間隔(エポック)
 
     FloatPrecision:
       description: |
@@ -1573,7 +1901,17 @@ components:
       type: object
       description: 1 エポックの結果
       required:
-        [job_id, epoch, train_loss, val_loss, learning_rate, epoch_elapsed_ms, metrics]
+        [
+          job_id,
+          epoch,
+          train_loss,
+          val_loss,
+          learning_rate,
+          epoch_elapsed_ms,
+          metrics,
+          grad_norm_mean,
+          grad_norm_max,
+        ]
       properties:
         job_id:
           type: string
@@ -1606,6 +1944,253 @@ components:
             - $ref: "#/components/schemas/SegmentationMetrics"
             - $ref: "#/components/schemas/ClassificationMetrics"
             - type: "null"
+        grad_norm_mean:
+          type: [number, "null"]
+          format: double
+          description: モデル全体の勾配ノルム ‖∇θ‖₂ のバッチ平均(NaN / Inf のバッチを除く)。記録する前の学習では null
+        grad_norm_max:
+          type: [number, "null"]
+          format: double
+          description: モデル全体の勾配ノルムのエポック内の最大。記録する前の学習では null
+
+    # ------------------------------------------------------------
+    # 層ごとの学習の状態とスナップショット
+    # ------------------------------------------------------------
+
+    LayerStatsResponse:
+      type: object
+      required: [epochs]
+      properties:
+        epochs:
+          type: array
+          description: エポックの順
+          items:
+            type: object
+            required: [epoch, layers]
+            properties:
+              epoch:
+                type: integer
+                format: int32
+                minimum: 1
+              layers:
+                type: array
+                description: パラメータを持つノードだけ。グラフの実行順(入力側が先)
+                items:
+                  $ref: "#/components/schemas/LayerEpochStats"
+
+    LayerEpochStats:
+      type: object
+      description: |
+        1 ノードの値。ノードのパラメータをまとめて 1 つのベクトル θ_n とみなす。
+        値がない(勾配がない・初期の重みが分からない・NaN / Inf になった)ものは null。0 とは区別する
+      required:
+        [
+          node_id,
+          grad_norm_mean,
+          grad_norm_max,
+          weight_norm,
+          update_ratio,
+          nonfinite_batches,
+          distance_from_init,
+          cosine_to_init,
+          distance_from_previous,
+        ]
+      properties:
+        node_id:
+          type: string
+        grad_norm_mean:
+          type: [number, "null"]
+          format: double
+          description: バッチごとの ‖∇θ_n‖₂ のエポック内の平均。勾配が届かないノードは null
+        grad_norm_max:
+          type: [number, "null"]
+          format: double
+        weight_norm:
+          type: [number, "null"]
+          format: double
+          description: エポックの終わりの ‖θ_n‖₂
+        update_ratio:
+          type: [number, "null"]
+          format: double
+          description: 最後のバッチの ‖Δθ_n‖₂ / ‖θ_n‖₂
+        nonfinite_batches:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 勾配に NaN / Inf があったバッチの数
+        distance_from_init:
+          type: [number, "null"]
+          format: double
+          description: ‖θ_n − θ_n(0)‖₂ / ‖θ_n(0)‖₂。初期の重みが分からない(初期の重みを保存していない再開)なら null
+        cosine_to_init:
+          type: [number, "null"]
+          format: double
+          description: θ_n と θ_n(0) のコサイン類似度
+        distance_from_previous:
+          type: [number, "null"]
+          format: double
+          description: ‖θ_n − θ_n(前のエポック)‖₂ / ‖θ_n(前のエポック)‖₂
+
+    ParameterStatsResponse:
+      type: object
+      required: [epochs]
+      properties:
+        epochs:
+          type: array
+          items:
+            type: object
+            required: [epoch, parameters]
+            properties:
+              epoch:
+                type: integer
+                format: int32
+                minimum: 1
+              parameters:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ParameterEpochStats"
+
+    ParameterEpochStats:
+      type: object
+      required:
+        [
+          node_id,
+          name,
+          is_buffer,
+          shape,
+          numel,
+          l2_norm,
+          mean,
+          std,
+          min,
+          max,
+          near_zero_ratio,
+          histogram,
+        ]
+      properties:
+        node_id:
+          type: string
+        name:
+          type: string
+          description: weight / bias / running_mean / running_var / in_proj_weight など
+        is_buffer:
+          type: boolean
+          description: BN の running_mean / running_var なら true
+        shape:
+          type: array
+          items:
+            type: integer
+            format: int64
+        numel:
+          type: integer
+          format: int64
+        l2_norm:
+          type: [number, "null"]
+          format: double
+        mean:
+          type: [number, "null"]
+          format: double
+        std:
+          type: [number, "null"]
+          format: double
+        min:
+          type: [number, "null"]
+          format: double
+        max:
+          type: [number, "null"]
+          format: double
+        near_zero_ratio:
+          type: [number, "null"]
+          format: double
+          description: "|x| < 1e-3 の要素の割合"
+        histogram:
+          type: array
+          description: "[min, max] を 32 等分した区間ごとの個数。min / max が null なら空"
+          items:
+            type: integer
+            format: int64
+
+    ChannelVectorsResponse:
+      type: object
+      required: [epochs]
+      properties:
+        epochs:
+          type: array
+          items:
+            type: object
+            required: [epoch, channels]
+            properties:
+              epoch:
+                type: integer
+                format: int32
+                minimum: 1
+              channels:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChannelVector"
+
+    ChannelVector:
+      type: object
+      required: [node_id, name, is_buffer, reduction, values]
+      properties:
+        node_id:
+          type: string
+        name:
+          type: string
+        is_buffer:
+          type: boolean
+        reduction:
+          type: string
+          enum: [values, out_norm]
+          description: |
+            - values: 1 次元のパラメータの値そのもの(bias、BN の γ・β・running_mean・running_var)
+            - out_norm: 2 次元以上のパラメータの、出力チャネル(0 番目の次元)ごとの L2 ノルム(Conv / Linear の weight)
+        values:
+          type: array
+          description: チャネルの順。NaN / Inf の要素は null
+          items:
+            type: [number, "null"]
+            format: float
+
+    WeightSnapshotsResponse:
+      type: object
+      required: [snapshots, total_bytes]
+      properties:
+        snapshots:
+          type: array
+          description: エポックの順
+          items:
+            $ref: "#/components/schemas/WeightSnapshot"
+        total_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+
+    WeightSnapshot:
+      type: object
+      description: 保存した重みのスナップショット 1 つ。複数の理由(固定のエポックかつ best)を同時に持つことがある
+      required: [epoch, is_init, is_fixed, is_best, precision, bytes]
+      properties:
+        epoch:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 終了したエポック数。学習開始前の初期の重みは 0
+        is_init:
+          type: boolean
+        is_fixed:
+          type: boolean
+          description: 固定のエポック(2 の累乗・最終)として保存した
+        is_best:
+          type: boolean
+          description: best が更新されたエポック(固定のエポックと重なったときも付く)
+        precision:
+          type: string
+          enum: [fp32, fp16]
+        bytes:
+          type: integer
+          format: int64
+          minimum: 0
 
     ModelSummariesResponse:
       type: object
@@ -1624,7 +2209,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TrainingConfigBase"
         - type: object
-          required: [model_id, lr_scheduler, float_precision]
+          required: [model_id, lr_scheduler, float_precision, snapshot]
           properties:
             model_id:
               type: string
@@ -1670,6 +2255,9 @@ components:
         float_precision:
           $ref: "#/components/schemas/FloatPrecision"
           description: 省略すると fp32。前回と違う精度で再開してよい(重みと optimizer の状態は fp32 で保存される)
+        snapshot:
+          $ref: "#/components/schemas/SnapshotConfig"
+          description: 省略すると既定(fixed / fp32 / 5)。再開で変えてよい。再開のときは初期の重み(エポック 0)は保存しない
 
     # ------------------------------------------------------------
     # データセット
@@ -1705,6 +2293,169 @@ components:
           items:
             type: string
           description: 足りないファイル・ディレクトリ(データセットのルートからの相対パス。ディレクトリは末尾に /)
+
+    WeightTrajectoryResponse:
+      type: object
+      required: [model_id, node_id, center_epoch, parameter_count, points, explained_variance_ratio]
+      properties:
+        model_id:
+          type: string
+        node_id:
+          type: [string, "null"]
+          description: null ならモデル全体
+        center_epoch:
+          type: integer
+          format: int32
+          minimum: 0
+        parameter_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 対象のパラメータの要素数
+        points:
+          type: array
+          description: エポックの順。中心は原点。主成分が 3 つないときは、足りない座標が 0
+          items:
+            $ref: "#/components/schemas/TrajectoryPoint"
+        explained_variance_ratio:
+          type: array
+          description: 主成分 1・2・3 の寄与率(軌跡の広がりのうちに占める割合。最大 3 個)
+          items:
+            type: number
+            format: double
+
+    TrajectoryPoint:
+      type: object
+      required: [epoch, x, y, z]
+      properties:
+        epoch:
+          type: integer
+          format: int32
+          minimum: 0
+        x:
+          type: number
+          format: double
+        y:
+          type: number
+          format: double
+        z:
+          type: number
+          format: double
+
+    LossLandscapeRequest:
+      type: object
+      description: どの値も省略できる(省略なら既定値)
+      properties:
+        node_id:
+          type: [string, "null"]
+          description: 省略・null・空ならモデル全体
+        center_epoch:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          description: 省略なら最後のスナップショット
+        grid_size:
+          type: [integer, "null"]
+          format: int32
+          minimum: 3
+          maximum: 41
+          description: 一辺の点の数(奇数)。既定 15
+        batch_count:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 32
+          description: 検証データの先頭から使うバッチの数。既定 4
+        range_scale:
+          type: [number, "null"]
+          format: double
+          description: 軌跡の広がりの何倍まで描くか(0 より大きく 10 以下)。既定 1.25
+
+    LossLandscapeResponse:
+      type: object
+      required:
+        [model_id, node_id, center_epoch, parameter_count, direction_kind, xs, ys, losses, grad_x, grad_y, trajectory, explained_variance_ratio]
+      properties:
+        model_id:
+          type: string
+        node_id:
+          type: [string, "null"]
+        center_epoch:
+          type: integer
+          format: int32
+          minimum: 0
+        parameter_count:
+          type: integer
+          format: int64
+          minimum: 0
+        direction_kind:
+          type: string
+          enum: [pca, random]
+          description: |
+            pca … 軌跡の主成分 1・2(軌跡が実際に通った面)
+            random … スナップショットが足りないときの乱数の方向(フィルタごとに大きさをそろえる)
+        xs:
+          type: array
+          description: 方向 1 の座標
+          items:
+            type: number
+            format: double
+        ys:
+          type: array
+          description: 方向 2 の座標
+          items:
+            type: number
+            format: double
+        losses:
+          type: array
+          description: 行 = ys、列 = xs の loss(検証データの batch_count バッチの平均)
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+        grad_x:
+          type: array
+          description: −∇L・d1(下り坂の向きの方向 1 の成分)。並びは losses と同じ
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+        grad_y:
+          type: array
+          description: −∇L・d2
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+        trajectory:
+          type: array
+          description: 面に射影した軌跡(pca のときだけ。z は 0)
+          items:
+            $ref: "#/components/schemas/TrajectoryPoint"
+        explained_variance_ratio:
+          type: array
+          description: 方向 1・2 の寄与率(pca のときだけ)
+          items:
+            type: number
+            format: double
+
+    WeightAnalysisError:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          enum: [engine_busy, analysis_unavailable, invalid_request]
+          description: |
+            engine_busy … 学習の実行中、またはほかの解析の実行中
+            analysis_unavailable … スナップショットがない・指定のエポックやノードがない など
+            invalid_request … 値が範囲の外など
+        message:
+          type: string
+          description: 理由(画面にそのまま出す)
 
     ErrorCode:
       type: object
@@ -1756,6 +2507,16 @@ components:
         message:
           type: string
           description: 利用者に見せる説明(日本語)
+
+    DatasetClassesResponse:
+      type: object
+      required: [classes]
+      properties:
+        classes:
+          type: array
+          items:
+            type: string
+          description: クラス名。添字 = クラス ID
 
     DatasetSummariesResponse:
       type: object
@@ -1897,3 +2658,34 @@ components:
             このエポックの最後のバッチで使った学習率(学習エンジンが optimizer から読んだ値。スケジューラなしなら
             optimizer の設定値)。まだ 1 エポックも終わっていない・記録がないときは null。
             学習率を送らない古いサーバーでは、キーがないこともある
+        model_stats:
+          description: |
+            層ごとの学習の状態のうち、ノードごとの値とモデル全体の勾配ノルム(進捗画面で学習中から見る)。
+            パラメータごとの要約とチャネルのベクトルは重いので載せない(/models/{model_id}/parameter-stats などで読む)。
+            まだ 1 エポックも終わっていない・送らない古い学習エンジンでは null。層ごとの状態を送らない古いサーバーでは、キーがない
+          oneOf:
+            - $ref: "#/components/schemas/ProgressModelStats"
+            - type: "null"
+        snapshots:
+          type: array
+          description: |
+            このエポックの後に保存した重みのスナップショット(最初のエポックには初期の重み(エポック 0)も入る)。
+            スナップショットを送らない古いサーバーでは、キーがない
+          items:
+            $ref: "#/components/schemas/WeightSnapshot"
+
+    ProgressModelStats:
+      type: object
+      required: [layers, grad_norm_mean, grad_norm_max]
+      properties:
+        layers:
+          type: array
+          description: パラメータを持つノードだけ。グラフの実行順
+          items:
+            $ref: "#/components/schemas/LayerEpochStats"
+        grad_norm_mean:
+          type: [number, "null"]
+          format: double
+        grad_norm_max:
+          type: [number, "null"]
+          format: double

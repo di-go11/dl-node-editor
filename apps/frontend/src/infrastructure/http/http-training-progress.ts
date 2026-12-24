@@ -5,6 +5,13 @@ import { confusionMatrixOf } from '../../entity/training/confusion-matrix'
 import type { ProgressMetrics, TrainingProgress } from '../../entity/training/progress'
 import { isTerminalStatus } from '../../entity/training/progress'
 
+import {
+  layerEpochStatsFromJson,
+  layerEpochStatsJsonSchema,
+  weightSnapshotFromJson,
+  weightSnapshotJsonSchema,
+} from './http-model-stats-api'
+
 /**
  * 学習の進捗の HTTP 表記(Rust の TrainingProcessDto)と、SSE の受信。
  *
@@ -75,6 +82,17 @@ export const trainingProcessJsonSchema = z.object({
   total_elapsed_ms: z.number(),
   // 学習率を送らない古いサーバーではキーがない。まだ 1 エポックも終わっていなければ null
   learning_rate: z.number().nullable().optional(),
+  // 層ごとの状態(ノードごとの値とモデル全体の勾配ノルム)。送らない古いサーバーではキーがない
+  model_stats: z
+    .object({
+      layers: z.array(layerEpochStatsJsonSchema),
+      grad_norm_mean: z.number().nullable(),
+      grad_norm_max: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
+  // このエポックの後に保存したスナップショット。送らない古いサーバーではキーがない
+  snapshots: z.array(weightSnapshotJsonSchema).optional(),
 })
 
 export type TrainingProcessJson = z.infer<typeof trainingProcessJsonSchema>
@@ -113,6 +131,15 @@ export function progressFromJson(json: TrainingProcessJson): TrainingProgress {
     totalElapsedMs: json.total_elapsed_ms,
     errorMessage: json.reason ?? null,
     learningRate: json.learning_rate ?? null,
+    modelStats:
+      json.model_stats == null
+        ? null
+        : {
+            layers: json.model_stats.layers.map(layerEpochStatsFromJson),
+            gradNormMean: json.model_stats.grad_norm_mean,
+            gradNormMax: json.model_stats.grad_norm_max,
+          },
+    snapshots: (json.snapshots ?? []).map(weightSnapshotFromJson),
   }
 }
 

@@ -10,6 +10,13 @@ message RemoveCheckpointResponse {
     string message = 2;
 }
 
+// model_id の重みのスナップショット(snapshots/<model_id>/)だけを消す。_best.pt / _last.pt は残す
+message RemoveSnapshotsRequest {
+    string model_id = 1;
+}
+
 service CheckpointService {
+    // model_id の checkpoint(_best.pt / _last.pt)と、重みのスナップショットをすべて消す
     rpc RemoveCheckpoint(RemoveCheckpointRequest) returns (RemoveCheckpointResponse);
+    rpc RemoveSnapshots(RemoveSnapshotsRequest) returns (RemoveCheckpointResponse);
 }
